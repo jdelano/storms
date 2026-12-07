@@ -53,6 +53,8 @@ import net.neoforged.neoforge.common.Tags;
 public final class TornadoDamage {
     private static final Map<BlockState, Float> THRESHOLDS = new IdentityHashMap<>();
     private static final float NEVER = Float.MAX_VALUE;
+    /** The weakest wind (m/s) that damages anything: it flattens plants and crops. */
+    public static final double LEAST_DAMAGING_WIND = 24.0;
     private static final Direction[] HORIZONTAL = {Direction.NORTH, Direction.SOUTH, Direction.EAST, Direction.WEST};
 
     private final double[] wind = new double[3];
@@ -144,7 +146,7 @@ public final class TornadoDamage {
             return;
         }
         double translation = t.translationSpeed();
-        double reach = t.vortex.radiusAboveThreshold(24.0, translation, 10.0);
+        double reach = t.vortex.radiusAboveThreshold(LEAST_DAMAGING_WIND, translation, 10.0);
         if (reach <= 0.5) {
             return;
         }

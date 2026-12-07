@@ -143,12 +143,20 @@ explains what it does.
   Lightning starts fires, so put up a lightning rod to catch it. Rods in or near the chunk attract
   the strikes. A thunderstorm chunk also counts as storm rain for bottling.
 
-**Calling a tornado.** The button at the bottom of the controls calls a tornado to watch. It takes
-two clicks: the first turns the button red and asks you to click again, and if you don't, it
-resets after five seconds. The tornado touches down 180 blocks away and travels across, not toward
-the controller, so it passes by. Its strength is rolled the same way as a natural tornado's.
-Tornadoes do wander, though, and anything in its path is fair game, so don't call one next to
-something you want to keep. A server can switch this button off with `controllerTornadoes`.
+**Calling a tornado.** The bottom of the controls calls a tornado to watch, of any strength you
+like. First pick its rating from the row of coloured chips, EF0 (blue, the weakest) to EF5
+(purple, the strongest). Pointing at a chip tells you its wind speeds, the damage it does and how
+far away it will touch down. The tornado comes out at exactly the rating you picked. The screen
+remembers your choice until you quit the game, and starts on EF2.
+
+Then click the button under the chips. It takes two clicks: the first turns the button red and
+asks you to click again, and if you don't, it resets after five seconds. The tornado touches down
+180 blocks away, or farther for the very widest (about 260 blocks for an EF5), and travels across,
+not toward the controller, so it passes by. Tornadoes do wander, though, and anything in its path
+is fair game, so don't call one next to something you want to keep.
+
+A server can switch the button off with `controllerTornadoes`, or cap the strongest rating players
+may call with `controllerMaxEF`: the chips above the cap are greyed out.
 
 Only one controller can run a chunk: switching one on switches off any other in the same chunk.
 The block needs a diamond pickaxe to mine, resists explosions and can't be pushed by pistons.
@@ -218,6 +226,8 @@ Server settings live in `serverconfig/storms-server.toml` (per world). Client se
 - `controllerShield` lets a controller set to clear skies shield its chunk from storms.
 - `controllerLightning` lets a controller set to thunderstorm call down lightning.
 - `controllerTornadoes` lets players call a tornado from a controller's controls.
+- `controllerMaxEF` is the strongest tornado a controller can call, from 0 (EF0) to 5 (EF5,
+  the default).
 
 **Client**
 - `funnelDetail` and `cloudDetail` set particle density. Lower them on slower computers.
@@ -285,8 +295,8 @@ That runs an automated in-game check:
 5. It checks that tearing wood away twists the logs and planks around it (but not stone, and not
    in a clear-skies chunk), what the twisted blocks drop, and photographs them.
 6. It opens the controller's screen and clicks it the way a player would. It picks a weather
-   setting and checks that one click on the tornado button does nothing and the second calls a
-   tornado.
+   setting and EF5, and checks that one click on the tornado button does nothing and the second
+   calls a tornado. It logs the called tornado's rating and how far away it touched down.
 7. It bottles a charged creeper's lightning, strikes an enderman with lightning, and kills the
    charged enderman to check its drops. It also checks that charged endermen can spawn in a
    thunderstorm chunk at night, but not in clear weather.

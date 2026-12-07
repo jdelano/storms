@@ -64,6 +64,28 @@ class StormLifecycleTest {
     }
 
     @Test
+    void spawnedTornadoPeaksAtTheRatingAskedFor() {
+        for (EnhancedFujita rating : EnhancedFujita.values()) {
+            for (long seed = 0; seed < 50; seed++) {
+                StormLifecycle.Environment env = flat(seed);
+                StormState storm = StormLifecycle.createStorm(1, seed, 0, 0, 0.3 * seed, env);
+                TornadoState t = StormLifecycle.spawnTornado(storm, 1, rating, env);
+                assertEquals(rating, t.peakRating(), "seed " + seed + ", storm speed " + storm.speed());
+            }
+        }
+    }
+
+    @Test
+    void groundReachGrowsWithRating() {
+        double last = 0;
+        for (EnhancedFujita rating : EnhancedFujita.values()) {
+            double reach = StormLifecycle.maxGroundReach(rating, 1.0, 24.0);
+            assertTrue(reach > last, rating + " reach " + reach + " should exceed " + last);
+            last = reach;
+        }
+    }
+
+    @Test
     void stormMovesAndEventuallyDies() {
         StormLifecycle.Environment env = flat(3);
         StormState storm = StormLifecycle.createStorm(1, 99, 0, 0, 0.0, env);

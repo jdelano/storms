@@ -3,7 +3,9 @@ package dev.storms.client.screen;
 import com.mojang.blaze3d.platform.cursor.CursorTypes;
 import dev.storms.Storms;
 import dev.storms.StormsConfig;
+import dev.storms.block.WeatherControllerBlock;
 import dev.storms.menu.WeatherControllerMenu;
+import dev.storms.physics.EnhancedFujita;
 import dev.storms.weather.WeatherMode;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -20,23 +22,31 @@ import net.minecraft.world.entity.player.Inventory;
 
 /**
  * The weather controller's screen. The four weather settings are big cards to click; the one in
- * use is outlined in gold. Calling a tornado takes two clicks on its button, so it can't happen by
- * accident.
+ * use is outlined in gold. Below them, a row of chips picks a tornado's strength, EF0 to EF5, and
+ * the button under that calls one. Calling takes two clicks, so it can't happen by accident.
  */
 public class WeatherControllerScreen extends AbstractContainerScreen<WeatherControllerMenu> {
     private static final int WIDTH = 210;
-    private static final int HEIGHT = 158;
+    private static final int HEIGHT = 178;
     private static final int CARD_W = 46;
     private static final int CARD_H = 56;
     private static final int CARD_GAP = 4;
     private static final int CARD_X = 8;
     private static final int CARD_Y = 20;
     private static final int TEXT_Y = 84;
+    private static final int CHIP_W = 31;
+    private static final int CHIP_H = 16;
+    private static final int CHIP_GAP = 2;
+    private static final int CHIP_Y = 128;
+    private static final int BUTTON_Y = 150;
     /** How long the tornado button waits for the second, confirming click. */
     private static final int CONFIRM_TICKS = 100;
     private static final int LABEL = 0xFF404040;
     private static final int FAINT = 0xFF707070;
     private static final int GOLD = 0xFFFFC832;
+    /** Chip colours, rising from cool to hot the way storm-damage maps colour EF ratings. */
+    private static final int[] EF_COLORS = {0xFF3C8FC8, 0xFF3B9B45, 0xFFC09A10, 0xFFD86A12, 0xFFC42A20, 0xFF8E2AA6};
+    private static final double MS_TO_MPH = 2.23694;
 
     private static final Identifier[] ICONS = new Identifier[WeatherMode.values().length];
 
@@ -46,6 +56,9 @@ public class WeatherControllerScreen extends AbstractContainerScreen<WeatherCont
                 "textures/block/weather_controller_side_" + mode.getSerializedName() + ".png");
         }
     }
+
+    /** The strength picked last, kept while the game runs so it is still picked next time. */
+    private static EnhancedFujita chosen = EnhancedFujita.EF2;
 
     private Button tornadoButton;
     private int confirmTicks;
@@ -59,16 +72,45 @@ public class WeatherControllerScreen extends AbstractContainerScreen<WeatherCont
     @Override
     protected void init() {
         super.init();
+        if (chosen.ordinal() > maxAllowed()) {
+            chosen = EnhancedFujita.values()[maxAllowed()];
+        }
         tornadoButton = addRenderableWidget(Button.builder(Component.empty(), b -> onTornadoPressed())
-            .bounds(leftPos + 8, topPos + HEIGHT - 28, WIDTH - 16, 20)
-            .tooltip(Tooltip.create(Component.translatable("gui.storms.controller.tornado.tooltip")))
+            .bounds(leftPos + 8, topPos + BUTTON_Y, WIDTH - 16, 20)
             .build());
         updateTornadoButton();
     }
 
+    private static boolean tornadoesAllowed() {
+        try {
+            return StormsConfig.SERVER.controllerTornadoes.get();
+        } catch (IllegalStateException notLoaded) {
+            return true;
+        }
+    }
+
+    /** The strongest rating the server lets a controller call. */
+    private static int maxAllowed() {
+        try {
+            return StormsConfig.SERVER.controllerMaxEF.get();
+        } catch (IllegalStateException notLoaded) {
+            return EnhancedFujita.EF5.ordinal();
+        }
+    }
+
+    private static int touchdownDistance(EnhancedFujita rating) {
+        double size;
+        try {
+            size = StormsConfig.SERVER.sizeMultiplier.get();
+        } catch (IllegalStateException notLoaded) {
+            size = 1.0;
+        }
+        return (int) WeatherControllerBlock.touchdownDistance(rating, size);
+    }
+
     private void onTornadoPressed() {
         if (confirmTicks > 0) {
-            press(WeatherControllerMenu.CALL_TORNADO);
+            press(WeatherControllerMenu.CALL_TORNADO + chosen.ordinal());
             confirmTicks = 0;
         } else {
             confirmTicks = CONFIRM_TICKS;
@@ -77,20 +119,19 @@ public class WeatherControllerScreen extends AbstractContainerScreen<WeatherCont
     }
 
     private void updateTornadoButton() {
-        boolean allowed;
-        try {
-            allowed = StormsConfig.SERVER.controllerTornadoes.get();
-        } catch (IllegalStateException notLoaded) {
-            allowed = true;
-        }
+        boolean allowed = tornadoesAllowed();
         tornadoButton.active = allowed;
         if (!allowed) {
             tornadoButton.setMessage(Component.translatable("storms.controller.tornado.disabled"));
         } else if (confirmTicks > 0) {
-            tornadoButton.setMessage(Component.translatable("gui.storms.controller.tornado.confirm").withStyle(ChatFormatting.RED, ChatFormatting.BOLD));
+            tornadoButton.setMessage(Component.translatable("gui.storms.controller.tornado.confirm", chosen.name())
+                .withStyle(ChatFormatting.RED, ChatFormatting.BOLD));
         } else {
-            tornadoButton.setMessage(Component.translatable("gui.storms.controller.tornado"));
+            tornadoButton.setMessage(Component.translatable("gui.storms.controller.tornado", chosen.name()));
         }
+        tornadoButton.setTooltip(allowed
+            ? Tooltip.create(Component.translatable("gui.storms.controller.tornado.tooltip", touchdownDistance(chosen)))
+            : null);
     }
 
     @Override
@@ -112,11 +153,29 @@ public class WeatherControllerScreen extends AbstractContainerScreen<WeatherCont
         return leftPos + CARD_X + i * (CARD_W + CARD_GAP);
     }
 
+    private int chipX(int i) {
+        return leftPos + CARD_X + i * (CHIP_W + CHIP_GAP);
+    }
+
     private int hoveredCard(double mouseX, double mouseY) {
         for (int i = 0; i < ICONS.length; i++) {
             int x = cardX(i);
             int y = topPos + CARD_Y;
             if (mouseX >= x && mouseX < x + CARD_W && mouseY >= y && mouseY < y + CARD_H) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    private int hoveredChip(double mouseX, double mouseY) {
+        if (!tornadoesAllowed()) {
+            return -1;
+        }
+        for (int i = 0; i < EF_COLORS.length; i++) {
+            int x = chipX(i);
+            int y = topPos + CHIP_Y;
+            if (mouseX >= x && mouseX < x + CHIP_W && mouseY >= y && mouseY < y + CHIP_H) {
                 return i;
             }
         }
@@ -129,6 +188,17 @@ public class WeatherControllerScreen extends AbstractContainerScreen<WeatherCont
         if (card >= 0) {
             if (card != menu.mode().ordinal()) {
                 press(card);
+                minecraft.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0F));
+            }
+            return true;
+        }
+        int chip = hoveredChip(event.x(), event.y());
+        if (chip >= 0) {
+            if (chip <= maxAllowed() && chip != chosen.ordinal()) {
+                chosen = EnhancedFujita.values()[chip];
+                // A new strength needs its own confirmation.
+                confirmTicks = 0;
+                updateTornadoButton();
                 minecraft.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0F));
             }
             return true;
@@ -147,11 +217,26 @@ public class WeatherControllerScreen extends AbstractContainerScreen<WeatherCont
             int y = topPos + CARD_Y;
             inset(graphics, x, y, CARD_W, CARD_H, i == hovered ? 0xFFA6A6A6 : 0xFF8B8B8B);
             if (i == selected) {
-                graphics.outline(x - 2, y - 2, CARD_W + 4, CARD_H + 4, GOLD);
-                graphics.outline(x - 1, y - 1, CARD_W + 2, CARD_H + 2, GOLD);
+                gold(graphics, x, y, CARD_W, CARD_H);
             }
             graphics.blit(RenderPipelines.GUI_TEXTURED, ICONS[i], x + (CARD_W - 32) / 2, y + 4, 0.0F, 0.0F, 32, 32, 16, 16, 16, 16);
             if (i == hovered && i != selected) {
+                graphics.requestCursor(CursorTypes.POINTING_HAND);
+            }
+        }
+
+        boolean allowed = tornadoesAllowed();
+        int hoveredChip = hoveredChip(mouseX, mouseY);
+        for (int i = 0; i < EF_COLORS.length; i++) {
+            int x = chipX(i);
+            int y = topPos + CHIP_Y;
+            boolean usable = allowed && i <= maxAllowed();
+            int color = !usable ? 0xFF7A7A7A : i == hoveredChip ? lighten(EF_COLORS[i]) : EF_COLORS[i];
+            inset(graphics, x, y, CHIP_W, CHIP_H, color);
+            if (usable && i == chosen.ordinal()) {
+                gold(graphics, x, y, CHIP_W, CHIP_H);
+            }
+            if (usable && i == hoveredChip && i != chosen.ordinal()) {
                 graphics.requestCursor(CursorTypes.POINTING_HAND);
             }
         }
@@ -170,7 +255,22 @@ public class WeatherControllerScreen extends AbstractContainerScreen<WeatherCont
             graphics.text(font, label, center - font.width(label) / 2, CARD_Y + CARD_H - 13, 0xFFFFFFFF, true);
         }
 
-        // Describe the card under the mouse, or else the weather in use.
+        boolean allowed = tornadoesAllowed();
+        EnhancedFujita[] ratings = EnhancedFujita.values();
+        for (int i = 0; i < ratings.length; i++) {
+            boolean usable = allowed && i <= maxAllowed();
+            String label = ratings[i].name();
+            int center = CARD_X + i * (CHIP_W + CHIP_GAP) + CHIP_W / 2;
+            graphics.text(font, Component.literal(label), center - font.width(label) / 2, CHIP_Y + 4,
+                usable ? 0xFFFFFFFF : 0xFFB8B8B8, usable);
+        }
+
+        // Describe what's under the mouse: a weather card, a tornado strength, or else the weather in use.
+        int chip = hoveredChip(mouseX, mouseY);
+        if (chip >= 0) {
+            describeRating(graphics, ratings[chip], chip <= maxAllowed());
+            return;
+        }
         int hovered = hoveredCard(mouseX, mouseY);
         WeatherMode shown = hovered >= 0 ? modes[hovered] : menu.mode();
         Component heading = hovered >= 0 && hovered != menu.mode().ordinal()
@@ -179,6 +279,36 @@ public class WeatherControllerScreen extends AbstractContainerScreen<WeatherCont
         graphics.text(font, heading, 8, TEXT_Y, LABEL, false);
         graphics.textWithWordWrap(font, Component.translatable("storms.controller.desc." + shown.getSerializedName()),
             8, TEXT_Y + 12, WIDTH - 16, FAINT, false);
+    }
+
+    /** Wind speeds, damage and touchdown distance of one tornado strength. */
+    private void describeRating(GuiGraphicsExtractor graphics, EnhancedFujita rating, boolean usable) {
+        int low = (int) Math.round(rating.minWind() * MS_TO_MPH);
+        Component heading = rating == EnhancedFujita.EF5
+            ? Component.translatable("gui.storms.controller.ef.heading.top", rating.name(), low)
+            : Component.translatable("gui.storms.controller.ef.heading", rating.name(), low,
+                (int) Math.round(rating.maxWind() * MS_TO_MPH) - 1);
+        graphics.text(font, heading, 8, TEXT_Y, LABEL, false);
+        Component detail = Component.translatable("storms.ef.desc." + rating.ordinal()).append(" ").append(usable
+            ? Component.translatable("gui.storms.controller.ef.distance", touchdownDistance(rating))
+            : Component.translatable("gui.storms.controller.ef.limited", EnhancedFujita.values()[maxAllowed()].name()));
+        graphics.textWithWordWrap(font, detail, 8, TEXT_Y + 12, WIDTH - 16, FAINT, false);
+    }
+
+    private static int lighten(int argb) {
+        int r = (argb >> 16) & 0xFF;
+        int g = (argb >> 8) & 0xFF;
+        int b = argb & 0xFF;
+        r += (255 - r) / 4;
+        g += (255 - g) / 4;
+        b += (255 - b) / 4;
+        return 0xFF000000 | (r << 16) | (g << 8) | b;
+    }
+
+    /** The gold frame around whatever is selected. */
+    private static void gold(GuiGraphicsExtractor g, int x, int y, int w, int h) {
+        g.outline(x - 2, y - 2, w + 4, h + 4, GOLD);
+        g.outline(x - 1, y - 1, w + 2, h + 2, GOLD);
     }
 
     /** A raised panel in the style of the game's own containers. */

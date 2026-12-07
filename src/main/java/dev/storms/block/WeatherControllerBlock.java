@@ -5,6 +5,7 @@ import dev.storms.StormsConfig;
 import dev.storms.menu.WeatherControllerMenu;
 import dev.storms.physics.EnhancedFujita;
 import dev.storms.server.StormManager;
+import dev.storms.server.TornadoDamage;
 import dev.storms.sim.StormLifecycle;
 import dev.storms.weather.ChunkWeather;
 import dev.storms.weather.WeatherMode;
@@ -105,13 +106,29 @@ public class WeatherControllerBlock extends Block {
     }
 
     /**
-     * Calls a tornado for the player to watch. It touches down {@link #TORNADO_DISTANCE} blocks
-     * from the controller and travels across, never toward it, so it passes by at a safe distance.
+     * How far from the controller a called tornado of this rating touches down: at least
+     * {@link #TORNADO_DISTANCE} blocks, and for the biggest ones twice as far as their damaging
+     * winds could ever reach, so the controller stays well clear as the tornado passes by.
      */
-    public static void callTornado(ServerLevel level, BlockPos pos, ServerPlayer player) {
+    public static double touchdownDistance(EnhancedFujita rating, double sizeMultiplier) {
+        double reach = StormLifecycle.maxGroundReach(rating, sizeMultiplier, TornadoDamage.LEAST_DAMAGING_WIND);
+        return Math.max(TORNADO_DISTANCE, Math.ceil(2.0 * reach / 10.0) * 10.0);
+    }
+
+    /**
+     * Calls a tornado of the given rating for the player to watch. It touches down
+     * {@link #touchdownDistance} blocks from the controller and travels across, never toward it,
+     * so it passes by.
+     */
+    public static void callTornado(ServerLevel level, BlockPos pos, ServerPlayer player, EnhancedFujita rating) {
         StormsConfig.Server cfg = StormsConfig.SERVER;
         if (!cfg.controllerTornadoes.get()) {
             player.sendOverlayMessage(Component.translatable("storms.controller.tornado.disabled"));
+            return;
+        }
+        if (rating.ordinal() > cfg.controllerMaxEF.get()) {
+            player.sendOverlayMessage(Component.translatable("storms.controller.tornado.too_strong",
+                EnhancedFujita.values()[cfg.controllerMaxEF.get()].name()));
             return;
         }
         if (!StormManager.supportsStorms(level)) {
@@ -124,14 +141,14 @@ public class WeatherControllerBlock extends Block {
             return;
         }
         RandomSource random = level.getRandom();
+        double distance = touchdownDistance(rating, cfg.sizeMultiplier.get());
         double angle = random.nextDouble() * Math.PI * 2.0;
-        double x = pos.getX() + 0.5 + Math.cos(angle) * TORNADO_DISTANCE;
-        double z = pos.getZ() + 0.5 + Math.sin(angle) * TORNADO_DISTANCE;
+        double x = pos.getX() + 0.5 + Math.cos(angle) * distance;
+        double z = pos.getZ() + 0.5 + Math.sin(angle) * distance;
         double heading = angle + (random.nextBoolean() ? 0.5 : -0.5) * Math.PI + (random.nextDouble() - 0.5) * 0.2;
-        EnhancedFujita rating = StormLifecycle.rollRating(manager.environment());
         manager.createTornado(x, z, heading, rating);
         level.playSound(null, pos, SoundEvents.TRIDENT_THUNDER.value(), SoundSource.BLOCKS, 1.0F, 0.7F);
-        player.sendSystemMessage(Component.translatable("storms.controller.tornado.called", rating.name(), (int) TORNADO_DISTANCE,
+        player.sendSystemMessage(Component.translatable("storms.controller.tornado.called", rating.name(), (int) distance,
             Component.translatable("storms.compass." + StormManager.compass(x - pos.getX(), z - pos.getZ()))));
     }
 

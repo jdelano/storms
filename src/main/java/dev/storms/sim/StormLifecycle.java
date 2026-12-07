@@ -101,6 +101,27 @@ public final class StormLifecycle {
         return EnhancedFujita.byLevel(max);
     }
 
+    /** Core radius (m) of a tornado of each rating at its peak, before the random spread and size setting. */
+    private static final double[] BASE_CORE_RADIUS = {5.5, 7.5, 9.5, 12.5, 16.0, 20.0};
+    /** The random spread of a tornado's peak core radius, as a multiplier: from MIN to MIN + SPREAD. */
+    private static final double CORE_SPREAD_MIN = 0.8;
+    private static final double CORE_SPREAD = 0.5;
+    /** Where in its rating's wind band a tornado peaks, as a fraction of the band: from MIN to MIN + SPREAD. */
+    private static final double BAND_MIN = 0.15;
+    private static final double BAND_SPREAD = 0.7;
+
+    /**
+     * How far from its centre a tornado of this rating could ever blow at {@code threshold} m/s
+     * near the ground: at the top of its wind band and the widest it can be.
+     */
+    public static double maxGroundReach(EnhancedFujita rating, double sizeMultiplier, double threshold) {
+        double vMax = rating.minWind() + (rating.maxWind() - rating.minWind()) * (BAND_MIN + BAND_SPREAD);
+        double rc = BASE_CORE_RADIUS[rating.ordinal()] * (CORE_SPREAD_MIN + CORE_SPREAD) * sizeMultiplier;
+        Vortex v = new Vortex();
+        v.set(rc, vMax);
+        return v.radiusAboveThreshold(threshold, 0.0, 2.0);
+    }
+
     /** Spawns a tornado beneath the storm's mesocyclone that will peak at the given rating. */
     public static TornadoState spawnTornado(StormState storm, int id, EnhancedFujita rating, Environment env) {
         RandomGenerator r = env.random();
@@ -121,10 +142,11 @@ public final class StormLifecycle {
         t.vz = storm.vz;
 
         int ef = rating.ordinal();
-        double peakGround = rating.minWind() + (rating.maxWind() - rating.minWind()) * (0.15 + 0.7 * r.nextDouble());
-        t.peakVMax = Math.max(22.0, peakGround - storm.speed() * 0.85);
-        double[] baseRc = {5.5, 7.5, 9.5, 12.5, 16.0, 20.0};
-        t.peakCoreRadius = baseRc[ef] * (0.8 + 0.5 * r.nextDouble()) * cfg.sizeMultiplier();
+        double peakGround = rating.minWind() + (rating.maxWind() - rating.minWind()) * (BAND_MIN + BAND_SPREAD * r.nextDouble());
+        // The storm's motion adds to the spin on one flank, so the vortex itself spins that much
+        // slower: together they make the rating asked for.
+        t.peakVMax = Math.max(22.0, peakGround - storm.speed());
+        t.peakCoreRadius = BASE_CORE_RADIUS[ef] * (CORE_SPREAD_MIN + CORE_SPREAD * r.nextDouble()) * cfg.sizeMultiplier();
 
         // Condensation parameter D0 = g·LCL/vMax²: the funnel reaches the ground when D0 < P(0).
         // Strong tornadoes favour low-LCL (moist) environments → wide wedges; weak ones are often

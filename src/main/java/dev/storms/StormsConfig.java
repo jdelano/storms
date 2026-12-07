@@ -60,6 +60,7 @@ public final class StormsConfig {
         public final ModConfigSpec.BooleanValue controllerShield;
         public final ModConfigSpec.BooleanValue controllerLightning;
         public final ModConfigSpec.BooleanValue controllerTornadoes;
+        public final ModConfigSpec.IntValue controllerMaxEF;
 
         Server(ModConfigSpec.Builder b) {
             b.comment("Storm spawning and behaviour").push("storms");
@@ -139,6 +140,8 @@ public final class StormsConfig {
                 .define("controllerLightning", true);
             controllerTornadoes = b.comment("A weather controller can call a tornado. It touches down well away from the controller and passes by.")
                 .define("controllerTornadoes", true);
+            controllerMaxEF = b.comment("Strongest tornado a weather controller can call: 0 to 5, for EF0 to EF5.")
+                .defineInRange("controllerMaxEF", 5, 0, 5);
             b.pop();
         }
 

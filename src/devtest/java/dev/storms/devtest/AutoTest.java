@@ -2,12 +2,14 @@ package dev.storms.devtest;
 
 import com.mojang.logging.LogUtils;
 import dev.storms.Storms;
+import dev.storms.StormsConfig;
 import dev.storms.block.WeatherControllerBlock;
 import dev.storms.client.ClientStormManager;
 import dev.storms.client.screen.WeatherControllerScreen;
 import dev.storms.entity.ChargedEnderMan;
 import dev.storms.menu.WeatherControllerMenu;
 import dev.storms.mixin.CreeperAccessor;
+import dev.storms.physics.EnhancedFujita;
 import dev.storms.registry.ModBlocks;
 import dev.storms.registry.ModEntities;
 import dev.storms.registry.ModItems;
@@ -324,14 +326,23 @@ public final class AutoTest {
         return null;
     }
 
-    /** Where on screen (in GUI pixels) a weather card, or the tornado button, is. */
-    private static double[] controlAt(WeatherControllerScreen screen, int card) {
+    /** The tornado button, for {@link #controlAt}. */
+    private static final int TORNADO_BUTTON = -1;
+
+    /**
+     * Where on screen (in GUI pixels) a control is: a weather card (its mode's ordinal), an
+     * EF chip ({@code CALL_TORNADO + rating}) or the tornado button ({@link #TORNADO_BUTTON}).
+     */
+    private static double[] controlAt(WeatherControllerScreen screen, int control) {
         int left = (screen.width - 210) / 2;
-        int top = (screen.height - 158) / 2;
-        if (card == WeatherControllerMenu.CALL_TORNADO) {
-            return new double[]{left + 105, top + 158 - 18};
+        int top = (screen.height - 178) / 2;
+        if (control == TORNADO_BUTTON) {
+            return new double[]{left + 105, top + 160};
         }
-        return new double[]{left + 8 + card * 50 + 23, top + 20 + 28};
+        if (control >= WeatherControllerMenu.CALL_TORNADO) {
+            return new double[]{left + 8 + (control - WeatherControllerMenu.CALL_TORNADO) * 33 + 15, top + 136};
+        }
+        return new double[]{left + 8 + control * 50 + 23, top + 20 + 28};
     }
 
     /** Moves the mouse pointer, so the screen draws its hover highlight and tooltips. */
@@ -349,7 +360,7 @@ public final class AutoTest {
         }
     }
 
-    /** Clicks a card or the tornado button, as the player would. */
+    /** Clicks a card, an EF chip or the tornado button, as the player would. */
     private static void click(Minecraft mc, int control) {
         WeatherControllerScreen screen = controllerScreen(mc);
         if (screen == null) {
@@ -752,22 +763,42 @@ public final class AutoTest {
                 hover(m, at[0], at[1]);
             }
         }, controllerCloseUp(2.5, 3.0)));
+        // Pick EF5 from the strength chips; hovering a chip describes the rating.
+        STEPS.add(new Step("storms_16b_controller_gui_ef5", 30, m -> {
+            int ef5 = WeatherControllerMenu.CALL_TORNADO + EnhancedFujita.EF5.ordinal();
+            click(m, ef5);
+            WeatherControllerScreen screen = controllerScreen(m);
+            if (screen != null) {
+                double[] at = controlAt(screen, ef5);
+                hover(m, at[0], at[1]);
+            }
+        }, controllerCloseUp(2.5, 3.0)));
         STEPS.add(new Step("storms_17_controller_gui_click", 40, m -> {
             click(m, WeatherMode.RAIN.ordinal());
-            click(m, WeatherControllerMenu.CALL_TORNADO);
+            click(m, TORNADO_BUTTON);
         }, controllerCloseUp(2.5, 3.0)));
         STEPS.add(new Step("storms_18_controller_gui_check", 20, m -> {
             onServer(m, level -> {
                 logController(level, "after clicking Rain and the tornado button once");
                 stormsBeforeCall = StormManager.get(level).storms().size();
             });
-            click(m, WeatherControllerMenu.CALL_TORNADO);
+            click(m, TORNADO_BUTTON);
         }, null));
         STEPS.add(new Step("storms_19_called_tornado", 320, m -> {
             onServer(m, level -> {
                 logController(level, "after the second click");
                 LOG.info("[autotest] tornado called: {} (storms before={}, after={})",
                     StormManager.get(level).storms().size() > stormsBeforeCall, stormsBeforeCall, StormManager.get(level).storms().size());
+                for (StormState s : StormManager.get(level).storms()) {
+                    if (s.tornado != null) {
+                        TornadoState t = s.tornado;
+                        LOG.info("[autotest] called tornado: peakRating={} peakGroundWind={} distance={} expected={} heading={}",
+                            t.peakRating(), (int) (t.peakVMax + t.translationSpeed()),
+                            (int) Math.hypot(t.x - controller.getX() - 0.5, t.z - controller.getZ() - 0.5),
+                            (int) WeatherControllerBlock.touchdownDistance(t.peakRating(), StormsConfig.SERVER.sizeMultiplier.get()),
+                            String.format("%.0f", Math.toDegrees(Math.atan2(t.vz, t.vx))));
+                    }
+                }
                 setControllerMode(level, WeatherMode.CLEAR);
             });
             m.player.closeContainer();
@@ -776,10 +807,14 @@ public final class AutoTest {
             if (controller == null || nearestTornado() == null) {
                 return null;
             }
+            // The tornado lands far away: watch from 130 blocks short of it, on the controller's side.
             TornadoState t = nearestTornado();
-            double cx = controller.getX() + 0.5;
-            double cz = controller.getZ() + 0.5;
-            double cy = Math.max(ground(m, cx, cz), controller.getY()) + 14;
+            double dx = controller.getX() + 0.5 - t.x;
+            double dz = controller.getZ() + 0.5 - t.z;
+            double d = Math.max(1.0, Math.hypot(dx, dz));
+            double cx = t.x + dx / d * Math.min(d, 130.0);
+            double cz = t.z + dz / d * Math.min(d, 130.0);
+            double cy = Math.max(ground(m, cx, cz), t.groundY) + 18;
             double ly = t.groundY + t.height() * 0.35;
             t.axisCenter(ly, AXIS);
             return new double[]{cx, cy, cz, AXIS[0], ly, AXIS[1]};

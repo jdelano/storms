@@ -1,6 +1,7 @@
 package dev.storms.menu;
 
 import dev.storms.block.WeatherControllerBlock;
+import dev.storms.physics.EnhancedFujita;
 import dev.storms.registry.ModBlocks;
 import dev.storms.registry.ModMenus;
 import dev.storms.weather.WeatherMode;
@@ -19,7 +20,8 @@ import net.minecraft.world.level.block.state.BlockState;
 /**
  * The weather controller's screen, server side: it keeps the client told which weather the
  * controller is set to, and carries out the button presses. Each weather setting is button
- * {@code mode.ordinal()}; calling a tornado is {@link #CALL_TORNADO}.
+ * {@code mode.ordinal()}; calling a tornado of a given rating is {@link #CALL_TORNADO} plus
+ * {@code rating.ordinal()}.
  */
 public class WeatherControllerMenu extends AbstractContainerMenu {
     public static final int CALL_TORNADO = WeatherMode.values().length;
@@ -65,15 +67,15 @@ public class WeatherControllerMenu extends AbstractContainerMenu {
 
     @Override
     public boolean clickMenuButton(Player player, int id) {
-        if (id < 0 || id > CALL_TORNADO) {
+        if (id < 0 || id >= CALL_TORNADO + EnhancedFujita.values().length) {
             return false;
         }
         access.execute((level, p) -> {
             if (!(level instanceof ServerLevel server) || !(player instanceof ServerPlayer serverPlayer)) {
                 return;
             }
-            if (id == CALL_TORNADO) {
-                WeatherControllerBlock.callTornado(server, p, serverPlayer);
+            if (id >= CALL_TORNADO) {
+                WeatherControllerBlock.callTornado(server, p, serverPlayer, EnhancedFujita.values()[id - CALL_TORNADO]);
             } else {
                 WeatherControllerBlock.setMode(server, p, WeatherMode.values()[id], serverPlayer);
             }

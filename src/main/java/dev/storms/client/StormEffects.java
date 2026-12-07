@@ -1,0 +1,369 @@
+package dev.storms.client;
+
+import dev.storms.StormsConfig;
+import dev.storms.client.particle.CloudParticle;
+import dev.storms.client.particle.DebrisChunkParticle;
+import dev.storms.client.particle.DustParticle;
+import dev.storms.client.particle.FunnelParticle;
+import dev.storms.client.particle.HailParticle;
+import dev.storms.client.particle.RainShaftParticle;
+import dev.storms.client.particle.StormParticle;
+import dev.storms.client.particle.StormSprites;
+import dev.storms.physics.Noise;
+import dev.storms.sim.StormPhase;
+import dev.storms.sim.StormState;
+import dev.storms.sim.TornadoState;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Set;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.core.BlockPos;
+import net.minecraft.tags.BlockTags;
+import net.minecraft.util.RandomSource;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.RenderShape;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.phys.Vec3;
+
+/**
+ * Builds each storm's visible structure out of particles and keeps it populated: the dark base,
+ * the lowered rotating wall cloud and the scud feeding it, the towering updraft, distant rain
+ * curtains, and for a tornado its condensation funnel, debris cloud and flying debris. Near the
+ * player it also drops hail.
+ */
+public final class StormEffects {
+    private static final Map<Integer, Emitter> EMITTERS = new HashMap<>();
+    private static ClientLevel lastLevel;
+
+    private StormEffects() {
+    }
+
+    public static void reset() {
+        EMITTERS.clear();
+    }
+
+    public static void tick(Minecraft mc) {
+        ClientLevel level = mc.level;
+        if (level != lastLevel) {
+            EMITTERS.clear();
+            lastLevel = level;
+        }
+        if (level == null || !StormSprites.ready() || mc.isPaused()) {
+            return;
+        }
+        Vec3 cam = mc.gameRenderer.getMainCamera().position();
+        double range = StormsConfig.CLIENT.renderDistance.get();
+        Set<Integer> alive = new HashSet<>();
+        for (StormState s : ClientStormManager.storms()) {
+            alive.add(s.id);
+            EMITTERS.computeIfAbsent(s.id, id -> new Emitter()).tick(mc, level, s, cam, range);
+        }
+        EMITTERS.keySet().retainAll(alive);
+        spawnHail(mc, level, cam);
+    }
+
+    private static void spawnHail(Minecraft mc, ClientLevel level, Vec3 cam) {
+        double hail = 0.0;
+        for (StormState s : ClientStormManager.storms()) {
+            hail = Math.max(hail, s.hailAt(cam.x, cam.z));
+        }
+        if (hail < 0.04) {
+            return;
+        }
+        RandomSource random = level.getRandom();
+        int n = (int) (hail * 14.0 + random.nextDouble());
+        for (int i = 0; i < n; i++) {
+            double x = cam.x + (random.nextDouble() - 0.5) * 36.0;
+            double z = cam.z + (random.nextDouble() - 0.5) * 36.0;
+            int ground = level.getHeight(Heightmap.Types.MOTION_BLOCKING, (int) Math.floor(x), (int) Math.floor(z));
+            double y = Math.max(ground, cam.y) + 10.0 + random.nextDouble() * 12.0;
+            mc.particleEngine.add(new HailParticle(level, x, y, z, (random.nextDouble() - 0.5) * 0.08, -1.0 - random.nextDouble() * 0.35,
+                (random.nextDouble() - 0.5) * 0.08, StormSprites.hail(random)));
+        }
+    }
+
+    /** Surface height at a column, or {@code fallback} if that part of the world isn't loaded. */
+    static double surface(ClientLevel level, double x, double z, double fallback) {
+        int bx = (int) Math.floor(x);
+        int bz = (int) Math.floor(z);
+        if (!level.hasChunk(bx >> 4, bz >> 4)) {
+            return fallback;
+        }
+        return level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, bx, bz);
+    }
+
+    /** Per-storm particle populations and spawning. */
+    private static final class Emitter {
+        private final StormParticle.Population base = new StormParticle.Population();
+        private final StormParticle.Population wall = new StormParticle.Population();
+        private final StormParticle.Population scud = new StormParticle.Population();
+        private final StormParticle.Population tower = new StormParticle.Population();
+        private final StormParticle.Population rain = new StormParticle.Population();
+        private final StormParticle.Population dust = new StormParticle.Population();
+        private final StormParticle.Population chunks = new StormParticle.Population();
+        private final float[] debrisColor = {0.42F, 0.36F, 0.3F, 0.0F};
+        private int colorTimer;
+        private final double[] point = new double[2];
+
+        void tick(Minecraft mc, ClientLevel level, StormState s, Vec3 cam, double range) {
+            double distToStorm = Math.hypot(s.x - cam.x, s.z - cam.z);
+            if (distToStorm > range + s.radius * 1.5) {
+                return;
+            }
+            RandomSource random = level.getRandom();
+            double cloudDetail = StormsConfig.CLIENT.cloudDetail.get();
+            if (cloudDetail > 0.0) {
+                spawnBase(mc, level, s, cam, range, cloudDetail, random);
+                spawnWallCloud(mc, level, s, cloudDetail, random);
+                spawnTower(mc, level, s, cloudDetail, random);
+                spawnRainShafts(mc, level, s, cam, range, cloudDetail, random);
+            }
+            TornadoState t = s.tornado;
+            if (t != null && Math.hypot(t.x - cam.x, t.z - cam.z) < range) {
+                double detail = StormsConfig.CLIENT.funnelDetail.get();
+                if (--colorTimer <= 0) {
+                    colorTimer = 20;
+                    sampleDebrisColor(level, t);
+                }
+                spawnFunnel(mc, level, s, t, detail, random);
+                spawnDust(mc, level, s, t, detail, random);
+                if (StormsConfig.CLIENT.debrisParticles.get()) {
+                    spawnChunks(mc, level, s, t, detail, random);
+                }
+            }
+        }
+
+        private double scale(StormState s) {
+            return s.radius / 220.0;
+        }
+
+        // ---- Storm structure ----------------------------------------------------------------
+
+        private void spawnBase(Minecraft mc, ClientLevel level, StormState s, Vec3 cam, double range, double detail, RandomSource random) {
+            double sc = scale(s);
+            int target = (int) (380 * detail * Noise.clamp(s.intensity * 1.3, 0.3, 1.0));
+            for (int tries = 0; tries < 40 && base.count < target; tries++) {
+                double f = 40 * sc + (random.nextDouble() * 2 - 1) * 1.35 * s.radius;
+                double l = 10 * sc + (random.nextDouble() * 2 - 1) * 1.05 * s.radius;
+                s.stormPoint(f, l, point);
+                double coverage = s.coverageAt(point[0], point[1]);
+                if (coverage < 0.15 || random.nextDouble() > coverage) {
+                    continue;
+                }
+                if (Math.hypot(point[0] - cam.x, point[1] - cam.z) > range) {
+                    continue;
+                }
+                float size = (float) ((11 + random.nextDouble() * 12) * Math.max(0.6, sc));
+                float shade = 0.3F + random.nextFloat() * 0.1F;
+                CloudParticle p = new CloudParticle(level, s, CloudParticle.Kind.BASE, point[0] - s.x, point[1] - s.z,
+                    size * 0.35 + random.nextDouble() * 6.0, size, shade, 0.72F + random.nextFloat() * 0.2F,
+                    900 + random.nextInt(600), StormSprites.cloud(random));
+                mc.particleEngine.add(p.countIn(base));
+            }
+        }
+
+        private void spawnWallCloud(Minecraft mc, ClientLevel level, StormState s, double detail, RandomSource random) {
+            double sc = scale(s);
+            boolean organised = s.tornado != null || s.phase == StormPhase.MATURE;
+            int target = (int) ((organised ? 150 : 45) * detail * Noise.clamp(s.intensity, 0.3, 1.0));
+            double rw = (38 + 26 * s.intensity) * sc;
+            double lower = (10 + 22 * s.intensity) * (s.tornado != null ? 1.15 : 0.75);
+            for (int i = 0; i < 8 && wall.count < target; i++) {
+                double r = rw * Math.sqrt(random.nextDouble());
+                double a = random.nextDouble() * Math.PI * 2;
+                double q = r / rw;
+                double dy = -lower * (1.0 - q * q) + (random.nextDouble() - 0.5) * 5.0;
+                float size = (float) (6 + random.nextDouble() * 7);
+                float shade = 0.24F + random.nextFloat() * 0.08F;
+                CloudParticle p = new CloudParticle(level, s, CloudParticle.Kind.WALL, Math.cos(a) * r, Math.sin(a) * r, dy, size,
+                    shade, 0.8F, 400 + random.nextInt(300), StormSprites.cloud(random));
+                mc.particleEngine.add(p.countIn(wall));
+            }
+            // Scud and the tail cloud, streaming in from the rain-cooled forward flank.
+            int scudTarget = organised ? (int) (55 * detail * s.intensity) : 0;
+            for (int i = 0; i < 3 && scud.count < scudTarget; i++) {
+                double d = (55 + random.nextDouble() * 85) * sc;
+                double f = d * 0.86 + (random.nextDouble() - 0.5) * 30 * sc;
+                double l = d * 0.5 + (random.nextDouble() - 0.5) * 30 * sc;
+                s.stormPoint(f, l, point);
+                float size = (float) (2.5 + random.nextDouble() * 4.5);
+                float shade = 0.4F + random.nextFloat() * 0.14F;
+                CloudParticle p = new CloudParticle(level, s, CloudParticle.Kind.SCUD, point[0] - s.x, point[1] - s.z,
+                    -(12 + random.nextDouble() * 20), size, shade, 0.6F, 140 + random.nextInt(120), StormSprites.cloud(random));
+                mc.particleEngine.add(p.countIn(scud));
+            }
+        }
+
+        private void spawnTower(Minecraft mc, ClientLevel level, StormState s, double detail, RandomSource random) {
+            double sc = scale(s);
+            int target = (int) (80 * detail * Noise.clamp(s.intensity, 0.25, 1.0));
+            double topHeight = 140 + 90 * s.intensity;
+            for (int i = 0; i < 4 && tower.count < target; i++) {
+                double h = random.nextDouble();
+                double dy = 18 + h * topHeight;
+                // The top spreads downstream into an anvil.
+                double spread = (30 + h * h * 120) * sc;
+                double r = spread * Math.sqrt(random.nextDouble());
+                double a = random.nextDouble() * Math.PI * 2;
+                double fwd = h * h * 130 * sc;
+                s.stormPoint(fwd + Math.cos(a) * r, Math.sin(a) * r * (1.0 + h), point);
+                float size = (float) ((18 + random.nextDouble() * 16 + h * 22) * Math.max(0.6, sc));
+                float shade = (float) (0.5 + 0.32 * h + random.nextDouble() * 0.08);
+                CloudParticle p = new CloudParticle(level, s, CloudParticle.Kind.TOWER, point[0] - s.x, point[1] - s.z, dy, size,
+                    shade, 0.85F, 1200 + random.nextInt(800), StormSprites.cloud(random));
+                mc.particleEngine.add(p.countIn(tower));
+            }
+        }
+
+        private void spawnRainShafts(Minecraft mc, ClientLevel level, StormState s, Vec3 cam, double range, double detail,
+                                     RandomSource random) {
+            double sc = scale(s);
+            int target = (int) (360 * detail * Noise.clamp(s.precipitation, 0.0, 1.5) * Noise.clamp(s.intensity * 1.4, 0.0, 1.0));
+            if (rain.count >= target) {
+                return;
+            }
+            for (int tries = 0; tries < 6; tries++) {
+                double f = 80 * sc + random.nextGaussian() * 110 * sc;
+                double l = 40 * sc + random.nextGaussian() * 90 * sc;
+                s.stormPoint(f, l, point);
+                double intensity = s.rainAt(point[0], point[1]);
+                if (intensity < 0.3 || random.nextDouble() > intensity) {
+                    continue;
+                }
+                double dist = Math.hypot(point[0] - cam.x, point[1] - cam.z);
+                if (dist < 56 || dist > range) {
+                    continue;
+                }
+                double fallback = s.tornado != null ? s.tornado.groundY : s.cloudBaseY - 75.0;
+                double ground = surface(level, point[0], point[1], fallback);
+                double top = s.cloudBaseY + 4.0;
+                float half = (float) (8 + random.nextDouble() * 6);
+                double step = half * 1.45;
+                float shade = 0.46F + random.nextFloat() * 0.08F;
+                float alpha = (float) (0.18 + 0.32 * intensity);
+                int life = 300 + random.nextInt(250);
+                TextureAtlasSprite sprite = StormSprites.rain(random);
+                for (double y = ground + half * 0.8; y < top; y += step) {
+                    RainShaftParticle p = new RainShaftParticle(level, s, point[0] - s.x, point[1] - s.z, y, half, shade, alpha,
+                        life, sprite);
+                    mc.particleEngine.add(p.countIn(rain));
+                }
+                return;
+            }
+        }
+
+        // ---- Tornado ------------------------------------------------------------------------
+
+        private void sampleDebrisColor(ClientLevel level, TornadoState t) {
+            int bx = (int) Math.floor(t.x);
+            int bz = (int) Math.floor(t.z);
+            float strength = (float) (0.9 * Noise.smoothstep(25.0, 70.0, t.vMax));
+            debrisColor[3] = strength;
+            if (!level.hasChunk(bx >> 4, bz >> 4)) {
+                return;
+            }
+            int y = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, bx, bz) - 1;
+            BlockPos pos = new BlockPos(bx, y, bz);
+            BlockState state = level.getBlockState(pos);
+            if (state.is(Blocks.GRASS_BLOCK) || state.is(Blocks.PODZOL) || state.is(Blocks.MYCELIUM)) {
+                // Turf goes first; what fills the debris cloud is mostly the soil beneath.
+                state = Blocks.DIRT.defaultBlockState();
+            }
+            int col = state.getMapColor(level, pos).col;
+            float r = ((col >> 16) & 0xFF) / 255.0F;
+            float g = ((col >> 8) & 0xFF) / 255.0F;
+            float b = (col & 0xFF) / 255.0F;
+            // Mixed with generic grey-brown dust and darkened by shadow.
+            debrisColor[0] = (0.42F * 0.5F + r * 0.5F) * 0.85F;
+            debrisColor[1] = (0.36F * 0.5F + g * 0.5F) * 0.85F;
+            debrisColor[2] = (0.30F * 0.5F + b * 0.5F) * 0.85F;
+        }
+
+        private void spawnFunnel(Minecraft mc, ClientLevel level, StormState s, TornadoState t, double detail, RandomSource random) {
+            double height = t.height();
+            double bottom = t.vortex.funnelBottom();
+            double perRing = 6.0 * detail;
+            double z = bottom + random.nextDouble() * 1.5;
+            int spawned = 0;
+            while (z < height && spawned < 60) {
+                double radius = t.funnelRadius(t.groundY + z);
+                if (radius < 0.3) {
+                    z += 1.0;
+                    continue;
+                }
+                double spacing = Math.max(0.8, 0.7 * radius);
+                int life = 70 + random.nextInt(45);
+                if (random.nextDouble() < perRing / life) {
+                    double frac = z / height;
+                    boolean puffy = random.nextDouble() < 0.15 + 0.7 * Noise.smoothstep(0.7, 1.0, frac);
+                    TextureAtlasSprite sprite = puffy ? StormSprites.cloud(random) : StormSprites.funnel(random);
+                    float shade = 0.5F + random.nextFloat() * 0.22F;
+                    FunnelParticle fp = new FunnelParticle(level, t, s.id, z + random.nextDouble() * spacing * 0.5,
+                        random.nextDouble() * Math.PI * 2, 0.42 + random.nextDouble() * 0.42,
+                        0.55F + random.nextFloat() * 0.22F, shade, debrisColor, life, sprite);
+                    mc.particleEngine.add(fp);
+                    spawned++;
+                }
+                z += spacing;
+            }
+        }
+
+        private void spawnDust(Minecraft mc, ClientLevel level, StormState s, TornadoState t, double detail, RandomSource random) {
+            double strength = Noise.smoothstep(18.0, 60.0, t.vMax);
+            if (strength <= 0.0) {
+                return;
+            }
+            double reach = Math.max(t.coreRadius * 0.8, t.vortex.radiusAboveThreshold(20.0, t.translationSpeed(), 2.0));
+            int target = (int) (Math.min(520, 90 + 9 * t.coreRadius) * detail * strength);
+            float[] color = {debrisColor[0], debrisColor[1], debrisColor[2]};
+            for (int i = 0; i < 12 && dust.count < target; i++) {
+                double r = reach * (0.15 + 0.85 * Math.sqrt(random.nextDouble()));
+                double a = random.nextDouble() * Math.PI * 2;
+                double x = t.x + Math.cos(a) * r;
+                double z = t.z + Math.sin(a) * r;
+                double y = t.groundY + 0.4 + random.nextDouble() * 2.5;
+                float size = (float) (1.2 + t.coreRadius * 0.06 + random.nextDouble());
+                float max = (float) Math.min(16.0, 3.5 + t.coreRadius * 0.3 + random.nextDouble() * 3.0);
+                DustParticle p = new DustParticle(level, t, s.id, x, y, z, color, size, max, 50 + random.nextInt(70),
+                    StormSprites.dust(random));
+                mc.particleEngine.add(p.countIn(dust));
+            }
+        }
+
+        private void spawnChunks(Minecraft mc, ClientLevel level, StormState s, TornadoState t, double detail, RandomSource random) {
+            if (t.vMax < 30.0) {
+                return;
+            }
+            int target = (int) (Math.min(320, 70 + 5 * t.coreRadius) * detail * Noise.smoothstep(30.0, 75.0, t.vMax));
+            for (int i = 0; i < 6 && chunks.count < target; i++) {
+                double r = t.coreRadius * (0.3 + 1.3 * random.nextDouble());
+                double a = random.nextDouble() * Math.PI * 2;
+                double x = t.x + Math.cos(a) * r;
+                double z = t.z + Math.sin(a) * r;
+                int bx = (int) Math.floor(x);
+                int bz = (int) Math.floor(z);
+                if (!level.hasChunk(bx >> 4, bz >> 4)) {
+                    continue;
+                }
+                int top = level.getHeight(Heightmap.Types.MOTION_BLOCKING, bx, bz);
+                BlockPos pos = new BlockPos(bx, top - 1, bz);
+                BlockState state = level.getBlockState(pos);
+                if (state.isAir() || !state.getFluidState().isEmpty() || state.getRenderShape() != RenderShape.MODEL) {
+                    continue;
+                }
+                if (state.is(Blocks.GRASS_BLOCK) && random.nextBoolean()) {
+                    state = Blocks.DIRT.defaultBlockState();
+                }
+                boolean light = state.is(BlockTags.LEAVES) || state.is(BlockTags.FLOWERS) || state.is(BlockTags.WOOL);
+                double vt = light ? 5.0 + random.nextDouble() * 5.0 : 14.0 + random.nextDouble() * 22.0;
+                float size = (float) (light ? 0.06 + random.nextDouble() * 0.08 : 0.07 + random.nextDouble() * 0.16);
+                TextureAtlasSprite sprite = mc.getModelManager().getBlockStateModelSet().getParticleMaterial(state).sprite();
+                mc.particleEngine.add(new DebrisChunkParticle(level, t, s.id, x, top + 0.3, z, state, sprite, vt, size).countIn(chunks));
+            }
+        }
+    }
+}

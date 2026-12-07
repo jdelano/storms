@@ -1,0 +1,98 @@
+package dev.storms.client.particle;
+
+import dev.storms.registry.ModParticles;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.particle.SpriteSet;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.util.RandomSource;
+import net.neoforged.neoforge.client.event.RegisterParticleProvidersEvent;
+
+/**
+ * Sprite sets for the storm particles, captured when the particle providers are (re)created on
+ * resource reload so that effect code can build particles directly.
+ */
+public final class StormSprites {
+    /** cloud_0..5 followed by funnel_0..3 (see particles/storm_cloud.json). */
+    public static final int CLOUD_SPRITES = 6;
+    public static final int FUNNEL_SPRITES = 4;
+    private static SpriteSet cloud;
+    private static SpriteSet dust;
+    private static SpriteSet rain;
+    private static SpriteSet hail;
+
+    private StormSprites() {
+    }
+
+    public static boolean ready() {
+        return cloud != null && dust != null && rain != null && hail != null;
+    }
+
+    public static TextureAtlasSprite cloud(RandomSource random) {
+        return cloud.get(random.nextInt(CLOUD_SPRITES), CLOUD_SPRITES + FUNNEL_SPRITES - 1);
+    }
+
+    public static TextureAtlasSprite funnel(RandomSource random) {
+        return cloud.get(CLOUD_SPRITES + random.nextInt(FUNNEL_SPRITES), CLOUD_SPRITES + FUNNEL_SPRITES - 1);
+    }
+
+    public static TextureAtlasSprite dust(RandomSource random) {
+        return dust.get(random);
+    }
+
+    public static TextureAtlasSprite rain(RandomSource random) {
+        return rain.get(random);
+    }
+
+    public static TextureAtlasSprite hail(RandomSource random) {
+        return hail.get(random);
+    }
+
+    public static void registerProviders(RegisterParticleProvidersEvent event) {
+        event.registerSpriteSet(ModParticles.CLOUD.get(), sprites -> {
+            cloud = sprites;
+            return (type, level, x, y, z, xa, ya, za, random) ->
+                new DriftParticle(level, x, y, z, xa, ya, za, 3.0F + random.nextFloat() * 3.0F, 0.6F, cloud(random));
+        });
+        event.registerSpriteSet(ModParticles.DUST.get(), sprites -> {
+            dust = sprites;
+            return (type, level, x, y, z, xa, ya, za, random) ->
+                new DriftParticle(level, x, y, z, xa, ya, za, 1.0F + random.nextFloat() * 1.5F, 0.45F, sprites.get(random));
+        });
+        event.registerSpriteSet(ModParticles.RAIN_SHAFT.get(), sprites -> {
+            rain = sprites;
+            return (type, level, x, y, z, xa, ya, za, random) ->
+                new DriftParticle(level, x, y, z, xa, ya, za, 4.0F, 0.35F, sprites.get(random));
+        });
+        event.registerSpriteSet(ModParticles.HAIL.get(), sprites -> {
+            hail = sprites;
+            return new HailParticle.Provider(sprites);
+        });
+    }
+
+    /** A free-floating puff, used when storm particles are spawned by command. */
+    static final class DriftParticle extends StormParticle {
+        DriftParticle(ClientLevel level, double x, double y, double z, double xa, double ya, double za, float size, float shade,
+                      TextureAtlasSprite sprite) {
+            super(level, x, y, z, sprite);
+            this.xd = xa;
+            this.yd = ya;
+            this.zd = za;
+            this.quadSize = size;
+            this.lifetime = 80 + random.nextInt(60);
+            this.baseAlpha = 0.7F;
+            this.fadeIn = 10;
+            this.fadeOut = 40;
+            setColor(shade, shade, shade);
+        }
+
+        @Override
+        protected void update() {
+            x += xd;
+            y += yd;
+            z += zd;
+            xd *= 0.96;
+            yd *= 0.96;
+            zd *= 0.96;
+        }
+    }
+}

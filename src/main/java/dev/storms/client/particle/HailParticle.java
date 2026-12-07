@@ -1,0 +1,89 @@
+package dev.storms.client.particle;
+
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.particle.ParticleProvider;
+import net.minecraft.client.particle.SingleQuadParticle;
+import net.minecraft.client.particle.SpriteSet;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.core.particles.SimpleParticleType;
+import net.minecraft.util.RandomSource;
+import net.minecraft.world.level.levelgen.Heightmap;
+
+/**
+ * A falling hailstone. Hail falls at close to its terminal velocity (about 20–30 m/s for
+ * golf-ball sized stones), bounces off the ground and comes to rest.
+ */
+public final class HailParticle extends SingleQuadParticle {
+    private int bounces;
+    private boolean resting;
+
+    public HailParticle(ClientLevel level, double x, double y, double z, double vx, double vy, double vz, TextureAtlasSprite sprite) {
+        super(level, x, y, z, sprite);
+        this.xd = vx;
+        this.yd = vy;
+        this.zd = vz;
+        this.gravity = 0.0F;
+        this.friction = 1.0F;
+        this.hasPhysics = false;
+        this.lifetime = 60 + random.nextInt(40);
+        this.quadSize = 0.045F + random.nextFloat() * 0.06F;
+        setSize(0.1F, 0.1F);
+        float s = 0.9F + random.nextFloat() * 0.1F;
+        setColor(s, s, s);
+    }
+
+    @Override
+    protected Layer getLayer() {
+        return Layer.bySprite(sprite);
+    }
+
+    @Override
+    public void tick() {
+        xo = x;
+        yo = y;
+        zo = z;
+        if (age++ >= lifetime) {
+            remove();
+            return;
+        }
+        if (resting) {
+            return;
+        }
+        yd = Math.max(yd - 0.04, -1.4);
+        double nx = x + xd;
+        double ny = y + yd;
+        double nz = z + zd;
+        int ground = level.getHeight(Heightmap.Types.MOTION_BLOCKING, (int) Math.floor(nx), (int) Math.floor(nz));
+        if (ny <= ground + 0.05 && yd < 0) {
+            ny = ground + 0.05;
+            if (yd < -0.15 && bounces < 2) {
+                bounces++;
+                yd = -yd * 0.32;
+                xd = xd * 0.5 + (random.nextDouble() - 0.5) * 0.12;
+                zd = zd * 0.5 + (random.nextDouble() - 0.5) * 0.12;
+            } else {
+                resting = true;
+                xd = 0;
+                yd = 0;
+                zd = 0;
+                lifetime = Math.min(lifetime, age + 30 + random.nextInt(30));
+            }
+        }
+        setPos(nx, ny, nz);
+    }
+
+    /** Provider so hail can also be spawned with {@code /particle storms:hailstone}. */
+    public static final class Provider implements ParticleProvider<SimpleParticleType> {
+        private final SpriteSet sprites;
+
+        public Provider(SpriteSet sprites) {
+            this.sprites = sprites;
+        }
+
+        @Override
+        public HailParticle createParticle(SimpleParticleType type, ClientLevel level, double x, double y, double z,
+                                           double xa, double ya, double za, RandomSource random) {
+            return new HailParticle(level, x, y, z, xa, ya == 0 ? -1.2 : ya, za, sprites.get(random));
+        }
+    }
+}

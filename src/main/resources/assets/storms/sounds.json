@@ -1,0 +1,27 @@
+{
+  "tornado.roar": {
+    "subtitle": "subtitles.storms.tornado.roar",
+    "sounds": [
+      {"name": "storms:tornado_roar", "stream": true}
+    ]
+  },
+  "storm.wind": {
+    "subtitle": "subtitles.storms.storm.wind",
+    "sounds": [
+      {"name": "storms:storm_wind", "stream": true}
+    ]
+  },
+  "storm.hail": {
+    "subtitle": "subtitles.storms.storm.hail",
+    "sounds": [
+      {"name": "storms:hail", "stream": true}
+    ]
+  },
+  "debris.impact": {
+    "subtitle": "subtitles.storms.debris.impact",
+    "sounds": [
+      "storms:debris_impact_1",
+      "storms:debris_impact_2"
+    ]
+  }
+}

@@ -1,0 +1,284 @@
+#!/usr/bin/env python3
+"""
+Procedurally generates the Storms mod's particle textures, logo and sounds.
+
+Everything is synthesised from noise, so the mod ships no third-party assets.
+Re-run from the repository root to regenerate:
+
+    python3 tools/generate_assets.py
+
+Requires numpy and Pillow, plus ffmpeg (with libvorbis) on PATH for the sounds.
+"""
+import os
+import subprocess
+import tempfile
+import wave
+
+import numpy as np
+from PIL import Image
+
+ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src", "main", "resources")
+TEX = os.path.join(ROOT, "assets", "storms", "textures", "particle")
+PARTICLES = os.path.join(ROOT, "assets", "storms", "particles")
+SOUNDS = os.path.join(ROOT, "assets", "storms", "sounds")
+rng = np.random.default_rng(20261207)
+
+
+# ----------------------------------------------------------------------------------------------
+# Noise helpers
+
+def fbm(size, octaves=5, persistence=0.55, base=4, stretch=(1.0, 1.0), seed=None):
+    """Tileable-ish fractal value noise in [0, 1], shape (size, size)."""
+    r = np.random.default_rng(seed) if seed is not None else rng
+    out = np.zeros((size, size))
+    amp = 1.0
+    total = 0.0
+    for o in range(octaves):
+        cells_x = max(2, int(base * (2 ** o) * stretch[0]))
+        cells_y = max(2, int(base * (2 ** o) * stretch[1]))
+        grid = r.random((cells_y + 1, cells_x + 1))
+        img = Image.fromarray((grid * 255).astype(np.uint8)).resize((size, size), Image.BICUBIC)
+        out += amp * (np.asarray(img, dtype=np.float64) / 255.0)
+        total += amp
+        amp *= persistence
+    out /= total
+    return (out - out.min()) / (out.max() - out.min() + 1e-9)
+
+
+def blur(a, radius):
+    img = Image.fromarray(np.clip(a * 255, 0, 255).astype(np.uint8))
+    from PIL import ImageFilter
+    return np.asarray(img.filter(ImageFilter.GaussianBlur(radius)), dtype=np.float64) / 255.0
+
+
+def save_rgba(path, rgb, alpha):
+    rgba = np.dstack([np.clip(rgb, 0, 1), np.clip(alpha, 0, 1)])
+    Image.fromarray((rgba * 255).astype(np.uint8), "RGBA").save(path)
+
+
+def radial(size, cx=0.5, cy=0.5, sx=1.0, sy=1.0):
+    y, x = np.mgrid[0:size, 0:size] / (size - 1.0)
+    return np.sqrt(((x - cx) / sx) ** 2 + ((y - cy) / sy) ** 2)
+
+
+# ----------------------------------------------------------------------------------------------
+# Textures
+
+def cloud(i, size=64):
+    """A billowy cumulus puff, lit from above with soft self-shadowing underneath."""
+    density = np.zeros((size, size))
+    for _ in range(5 + i % 3):
+        cx, cy = rng.uniform(0.3, 0.7), rng.uniform(0.35, 0.68)
+        s = rng.uniform(0.16, 0.27)
+        density = np.maximum(density, np.exp(-(radial(size, cx, cy) / s) ** 2 * 1.4))
+    detail = fbm(size, octaves=5, base=3, seed=100 + i)
+    d = density * (0.55 + 0.75 * detail)
+    edge = np.clip(1.0 - radial(size) * 1.9, 0, 1) ** 0.8  # keep inside the quad
+    d = np.clip((d - 0.18) * 1.7, 0, 1) * edge
+    alpha = blur(d, 1.2) ** 0.9
+    # Light from above: pixels with dense cloud above them are in shadow.
+    shadow = np.roll(blur(d, 3), 5, axis=0)
+    shadow[:5, :] = 0
+    bright = 0.92 - 0.38 * shadow + 0.1 * (detail - 0.5)
+    rgb = np.dstack([bright, bright, bright * 1.02])
+    save_rgba(os.path.join(TEX, f"cloud_{i}.png"), rgb, alpha)
+
+
+def funnel(i, size=64):
+    """Horizontally streaked condensation: the funnel's striated, rotating look."""
+    streaks = fbm(size, octaves=5, base=2, stretch=(0.35, 3.0), seed=200 + i)
+    fine = fbm(size, octaves=3, base=6, stretch=(0.5, 2.0), seed=300 + i)
+    shape = np.clip(1.0 - radial(size, sx=1.0, sy=0.85) * 1.85, 0, 1) ** 0.7
+    alpha = np.clip((0.35 + 0.8 * streaks + 0.25 * fine - 0.45) * 1.5, 0, 1) * shape
+    alpha = blur(alpha, 0.8)
+    bright = 0.78 + 0.22 * fine
+    rgb = np.dstack([bright, bright, bright])
+    save_rgba(os.path.join(TEX, f"funnel_{i}.png"), rgb, alpha)
+
+
+def dust(i, size=32):
+    """Wispy, grainy debris dust."""
+    n = fbm(size, octaves=4, base=3, seed=400 + i)
+    grain = rng.random((size, size))
+    shape = np.clip(1.0 - radial(size, rng.uniform(0.45, 0.55), rng.uniform(0.45, 0.55)) * 2.1, 0, 1)
+    alpha = np.clip((n - 0.3) * 1.8, 0, 1) * shape * (0.75 + 0.25 * grain)
+    alpha = blur(alpha, 0.6)
+    bright = 0.85 + 0.15 * n
+    save_rgba(os.path.join(TEX, f"dust_{i}.png"), np.dstack([bright, bright, bright]), alpha)
+
+
+def rain_shaft(i, size=64):
+    """Vertical precipitation streaks, faded at the edges and the top."""
+    streak = fbm(size, octaves=4, base=4, stretch=(3.0, 0.15), seed=500 + i)
+    y, x = np.mgrid[0:size, 0:size] / (size - 1.0)
+    side = np.clip(1.0 - np.abs(x - 0.5) * 2.0, 0, 1) ** 0.8
+    vert = np.clip(np.minimum(y * 3.0, (1 - y) * 6.0), 0, 1)
+    alpha = np.clip((streak - 0.25) * 1.6, 0, 1) * side * vert
+    bright = np.full((size, size), 0.8)
+    save_rgba(os.path.join(TEX, f"rain_shaft_{i}.png"), np.dstack([bright, bright, bright]), alpha)
+
+
+def hail(size=8):
+    r = radial(size, 0.5, 0.5)
+    alpha = np.clip((0.55 - r) * 6.0, 0, 1)
+    light = np.clip(1.1 - radial(size, 0.38, 0.35) * 1.2, 0.6, 1.0)
+    save_rgba(os.path.join(TEX, "hailstone.png"), np.dstack([light * 0.93, light * 0.97, light]), alpha)
+
+
+def logo(w=512, h=256):
+    y, x = np.mgrid[0:h, 0:w].astype(np.float64)
+    yn = y / h
+    sky_top = np.array([0.10, 0.12, 0.14])
+    sky_low = np.array([0.45, 0.52, 0.47])  # the eerie green of a tornadic supercell
+    t = np.clip(yn * 1.3, 0, 1)[..., None]
+    img = sky_top * (1 - t) + sky_low * t
+    clouds = fbm(256, octaves=6, base=3, stretch=(1.6, 0.8), seed=7)
+    clouds = np.asarray(Image.fromarray((clouds * 255).astype(np.uint8)).resize((w, h), Image.BICUBIC)) / 255.0
+    base = np.clip(1.0 - np.abs(yn - 0.3) * 4.0, 0, 1)[..., None]
+    img = img * (1 - 0.6 * base * clouds[..., None]) + 0.05 * base
+    # Funnel: radius shrinking toward the ground, slight S-curve
+    cx = w * 0.62 + 18 * np.sin(yn * 3.3)
+    radius = 6 + 70 * np.clip(1 - (yn - 0.32) / 0.55, 0, 1) ** 2.2
+    inside = np.abs(x - cx) < radius
+    funnel_mask = inside & (yn > 0.3) & (yn < 0.88)
+    shade = 0.28 + 0.12 * fbm(256, base=2, stretch=(0.3, 3), seed=9)
+    shade = np.asarray(Image.fromarray((shade * 255).astype(np.uint8)).resize((w, h), Image.BICUBIC)) / 255.0
+    img[funnel_mask] = img[funnel_mask] * 0.35 + shade[funnel_mask][..., None] * 0.65
+    # Debris cloud at the base
+    dust_r = np.sqrt(((x - cx) / 70.0) ** 2 + ((y - h * 0.86) / 24.0) ** 2)
+    d = np.clip(1.0 - dust_r, 0, 1)[..., None] * 0.8
+    img = img * (1 - d) + np.array([0.30, 0.26, 0.21]) * d
+    # Ground
+    ground = (yn > 0.88)[..., None]
+    img = np.where(ground, np.array([0.13, 0.2, 0.11]), img)
+    # Title text drawn as simple block letters
+    from PIL import ImageDraw, ImageFont
+    out = Image.fromarray((np.clip(img, 0, 1) * 255).astype(np.uint8))
+    draw = ImageDraw.Draw(out)
+    try:
+        font = ImageFont.truetype("DejaVuSans-Bold.ttf", 64)
+    except OSError:
+        font = ImageFont.load_default()
+    draw.text((34, 150), "STORMS", fill=(235, 238, 240), font=font, stroke_width=3, stroke_fill=(20, 22, 26))
+    out.save(os.path.join(ROOT, "storms_logo.png"))
+
+
+def particle_json(name, textures):
+    with open(os.path.join(PARTICLES, name + ".json"), "w") as f:
+        f.write('{\n  "textures": [\n' + ",\n".join(f'    "storms:{t}"' for t in textures) + "\n  ]\n}\n")
+
+
+# ----------------------------------------------------------------------------------------------
+# Sounds (periodic spectral synthesis → seamless loops)
+
+SR = 44100
+
+
+def shaped_noise(seconds, shape_fn, seed):
+    n = int(SR * seconds)
+    r = np.random.default_rng(seed)
+    freqs = np.fft.rfftfreq(n, 1.0 / SR)
+    mag = shape_fn(np.maximum(freqs, 1.0))
+    phase = r.uniform(0, 2 * np.pi, len(freqs))
+    spec = mag * np.exp(1j * phase)
+    spec[0] = 0
+    sig = np.fft.irfft(spec, n)
+    return sig / (np.abs(sig).max() + 1e-12)
+
+
+def lfo(seconds, cycles, phase=0.0):
+    t = np.arange(int(SR * seconds)) / SR
+    return np.sin(2 * np.pi * cycles * t / seconds + phase)
+
+
+def band(f, lo, hi, slope=2.0):
+    return 1.0 / (1.0 + (lo / f) ** (2 * slope)) / (1.0 + (f / hi) ** (2 * slope))
+
+
+def write_ogg(name, signal):
+    signal = signal / (np.abs(signal).max() + 1e-12) * 0.89
+    pcm = (signal * 32767).astype(np.int16)
+    with tempfile.TemporaryDirectory() as tmp:
+        wav_path = os.path.join(tmp, "s.wav")
+        with wave.open(wav_path, "wb") as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(SR)
+            w.writeframes(pcm.tobytes())
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", wav_path, "-c:a", "libvorbis", "-q:a", "5",
+                        os.path.join(SOUNDS, name + ".ogg")], check=True)
+
+
+def tornado_roar():
+    """Continuous freight-train / waterfall roar: deep rumble + broadband roar + debris hiss."""
+    sec = 12.0
+    rumble = shaped_noise(sec, lambda f: band(f, 18, 140, 1.5) / f ** 0.5, 1)
+    roar = shaped_noise(sec, lambda f: band(f, 90, 1100, 1.2) / f ** 0.35, 2)
+    hiss = shaped_noise(sec, lambda f: band(f, 1800, 7000, 1.0), 3)
+    # Slow surges (whole number of cycles per loop so it repeats seamlessly)
+    surge = 0.75 + 0.15 * lfo(sec, 2) + 0.1 * lfo(sec, 5, 1.3)
+    flutter = 0.88 + 0.12 * lfo(sec, 41, 0.4) * lfo(sec, 3, 0.2)
+    sig = (1.0 * rumble + 0.75 * roar * flutter + 0.12 * hiss * (0.7 + 0.3 * lfo(sec, 7))) * surge
+    write_ogg("tornado_roar", sig)
+
+
+def storm_wind():
+    """Gusty wind with a faint howl from flow around obstacles."""
+    sec = 10.0
+    body = shaped_noise(sec, lambda f: band(f, 60, 900, 1.0) / f ** 0.6, 11)
+    sig = body * (0.6 + 0.4 * (0.5 + 0.5 * lfo(sec, 3)) * (0.7 + 0.3 * lfo(sec, 7, 2.0)))
+    for k, (fc, bw, cyc) in enumerate([(420, 25, 2), (610, 30, 3), (880, 40, 5)]):
+        whistle = shaped_noise(sec, lambda f, fc=fc, bw=bw: np.exp(-((f - fc) / bw) ** 2), 20 + k)
+        sig += 0.18 * whistle * np.clip(lfo(sec, cyc, k), 0, 1) ** 2
+    write_ogg("storm_wind", sig)
+
+
+def hail_clatter():
+    """Dense clatter of hailstones on the ground and roofs."""
+    sec = 4.0
+    n = int(SR * sec)
+    sig = np.zeros(n)
+    r = np.random.default_rng(31)
+    click = shaped_noise(0.02, lambda f: band(f, 1500, 9000, 1.0), 32)
+    env = np.exp(-np.arange(len(click)) / (SR * 0.004))
+    for _ in range(int(sec * 95)):
+        pos = r.integers(0, n - len(click))
+        sig[pos:pos + len(click)] += click * env * r.uniform(0.2, 1.0)
+    sig += 0.12 * shaped_noise(sec, lambda f: band(f, 2000, 8000, 1.0), 33)
+    write_ogg("hail", sig)
+
+
+def debris_impact(i):
+    sec = 0.6
+    t = np.arange(int(SR * sec)) / SR
+    thump = np.sin(2 * np.pi * (70 + 30 * i) * t * (1 - 0.3 * t)) * np.exp(-t / 0.09)
+    crack = shaped_noise(sec, lambda f: band(f, 300, 4000, 1.0), 40 + i) * np.exp(-t / 0.05)
+    write_ogg(f"debris_impact_{i}", thump * 0.9 + crack * 0.7)
+
+
+def main():
+    for d in (TEX, PARTICLES, SOUNDS):
+        os.makedirs(d, exist_ok=True)
+    for i in range(6):
+        cloud(i)
+    for i in range(4):
+        funnel(i)
+        dust(i)
+    for i in range(2):
+        rain_shaft(i)
+    hail()
+    logo()
+    particle_json("storm_cloud", [f"cloud_{i}" for i in range(6)] + [f"funnel_{i}" for i in range(4)])
+    particle_json("storm_dust", [f"dust_{i}" for i in range(4)])
+    particle_json("rain_shaft", [f"rain_shaft_{i}" for i in range(2)])
+    particle_json("hailstone", ["hailstone"])
+    tornado_roar()
+    storm_wind()
+    hail_clatter()
+    debris_impact(1)
+    debris_impact(2)
+    print("assets generated")
+
+
+if __name__ == "__main__":
+    main()

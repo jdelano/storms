@@ -54,4 +54,9 @@ public final class Noise {
     public static double lerp(double t, double a, double b) {
         return a + (b - a) * t;
     }
+
+    /** Linear blend from {@code a} (t = 0) to {@code b} (t = 1). */
+    public static float lerpF(float a, float b, float t) {
+        return a + (b - a) * t;
+    }
 }

@@ -4,6 +4,7 @@ import dev.storms.StormsConfig;
 import dev.storms.entity.DebrisBlockEntity;
 import dev.storms.physics.Noise;
 import dev.storms.registry.ModTags;
+import dev.storms.weather.ChunkWeather;
 import dev.storms.sim.TornadoState;
 import java.util.IdentityHashMap;
 import java.util.Map;
@@ -171,7 +172,7 @@ public final class TornadoDamage {
     private void tryDamage(ServerLevel level, TornadoState t, BlockPos pos, BlockState state, RandomSource random,
                            StormManager manager) {
         float base = threshold(state, level, pos);
-        if (base == NEVER) {
+        if (base == NEVER || ChunkWeather.isShielded(level, pos)) {
             return;
         }
         double speed = windSpeedAt(t, pos);
@@ -237,6 +238,7 @@ public final class TornadoDamage {
             manager.onDebrisSpawned();
         } else {
             breakBlock(level, pos, state, random.nextDouble() < cfg.debrisDropChance.get(), random);
+            Remnants.maybeDropTimber(level, state, pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5, random);
         }
     }
 

@@ -1,6 +1,8 @@
 package dev.storms.entity;
 
 import dev.storms.StormsConfig;
+import dev.storms.server.Remnants;
+import dev.storms.weather.ChunkWeather;
 import dev.storms.physics.Aerodynamics;
 import dev.storms.registry.ModDamageTypes;
 import dev.storms.registry.ModEntities;
@@ -230,7 +232,8 @@ public class DebrisBlockEntity extends Entity {
         BlockPos pos = blockPosition();
         BlockState state = getBlockState();
         boolean placed = false;
-        if (StormsConfig.SERVER.blockDamage.get() && random.nextDouble() < StormsConfig.SERVER.debrisPlaceChance.get()) {
+        if (StormsConfig.SERVER.blockDamage.get() && random.nextDouble() < StormsConfig.SERVER.debrisPlaceChance.get()
+            && !ChunkWeather.isShielded(level, pos)) {
             BlockState there = level.getBlockState(pos);
             if (there.canBeReplaced() && there.getFluidState().isEmpty() && state.canSurvive(level, pos)
                 && level.getEntities(this, new AABB(pos), e -> e instanceof LivingEntity).isEmpty()) {
@@ -253,6 +256,7 @@ public class DebrisBlockEntity extends Entity {
         if (random.nextDouble() < StormsConfig.SERVER.debrisDropChance.get()) {
             spawnAtLocation(level, state.getBlock());
         }
+        Remnants.maybeDropTimber(level, state, getX(), getY() + 0.25, getZ(), random);
         discard();
     }
 

@@ -20,6 +20,7 @@
     "minecraft:spawner",
     "minecraft:trial_spawner",
     "minecraft:vault",
-    "minecraft:light"
+    "minecraft:light",
+    "storms:weather_controller"
   ]
 }

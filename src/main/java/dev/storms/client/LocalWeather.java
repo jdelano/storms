@@ -5,10 +5,14 @@ import dev.storms.physics.Noise;
 import dev.storms.sim.StormState;
 import dev.storms.sim.TornadoState;
 import dev.storms.sim.WindField;
+import dev.storms.weather.ChunkWeather;
+import dev.storms.weather.WeatherMode;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.state.level.LevelRenderState;
+import net.minecraft.core.BlockPos;
 import net.minecraft.util.ARGB;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.material.FogType;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.client.event.ExtractLevelRenderStateEvent;
@@ -23,6 +27,11 @@ import net.neoforged.neoforge.client.event.ViewportEvent;
  * and its sounds, and dims daylight. The server's own weather always shows through underneath.
  * This class also thickens the fog inside a tornado's debris cloud and shakes the camera in
  * violent winds.
+ *
+ * <p>Weather controllers work the same way on a smaller scale: near a chunk held in rain or a
+ * thunderstorm the rain and thunder levels rise, and inside a chunk held clear they fall. Rain is
+ * then drawn only over the columns where it is falling (see {@link #isDryColumn}), so from a clear
+ * chunk in a storm you can watch the rain come down just past its edge.
  *
  * <p>The flat vanilla cloud layer fades out while a storm is in view. Supercells grow in air that
  * is mostly clear, and the layer would otherwise cut through the storm's tower, whose soft
@@ -39,6 +48,15 @@ public final class LocalWeather {
     private static float writtenThunder = -1;
     private static float rain;
     private static float thunder;
+    /** Rain and thunder from nearby chunks held by weather controllers. */
+    private static float controlledRain;
+    private static float controlledThunder;
+    /** 0..1 how far the camera is inside a chunk held clear. */
+    private static float clear;
+    /** The rain level outside controlled chunks (the server's weather and storms). */
+    private static float ambientRain;
+    /** How far outside a controlled chunk its weather still reaches the camera, in blocks. */
+    private static final double CONTROL_REACH = 10.0;
     private static double windSpeed;
     private static double dust;
     private static double rumble;
@@ -67,6 +85,10 @@ public final class LocalWeather {
             writtenThunder = -1;
             rain = 0;
             thunder = 0;
+            controlledRain = 0;
+            controlledThunder = 0;
+            clear = 0;
+            ambientRain = 0;
             if (level != null) {
                 serverRain = level.rainLevel;
                 serverThunder = level.thunderLevel;
@@ -107,6 +129,7 @@ public final class LocalWeather {
         }
         rain += (float) ((targetRain - rain) * 0.03);
         thunder += (float) ((targetThunder - thunder) * 0.02);
+        tickControllers(level, cam);
         dust += (nearestDust - dust) * 0.15;
         rumble += (nearestRumble - rumble) * 0.1;
         cloudFade += (targetCloudFade - cloudFade) * 0.02;
@@ -120,18 +143,72 @@ public final class LocalWeather {
         double targetShake = Noise.smoothstep(28.0, 85.0, windSpeed) + 0.35 * rumble;
         shake += (targetShake - shake) * 0.2;
 
-        if (StormsConfig.CLIENT.localWeather.get()) {
-            applyWeather(level);
+        boolean active = StormsConfig.CLIENT.localWeather.get() || controlledRain > 0.001F || clear > 0.001F;
+        if (active) {
+            applyWeather(level, StormsConfig.CLIENT.localWeather.get());
         } else if (writtenRain >= 0) {
             level.setRainLevel(serverRain);
             level.setThunderLevel(serverThunder);
             writtenRain = -1;
             writtenThunder = -1;
+            ambientRain = serverRain;
+        } else {
+            ambientRain = level.rainLevel;
         }
     }
 
-    /** Writes max(server weather, local storm weather) into the client level. */
-    private static void applyWeather(ClientLevel level) {
+    /** Eases the weather of controlled chunks around the camera in and out. */
+    private static void tickControllers(ClientLevel level, Vec3 cam) {
+        float targetRain = 0;
+        float targetThunder = 0;
+        float targetClear = 0;
+        int camChunkX = BlockPos.containing(cam).getX() >> 4;
+        int camChunkZ = BlockPos.containing(cam).getZ() >> 4;
+        for (int cx = camChunkX - 1; cx <= camChunkX + 1; cx++) {
+            for (int cz = camChunkZ - 1; cz <= camChunkZ + 1; cz++) {
+                ChunkWeather weather = ChunkWeather.at(level, cx << 4, cz << 4);
+                if (weather == null) {
+                    continue;
+                }
+                double dx = Math.max(0.0, Math.max((cx << 4) - cam.x, cam.x - ((cx << 4) + 16)));
+                double dz = Math.max(0.0, Math.max((cz << 4) - cam.z, cam.z - ((cz << 4) + 16)));
+                float reach = (float) (1.0 - Noise.smoothstep(0.0, CONTROL_REACH, Math.sqrt(dx * dx + dz * dz)));
+                switch (weather.mode()) {
+                    case CLEAR -> targetClear = Math.max(targetClear, reach);
+                    case RAIN -> targetRain = Math.max(targetRain, reach);
+                    case THUNDER -> {
+                        targetRain = Math.max(targetRain, reach);
+                        targetThunder = Math.max(targetThunder, reach);
+                    }
+                    default -> {
+                    }
+                }
+            }
+        }
+        controlledRain += (targetRain - controlledRain) * 0.05F;
+        controlledThunder += (targetThunder - controlledThunder) * 0.05F;
+        clear += (targetClear - clear) * 0.05F;
+    }
+
+    /**
+     * Whether no rain should be drawn over a column, even though it is raining near the camera:
+     * the column is in a chunk held clear, or the only rain around falls on controlled chunks and
+     * this column isn't in one.
+     */
+    public static boolean isDryColumn(Level level, BlockPos pos) {
+        ChunkWeather weather = ChunkWeather.at(level, pos.getX(), pos.getZ());
+        if (weather != null) {
+            return weather.mode() == WeatherMode.CLEAR;
+        }
+        return ambientRain < 0.01F && controlledRain > 0.001F;
+    }
+
+    /**
+     * Writes the weather at the camera into the client level: the most of the server's weather,
+     * nearby storms (when {@code storms} is on) and nearby controlled chunks, eased off inside a
+     * chunk held clear.
+     */
+    private static void applyWeather(ClientLevel level, boolean storms) {
         // The server sets these through packets; anything we didn't write ourselves came from it.
         if (level.rainLevel != writtenRain) {
             serverRain = level.rainLevel;
@@ -139,10 +216,15 @@ public final class LocalWeather {
         if (level.thunderLevel != writtenThunder) {
             serverThunder = level.thunderLevel;
         }
-        float r = Math.max(serverRain, rain);
+        float stormRain = storms ? rain : 0.0F;
+        float stormThunder = storms ? thunder : 0.0F;
+        ambientRain = Math.max(serverRain, stormRain);
+        // Inside a clear chunk the sky brightens, but the rain beyond its edge stays visible.
+        float r = Math.max(ambientRain, controlledRain) * (1.0F - 0.6F * clear);
         // Vanilla multiplies the thunder level by the rain level; compensate so a dark storm base
         // still darkens the sky over the rain-free updraft area.
-        float th = Math.max(serverThunder, r > 0.01F ? Math.min(1.0F, thunder / Math.max(r, 0.35F)) : 0.0F);
+        float th = Math.max(serverThunder, r > 0.01F ? Math.min(1.0F, stormThunder / Math.max(r, 0.35F)) : 0.0F);
+        th = Math.max(th, controlledThunder) * (1.0F - clear);
         level.oRainLevel = level.rainLevel;
         level.rainLevel = r;
         level.oThunderLevel = level.thunderLevel;

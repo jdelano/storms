@@ -1,0 +1,8 @@
+{
+  "parent": "minecraft:block/cube_bottom_top",
+  "textures": {
+    "bottom": "storms:block/weather_controller_bottom",
+    "side": "storms:block/weather_controller_side_clear",
+    "top": "storms:block/weather_controller_top_clear"
+  }
+}

@@ -2,11 +2,17 @@ package dev.storms.devtest;
 
 import com.mojang.logging.LogUtils;
 import dev.storms.Storms;
+import dev.storms.block.WeatherControllerBlock;
 import dev.storms.client.ClientStormManager;
+import dev.storms.registry.ModBlocks;
 import dev.storms.registry.ModEntities;
+import dev.storms.registry.ModItems;
 import dev.storms.server.StormManager;
 import dev.storms.sim.StormState;
 import dev.storms.sim.TornadoState;
+import dev.storms.weather.ChunkWeather;
+import dev.storms.weather.LocalPrecipitation;
+import dev.storms.weather.WeatherMode;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -19,11 +25,24 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.server.IntegratedServer;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.Difficulty;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.LevelSettings;
 import net.minecraft.world.level.WorldDataConfiguration;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.levelgen.WorldOptions;
 import net.minecraft.world.level.levelgen.presets.WorldPresets;
@@ -54,6 +73,8 @@ public final class AutoTest {
     private static Vec3 origin;
     private static final double[] AXIS = new double[2];
     private static final double[] POINT = new double[2];
+    /** Where the weather controller under test stands. */
+    private static BlockPos controller;
 
     private AutoTest() {
     }
@@ -195,6 +216,60 @@ public final class AutoTest {
         };
     }
 
+    /** Runs a check on the server thread. */
+    private static void onServer(Minecraft mc, Consumer<ServerLevel> task) {
+        IntegratedServer server = mc.getSingleplayerServer();
+        server.execute(() -> task.accept(server.overworld()));
+    }
+
+    private static int countItems(ServerLevel level, Item item) {
+        return level.getEntities(EntityType.ITEM, e -> e.getItem().is(item)).stream().mapToInt(e -> e.getItem().getCount()).sum();
+    }
+
+    private static void setControllerMode(ServerLevel level, WeatherMode mode) {
+        BlockState state = level.getBlockState(controller);
+        if (state.is(ModBlocks.WEATHER_CONTROLLER.get())) {
+            level.setBlock(controller, state.setValue(WeatherControllerBlock.MODE, mode), Block.UPDATE_ALL);
+        }
+    }
+
+    /** Logs whether it rains, inside the controlled chunk and just outside it. */
+    private static void checkRain(ServerLevel level, String what) {
+        BlockPos inside = level.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING, controller.offset(3, 0, 2));
+        BlockPos outside = level.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING, controller.offset(14, 0, 0));
+        LOG.info("[autotest] {}: chunkMode={} rainingInside={} rainingOutside={} catchStormRainInside={} shielded={} worldRaining={}",
+            what, ChunkWeather.modeAt(level, controller), level.isRainingAt(inside), level.isRainingAt(outside),
+            LocalPrecipitation.canCatchStormRain(level, inside.above()), ChunkWeather.isShielded(level, inside), level.isRaining());
+    }
+
+    /** Catches rain the way a player does: an empty bottle used out in the open, aimed at the sky. */
+    private static void tryBottleRain(Minecraft mc, ServerLevel level) {
+        ServerPlayer player = level.getServer().getPlayerList().getPlayers().get(0);
+        BlockPos stand = level.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING, controller.offset(-3, 0, -3));
+        player.setGameMode(GameType.SURVIVAL);
+        player.snapTo(stand.getX() + 0.5, stand.getY(), stand.getZ() + 0.5, 0.0F, -90.0F);
+        player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.GLASS_BOTTLE, 3));
+        var result = player.gameMode.useItem(player, level, player.getMainHandItem(), InteractionHand.MAIN_HAND);
+        int bottled = player.getInventory().countItem(ModItems.BOTTLED_RAIN.get());
+        LOG.info("[autotest] bottled rain: result={} bottledRain={} glassBottlesLeft={}", result, bottled,
+            player.getInventory().countItem(Items.GLASS_BOTTLE));
+        player.getInventory().clearContent();
+        player.setGameMode(GameType.SPECTATOR);
+    }
+
+    /** Camera standing in the controlled chunk, looking at the controller from a few blocks away. */
+    private static CameraRig controllerCloseUp(double dx, double dz) {
+        return m -> {
+            if (controller == null) {
+                return null;
+            }
+            double cx = controller.getX() + 0.5 + dx;
+            double cz = controller.getZ() + 0.5 + dz;
+            double cy = Math.max(ground(m, cx, cz), controller.getY()) + 1.8;
+            return new double[]{cx, cy, cz, controller.getX() + 0.5, controller.getY() + 0.6, controller.getZ() + 0.5};
+        };
+    }
+
     private static void start(Minecraft mc) {
         origin = mc.player.position();
         LOG.info("[autotest] in world at {}", origin);
@@ -266,6 +341,28 @@ public final class AutoTest {
             double lz = t != null ? t.z : s.z;
             return new double[]{POINT[0], cy, POINT[1], lx, cy + 10, lz};
         }));
+        STEPS.add(new Step("storms_07b_hail_core", 140,
+            m -> onServer(m, level -> {
+                StormState s = StormManager.get(level).storms().stream().findFirst().orElse(null);
+                if (s != null) {
+                    double sc = s.radius / 220.0;
+                    s.stormPoint(95 * sc, 55 * sc, POINT);
+                    BlockPos core = level.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING, BlockPos.containing(POINT[0], 0, POINT[1]));
+                    LOG.info("[autotest] rain core: stormRain={} catchStormRain={}", String.format("%.2f",
+                        StormManager.get(level).rainAt(POINT[0], POINT[1])), LocalPrecipitation.canCatchStormRain(level, core.above()));
+                }
+            }),
+            m -> {
+                StormState s = storm();
+                if (s == null) {
+                    return null;
+                }
+                double sc = s.radius / 220.0;
+                s.stormPoint(48 * sc, 30 * sc, POINT);
+                double cy = ground(m, POINT[0], POINT[1]) + 3;
+                s.stormPoint(48 * sc + 10, 30 * sc + 6, AXIS);
+                return new double[]{POINT[0], cy, POINT[1], AXIS[0], cy - 3, AXIS[1]};
+            }));
         STEPS.add(new Step("storms_08_damage_path", 120, null, m -> {
             TornadoState t = tornado();
             if (t == null) {
@@ -280,6 +377,55 @@ public final class AutoTest {
             return new double[]{bx, cy, bz, lx, t.groundY, lz};
         }));
         STEPS.add(new Step("storms_09_dusk", 140, m -> command(m, "time set 12600"), side(160, 6, 0.4)));
+
+        // Weather controller: a rain chunk in a dry world, then a clear chunk in a world-wide storm.
+        STEPS.add(new Step("storms_10_controller_rain_outside", 200, m -> {
+            command(m, "storms clear");
+            command(m, "time set 6000");
+            command(m, "weather clear");
+            onServer(m, level -> {
+                LOG.info("[autotest] remnants after the tornado: twistedTimber={} hailstones={}",
+                    countItems(level, ModItems.TWISTED_TIMBER.get()), countItems(level, ModItems.HAILSTONE.get()));
+                for (String id : new String[]{"storm_core", "weather_controller"}) {
+                    ResourceKey<Recipe<?>> key = ResourceKey.create(Registries.RECIPE, Identifier.fromNamespaceAndPath(Storms.MODID, id));
+                    LOG.info("[autotest] recipe storms:{} present={}", id, level.getServer().getRecipeManager().byKey(key).isPresent());
+                }
+                BlockPos column = BlockPos.containing(gx, 0, gz);
+                BlockPos middle = new BlockPos((column.getX() & ~15) + 8, 0, (column.getZ() & ~15) + 8);
+                controller = level.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, middle);
+                level.setBlock(controller, ModBlocks.WEATHER_CONTROLLER.get().defaultBlockState(), Block.UPDATE_ALL);
+                setControllerMode(level, WeatherMode.RAIN);
+                LOG.info("[autotest] controller at {}", controller);
+                checkRain(level, "rain chunk, dry world");
+            });
+        }, m -> {
+            if (controller == null) {
+                return null;
+            }
+            double cx = (controller.getX() & ~15) + 16 + 5.0;
+            double cz = controller.getZ() + 0.5;
+            double cy = ground(m, cx, cz) + 3;
+            return new double[]{cx, cy, cz, controller.getX() - 4.0, cy - 1.5, cz};
+        }));
+        STEPS.add(new Step("storms_11_controller_rain", 140, null, controllerCloseUp(3.5, 4.5)));
+        STEPS.add(new Step("storms_12_controller_thunder", 160, m -> onServer(m, level -> {
+            setControllerMode(level, WeatherMode.THUNDER);
+            checkRain(level, "thunder chunk, dry world");
+            tryBottleRain(m, level);
+        }), controllerCloseUp(-4.0, 3.0)));
+        STEPS.add(new Step("storms_13_controller_clear", 220, m -> {
+            command(m, "weather thunder");
+            onServer(m, level -> setControllerMode(level, WeatherMode.CLEAR));
+        }, m -> {
+            if (controller == null) {
+                return null;
+            }
+            double cx = (controller.getX() & ~15) + 12.5;
+            double cz = controller.getZ() + 0.5;
+            double cy = ground(m, cx, cz) + 2;
+            return new double[]{cx, cy, cz, cx + 20, cy + 2, cz + 4};
+        }));
+        STEPS.add(new Step("storms_14_controller_check", 1, m -> onServer(m, level -> checkRain(level, "clear chunk, world-wide thunderstorm")), null));
         stepIndex = 0;
         stepTick = 0;
     }
@@ -295,6 +441,8 @@ public final class AutoTest {
             name, mc.getFps(), mc.particleEngine.countParticles(), serverStorms, debris,
             String.format("%.2f", mc.level.getRainLevel(1.0F)), String.format("%.2f", mc.level.getThunderLevel(1.0F)),
             String.format("%.2f", dev.storms.client.LocalWeather.cloudFade()), dev.storms.client.ClientStormManager.storms().size());
+        LOG.info("[autotest]   remnants on the ground: twistedTimber={} hailstones={}",
+            countItems(level, ModItems.TWISTED_TIMBER.get()), countItems(level, ModItems.HAILSTONE.get()));
         if (s != null) {
             LOG.info("[autotest]   storm id={} phase={} at ({}, {}) base={} intensity={}", s.id, s.phase,
                 (int) s.x, (int) s.z, (int) s.cloudBaseY, String.format("%.2f", s.intensity));

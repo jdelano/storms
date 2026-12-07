@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """
-Procedurally generates the Storms mod's particle textures, logo and sounds.
+Procedurally generates the Storms mod's particle, item and block textures, item and block models,
+logo and sounds.
 
 Everything is synthesised from noise, so the mod ships no third-party assets.
 Re-run from the repository root to regenerate:
@@ -9,6 +10,7 @@ Re-run from the repository root to regenerate:
 
 Requires numpy and Pillow, plus ffmpeg (with libvorbis) on PATH for the sounds.
 """
+import json
 import os
 import subprocess
 import tempfile
@@ -21,6 +23,9 @@ ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src", "ma
 TEX = os.path.join(ROOT, "assets", "storms", "textures", "particle")
 PARTICLES = os.path.join(ROOT, "assets", "storms", "particles")
 SOUNDS = os.path.join(ROOT, "assets", "storms", "sounds")
+ASSETS = os.path.join(ROOT, "assets", "storms")
+ITEM_TEX = os.path.join(ASSETS, "textures", "item")
+BLOCK_TEX = os.path.join(ASSETS, "textures", "block")
 rng = np.random.default_rng(20261207)
 
 
@@ -149,6 +154,292 @@ def hail(size=8):
     alpha = np.clip((0.55 - r) * 6.0, 0, 1)
     light = np.clip(1.1 - radial(size, 0.38, 0.35) * 1.2, 0.6, 1.0)
     save_rgba(os.path.join(TEX, "hailstone.png"), np.dstack([light * 0.93, light * 0.97, light]), alpha)
+
+
+# ----------------------------------------------------------------------------------------------
+# Item and block textures (16x16 pixel art)
+
+def hexrgb(h):
+    return np.array([int(h[i:i + 2], 16) for i in (1, 3, 5)], dtype=np.float64) / 255.0
+
+
+def pixel_grid(size=16):
+    """Pixel-centre coordinates."""
+    y, x = np.mgrid[0:size, 0:size].astype(np.float64)
+    return x + 0.5, y + 0.5
+
+
+def edge(mask):
+    """Pixels of a mask that touch a pixel outside it (4-neighbourhood)."""
+    pad = np.pad(mask, 1)
+    inner = pad[:-2, 1:-1] & pad[2:, 1:-1] & pad[1:-1, :-2] & pad[1:-1, 2:]
+    return mask & ~inner
+
+
+def lerp_rgb(a, b, t):
+    t = np.clip(t, 0, 1)[..., None]
+    return a * (1 - t) + b * t
+
+
+def paint(rgb, mask, color):
+    rgb[mask] = color
+
+
+def save_icon(path, rgb, mask):
+    save_rgba(path, rgb, mask.astype(np.float64))
+
+
+def twisted_timber():
+    """A broken plank, twisted half a turn along its length, with splintered ends."""
+    x, y = pixel_grid()
+    ax, ay = 1.5, 14.5
+    bx, by = 14.5, 1.5
+    length = np.hypot(bx - ax, by - ay)
+    dx, dy = (bx - ax) / length, (by - ay) / length
+    u = ((x - ax) * dx + (y - ay) * dy) / length
+    across = (x - ax) * -dy + (y - ay) * dx
+    phase = u * np.pi * 1.05
+    turn = np.cos(phase)
+    half = 0.9 + 1.9 * np.abs(turn)
+    start = 0.03 + 0.07 * (1 + np.sin(across * 1.9 + 0.4))
+    end = 0.95 - 0.06 * (1 + np.sin(across * 1.6 + 2.0))
+    mask = (np.abs(across) < half) & (u > start) & (u < end)
+    front = turn > 0.12
+    edge_on = np.abs(turn) <= 0.12
+    light, mid, dark, deep = hexrgb("#caa064"), hexrgb("#a57d47"), hexrgb("#7a582e"), hexrgb("#4a3318")
+    rgb = np.zeros((16, 16, 3))
+    t = (across / np.maximum(half, 1e-3) + 1) / 2
+    rgb[:] = lerp_rgb(mid, dark, t * 0.8)
+    rgb[front] = lerp_rgb(light, mid, t * 0.8)[front]
+    rgb[edge_on] = dark
+    grain = (np.abs(np.abs(across) - 0.55 * half) < 0.3) & (np.floor(u * 11) % 3 != 0)
+    rgb[grain & front] = mid
+    rgb[grain & ~front] = deep * 0.5 + dark * 0.5
+    rgb[edge(mask)] = deep
+    save_icon(os.path.join(ITEM_TEX, "twisted_timber.png"), rgb, mask)
+
+
+def hailstone_icon():
+    """Three lumpy hailstones with the onion-like layers real hail grows."""
+    x, y = pixel_grid()
+    rgb = np.zeros((16, 16, 3))
+    mask = np.zeros((16, 16), dtype=bool)
+    milky, clear, shade, rim_c, shine = (hexrgb(c) for c in ("#f2f8fe", "#b9d7f0", "#86abd0", "#4b7299", "#ffffff"))
+    for cx, cy, r, lumps in [(6.0, 9.8, 4.9, 0.09), (12.4, 4.4, 2.7, 0.06), (13.2, 12.6, 1.8, 0.0)]:
+        theta = np.arctan2(y - cy, x - cx)
+        reff = r * (1 + lumps * np.sin(3 * theta + 0.7) + 0.6 * lumps * np.cos(5 * theta))
+        d = np.hypot(x - cx, y - cy)
+        m = d < reff
+        rn = d / reff
+        layers = (np.floor(rn * 3.0) % 2 == 0)
+        base = np.where(layers[..., None], milky, clear)
+        nz = np.sqrt(np.clip(1 - rn ** 2, 0, 1))
+        lightness = (x - cx) / reff * -0.55 + (y - cy) / reff * -0.65 + nz * 0.8
+        col = lerp_rgb(shade, base, ease(lightness, -0.2, 0.7))
+        rgb[m] = col[m]
+        rgb[edge(m)] = rim_c
+        mask |= m
+        if r > 2:
+            hx, hy = int(cx - r * 0.45), int(cy - r * 0.45)
+            rgb[hy, hx] = shine
+    save_icon(os.path.join(ITEM_TEX, "hailstone.png"), rgb, mask)
+
+
+def bottled_rain():
+    """A corked bottle of dark storm water, with rain streaks and a spark of lightning."""
+    x, y = pixel_grid()
+    body = np.hypot(x - 8.0, y - 10.4) < 5.3
+    neck = (x > 6) & (x < 10) & (y > 2) & (y < 6.5)
+    cork = (x > 6) & (x < 10) & (y > 0.6) & (y < 3)
+    mask = body | neck | cork
+    glass, glass_dark, empty = hexrgb("#d6e8f4"), hexrgb("#6d8aa3"), hexrgb("#c3d6e4")
+    water_top, water_bottom, streak = hexrgb("#5b7fa6"), hexrgb("#2a4466"), hexrgb("#9cc0e2")
+    bolt, cork_c, cork_d = hexrgb("#ffe66b"), hexrgb("#9a6a3e"), hexrgb("#6e4724")
+    rgb = np.zeros((16, 16, 3))
+    rgb[mask] = empty
+    water = body & (y > 7.2)
+    rgb[water] = lerp_rgb(water_top, water_bottom, (y - 7.2) / 8.0)[water]
+    for sx in (5.0, 8.5, 11.5):
+        s = water & (np.abs((x - sx) - (y - 10.0) * 0.45) < 0.5) & ((np.floor(y) % 3) != 0)
+        rgb[s] = streak
+    for (px, py) in [(8, 9), (7, 10), (8, 10), (7, 11), (8, 12)]:
+        rgb[py, px] = bolt
+    rim = edge(mask)
+    lower_right = (x + y) > 18
+    rgb[rim] = glass
+    rgb[rim & lower_right] = glass_dark
+    rgb[cork] = cork_c
+    rgb[cork & (y > 2)] = cork_d
+    rgb[edge(cork) & (x < 7)] = cork_d
+    rgb[3, 6] = glass_dark
+    rgb[3, 9] = glass_dark
+    rgb[7, 4] = hexrgb("#ffffff")
+    rgb[8, 4] = glass
+    save_icon(os.path.join(ITEM_TEX, "bottled_rain.png"), rgb, mask)
+
+
+def storm_core():
+    """An orb holding a tiny rotating storm, with a glowing eye and crackling rim."""
+    x, y = pixel_grid()
+    cx, cy = 8.0, 8.0
+    d = np.hypot(x - cx, y - cy)
+    theta = np.arctan2(y - cy, x - cx)
+    mask = d < 6.9
+    arms = np.sin(2 * theta + 3.4 * np.log(d + 0.6))
+    deep, slate, light = hexrgb("#262859"), hexrgb("#55639a"), hexrgb("#a8b9ec")
+    glow, eye = hexrgb("#78d6ff"), hexrgb("#f0fbff")
+    rgb = lerp_rgb(deep, slate, (arms + 1) / 2)
+    rgb = np.where((arms > 0.55)[..., None], light, rgb)
+    shade = ease(((x - cx) * 0.5 + (y - cy) * 0.6) / 6.5, -0.2, 1.0)
+    rgb = lerp_rgb(rgb, deep * 0.7, shade * 0.55)
+    rgb[d < 3.0] = lerp_rgb(glow, slate, (d - 1.8) / 1.2)[d < 3.0]
+    rgb[d < 1.8] = eye
+    rgb[edge(mask)] = hexrgb("#16173a")
+    for (px, py) in [(2, 5), (13, 10), (10, 1), (5, 14)]:
+        rgb[py, px] = hexrgb("#ffe66b")
+    rgb[4, 5] = hexrgb("#d7e2ff")
+    save_icon(os.path.join(ITEM_TEX, "storm_core.png"), rgb, mask)
+
+
+CONTROLLER_MODES = ("off", "clear", "rain", "thunder")
+
+
+def metal_base(seed):
+    """Dark netherite-like plate with a little grain."""
+    local = np.random.default_rng(seed)
+    base, light, dark = hexrgb("#4a4549"), hexrgb("#5e585d"), hexrgb("#363236")
+    n = local.random((16, 16))
+    rgb = np.where((n > 0.8)[..., None], light, base)
+    rgb = np.where((n < 0.15)[..., None], dark, rgb)
+    rgb[0, :] = rgb[:, 0] = hexrgb("#625c61")
+    rgb[15, :] = rgb[:, 15] = hexrgb("#2a272a")
+    return rgb
+
+
+def controller_window(mode, w):
+    """The sky seen through the controller's side window, w x w pixels."""
+    x, y = pixel_grid(w)
+    t = y / w
+    if mode == "off":
+        rgb = lerp_rgb(hexrgb("#1d2326"), hexrgb("#151a1c"), t)
+        rgb[np.abs((x - y) - 2) < 0.8] = hexrgb("#2f3a40")
+        rgb[np.abs((x - y) + 3) < 0.5] = hexrgb("#283035")
+    elif mode == "clear":
+        rgb = lerp_rgb(hexrgb("#4f9ff5"), hexrgb("#a9d8ff"), t)
+        d = np.hypot(x - 6.5, y - 3.5)
+        rgb[d < 2.4] = hexrgb("#ffd95a")
+        rgb[d < 1.5] = hexrgb("#fff6c8")
+        cloud = (np.hypot((x - 2.5) / 1.8, (y - 7.5) / 0.9) < 1) | (np.hypot((x - 4.2) / 1.4, (y - 7.0) / 1.0) < 1)
+        rgb[cloud] = hexrgb("#ffffff")
+    elif mode == "rain":
+        rgb = lerp_rgb(hexrgb("#77838f"), hexrgb("#4e5964"), t)
+        cloud = y < 2.2 + 0.6 * np.sin(x * 1.3)
+        rgb[cloud] = hexrgb("#5d6670")
+        streaks = ~cloud & (((x + y * 0.4).astype(int) % 3) == 0) & ((y.astype(int) % 4) != 3)
+        rgb[streaks] = hexrgb("#b8cde0")
+    else:
+        rgb = lerp_rgb(hexrgb("#2b2f40"), hexrgb("#3d4359"), t)
+        cloud = y < 2.6 + 0.7 * np.sin(x * 1.1 + 1)
+        rgb[cloud] = hexrgb("#1d1f2b")
+        bolt = [(5, 2), (5, 3), (4, 4), (4, 5), (5, 5), (6, 5), (6, 6), (5, 7), (5, 8), (4, 9)]
+        for (px, py) in bolt:
+            if px < w and py < w:
+                rgb[py, px] = hexrgb("#fff3a0")
+        for (px, py) in [(4, 3), (3, 5), (7, 6), (6, 7)]:
+            rgb[py, px] = hexrgb("#8f86d9")
+        streaks = ~cloud & (((x + y * 0.4).astype(int) % 4) == 1) & ((y.astype(int) % 3) != 2)
+        rgb[streaks & (rgb.sum(axis=2) < 1.5)] = hexrgb("#7d8aa8")
+    return rgb
+
+
+def weather_controller():
+    rivet, rivet_shadow = hexrgb("#8f888d"), hexrgb("#262326")
+    copper, copper_light = hexrgb("#b4613f"), hexrgb("#e3916a")
+
+    bottom = metal_base(11)
+    for (px, py) in [(2, 2), (13, 2), (2, 13), (13, 13)]:
+        bottom[py, px] = rivet
+        bottom[py + 1, px] = rivet_shadow
+    bottom[6:10, 6:10] = hexrgb("#363236")
+    bottom[7:9, 7:9] = hexrgb("#2a272a")
+    save_icon(os.path.join(BLOCK_TEX, "weather_controller_bottom.png"), bottom, np.ones((16, 16), bool))
+
+    x, y = pixel_grid()
+    for mode in CONTROLLER_MODES:
+        side = metal_base(12)
+        side[2, 2:14] = side[2:14, 2] = hexrgb("#2a272a")
+        side[13, 2:14] = side[2:14, 13] = hexrgb("#6a6469")
+        side[3:13, 3:13] = controller_window(mode, 10)
+        for (px, py) in [(1, 1), (14, 1), (1, 14), (14, 14)]:
+            side[py, px] = rivet
+        lamp = {"off": "#3a363a", "clear": "#ffd95a", "rain": "#6fb3ff", "thunder": "#c9a8ff"}[mode]
+        side[14, 7:9] = hexrgb(lamp)
+        save_icon(os.path.join(BLOCK_TEX, f"weather_controller_side_{mode}.png"), side, np.ones((16, 16), bool))
+
+        top = metal_base(13)
+        d = np.hypot(x - 8.0, y - 8.0)
+        ring = d < 5.6
+        top[ring] = hexrgb("#2a272a")
+        lens = d < 4.6
+        inner, outer = {
+            "off": ("#3b3a40", "#232227"),
+            "clear": ("#fff6c8", "#e0a53a"),
+            "rain": ("#d4ecff", "#3d7bc0"),
+            "thunder": ("#ffffff", "#7a5bd6"),
+        }[mode]
+        top[lens] = lerp_rgb(hexrgb(inner), hexrgb(outer), d / 4.6)[lens]
+        if mode == "thunder":
+            for (px, py) in [(8, 4), (7, 5), (7, 6), (8, 7), (9, 8), (8, 9), (8, 10), (7, 11)]:
+                top[py, px] = hexrgb("#fff3a0")
+        if mode == "rain":
+            for (px, py) in [(6, 6), (9, 7), (7, 9), (10, 10), (5, 10)]:
+                top[py, px] = hexrgb("#ffffff")
+        top[5, 6] = hexrgb("#ffffff") if mode != "off" else hexrgb("#55535b")
+        for (px, py) in [(1, 1), (13, 1), (1, 13), (13, 13)]:
+            top[py:py + 2, px:px + 2] = copper
+            top[py, px] = copper_light
+        save_icon(os.path.join(BLOCK_TEX, f"weather_controller_top_{mode}.png"), top, np.ones((16, 16), bool))
+
+
+def write_json(path, data):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w") as f:
+        json.dump(data, f, indent=2)
+        f.write("\n")
+
+
+def models():
+    """Item and block model definitions for the remnants and the weather controller."""
+    for name in ("twisted_timber", "hailstone", "bottled_rain", "storm_core"):
+        write_json(os.path.join(ASSETS, "models", "item", name + ".json"),
+                   {"parent": "minecraft:item/generated", "textures": {"layer0": f"storms:item/{name}"}})
+        write_json(os.path.join(ASSETS, "items", name + ".json"),
+                   {"model": {"type": "minecraft:model", "model": f"storms:item/{name}"}})
+    for mode in CONTROLLER_MODES:
+        write_json(os.path.join(ASSETS, "models", "block", f"weather_controller_{mode}.json"), {
+            "parent": "minecraft:block/cube_bottom_top",
+            "textures": {
+                "bottom": "storms:block/weather_controller_bottom",
+                "side": f"storms:block/weather_controller_side_{mode}",
+                "top": f"storms:block/weather_controller_top_{mode}",
+            },
+        })
+    write_json(os.path.join(ASSETS, "blockstates", "weather_controller.json"), {
+        "variants": {f"mode={mode}": {"model": f"storms:block/weather_controller_{mode}"} for mode in CONTROLLER_MODES}
+    })
+    write_json(os.path.join(ASSETS, "items", "weather_controller.json"),
+               {"model": {"type": "minecraft:model", "model": "storms:block/weather_controller_thunder"}})
+
+
+def icons():
+    for d in (ITEM_TEX, BLOCK_TEX):
+        os.makedirs(d, exist_ok=True)
+    twisted_timber()
+    hailstone_icon()
+    bottled_rain()
+    storm_core()
+    weather_controller()
+    models()
 
 
 def logo(w=512, h=256):
@@ -294,6 +585,7 @@ def main():
     for i in range(2):
         rain_shaft(i)
     hail()
+    icons()
     logo()
     particle_json("storm_cloud", [f"cloud_{i}" for i in range(6)] + [f"funnel_{i}" for i in range(4)])
     particle_json("storm_dust", [f"dust_{i}" for i in range(4)])

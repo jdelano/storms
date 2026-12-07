@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "N": "minecraft:netherite_ingot",
+    "E": "minecraft:end_crystal",
+    "L": "minecraft:lightning_rod",
+    "C": "storms:storm_core",
+    "H": "minecraft:heart_of_the_sea"
+  },
+  "pattern": [
+    "NEN",
+    "LCL",
+    "NHN"
+  ],
+  "result": {
+    "id": "storms:weather_controller"
+  }
+}

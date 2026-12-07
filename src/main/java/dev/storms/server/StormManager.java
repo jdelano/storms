@@ -11,6 +11,7 @@ import dev.storms.sim.StormLifecycle;
 import dev.storms.sim.StormPhase;
 import dev.storms.sim.StormState;
 import dev.storms.sim.TornadoState;
+import dev.storms.weather.ChunkWeather;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -34,6 +35,7 @@ import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.network.PacketDistributor;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Owns and simulates the storms of one dimension on the server.
@@ -62,6 +64,11 @@ public final class StormManager {
 
     public static StormManager get(ServerLevel level) {
         return MANAGERS.computeIfAbsent(level, StormManager::new);
+    }
+
+    /** The level's storm manager if it has one already, without creating it. */
+    public static @Nullable StormManager existing(ServerLevel level) {
+        return MANAGERS.get(level);
     }
 
     public static void forget(ServerLevel level) {
@@ -275,6 +282,9 @@ public final class StormManager {
             return;
         }
         BlockPos pos = level.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING, new BlockPos(x, 0, z));
+        if (ChunkWeather.isShielded(level, pos)) {
+            return;
+        }
         LightningBolt bolt = EntityType.LIGHTNING_BOLT.create(level, EntitySpawnReason.EVENT);
         if (bolt != null) {
             bolt.snapTo(Vec3.atBottomCenterOf(pos));
@@ -283,8 +293,15 @@ public final class StormManager {
         }
     }
 
+    /**
+     * Once a second: hail hurts exposed mobs and players in the hail core, and hailstones fall
+     * around players there. Chunks shielded by a weather controller get neither.
+     */
     private void tickHail() {
-        if (!StormsConfig.SERVER.hailDamage.get()) {
+        StormsConfig.Server cfg = StormsConfig.SERVER;
+        boolean hurt = cfg.hailDamage.get();
+        boolean stones = cfg.hailstones.get();
+        if (!hurt && !stones) {
             return;
         }
         var random = level.getRandom();
@@ -293,17 +310,42 @@ public final class StormManager {
             if (hail < 0.25) {
                 continue;
             }
+            if (stones) {
+                // About one stone a second in the heart of the core, scattered around the player.
+                int count = (int) (hail * 1.2 + random.nextDouble());
+                for (int i = 0; i < count; i++) {
+                    int x = (int) Math.floor(player.getX() + (random.nextDouble() - 0.5) * 24.0);
+                    int z = (int) Math.floor(player.getZ() + (random.nextDouble() - 0.5) * 24.0);
+                    if (level.hasChunk(x >> 4, z >> 4) && random.nextDouble() < hailAt(x, z) / hail
+                        && !ChunkWeather.isShielded(level, new BlockPos(x, 0, z))) {
+                        Remnants.dropHailstone(level, x, z, random);
+                    }
+                }
+            }
+            if (!hurt) {
+                continue;
+            }
             AABB area = player.getBoundingBox().inflate(32.0, 12.0, 32.0);
             for (LivingEntity e : level.getEntitiesOfClass(LivingEntity.class, area, LivingEntity::isAlive)) {
                 if (e.isSpectator() || (e instanceof ServerPlayer sp && sp.getAbilities().invulnerable)) {
                     continue;
                 }
                 double h = hailAt(e.getX(), e.getZ());
-                if (random.nextDouble() < h * 0.35 && level.canSeeSky(BlockPos.containing(e.getX(), e.getEyeY() + 0.5, e.getZ()))) {
+                BlockPos head = BlockPos.containing(e.getX(), e.getEyeY() + 0.5, e.getZ());
+                if (random.nextDouble() < h * 0.35 && level.canSeeSky(head) && !ChunkWeather.isShielded(level, head)) {
                     e.hurtServer(level, level.damageSources().source(ModDamageTypes.HAIL), (float) (0.5 + 1.5 * h));
                 }
             }
         }
+    }
+
+    /** Rain intensity 0..1 from storms at a ground position. */
+    public double rainAt(double x, double z) {
+        double r = 0;
+        for (StormState s : data.storms) {
+            r = Math.max(r, s.rainAt(x, z));
+        }
+        return r;
     }
 
     public double hailAt(double x, double z) {

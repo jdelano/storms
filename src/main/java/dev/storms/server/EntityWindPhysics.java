@@ -5,6 +5,7 @@ import dev.storms.entity.DebrisBlockEntity;
 import dev.storms.physics.Aerodynamics;
 import dev.storms.physics.Noise;
 import dev.storms.registry.ModTags;
+import dev.storms.weather.ChunkWeather;
 import dev.storms.sim.StormState;
 import dev.storms.sim.WindField;
 import java.util.Collection;
@@ -89,7 +90,7 @@ public final class EntityWindPhysics {
      * @return the influence applied (0 = none)
      */
     public static Applied apply(Entity e, Collection<StormState> storms, long gameTime) {
-        if (storms.isEmpty() || !canBeAffected(e)) {
+        if (storms.isEmpty() || !canBeAffected(e) || ChunkWeather.isShielded(e.level(), e.blockPosition())) {
             return null;
         }
         Aerodynamics.Integrator integrator = integratorFor(e);

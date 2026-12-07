@@ -8,6 +8,11 @@ import dev.storms.client.render.DebrisBlockRenderer;
 import dev.storms.client.render.StormRenderPipelines;
 import dev.storms.network.StormSyncPayload;
 import dev.storms.registry.ModEntities;
+import dev.storms.registry.ModItems;
+import java.util.List;
+import net.minecraft.ChatFormatting;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.item.ItemStack;
 import dev.storms.server.EntityWindPhysics;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.entity.Entity;
@@ -27,6 +32,7 @@ import net.neoforged.neoforge.client.gui.ConfigurationScreen;
 import net.neoforged.neoforge.client.gui.IConfigScreenFactory;
 import net.neoforged.neoforge.client.network.event.RegisterClientPayloadHandlersEvent;
 import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.entity.player.ItemTooltipEvent;
 import net.neoforged.neoforge.event.tick.EntityTickEvent;
 
 /** Client-only half of the mod: storm visuals, sound, local weather and the player's wind physics. */
@@ -48,6 +54,32 @@ public final class StormsClient {
         game.addListener(LocalWeather::onFogColor);
         game.addListener(LocalWeather::onCameraAngles);
         game.addListener(LocalWeather::onExtractLevel);
+        game.addListener(StormsClient::onItemTooltip);
+    }
+
+    /** Explains where each storm remnant comes from, and what the weather controller does. */
+    private static void onItemTooltip(ItemTooltipEvent event) {
+        ItemStack stack = event.getItemStack();
+        String key;
+        if (stack.is(ModItems.TWISTED_TIMBER.get())) {
+            key = "twisted_timber";
+        } else if (stack.is(ModItems.HAILSTONE.get())) {
+            key = "hailstone";
+        } else if (stack.is(ModItems.BOTTLED_RAIN.get())) {
+            key = "bottled_rain";
+        } else if (stack.is(ModItems.STORM_CORE.get())) {
+            key = "storm_core";
+        } else if (stack.is(ModItems.WEATHER_CONTROLLER.get())) {
+            key = "weather_controller";
+        } else {
+            return;
+        }
+        List<Component> tooltip = event.getToolTip();
+        int at = Math.min(1, tooltip.size());
+        tooltip.add(at, Component.translatable("tooltip.storms." + key).withStyle(ChatFormatting.GRAY));
+        if (stack.is(ModItems.WEATHER_CONTROLLER.get())) {
+            tooltip.add(at + 1, Component.translatable("tooltip.storms.weather_controller.use").withStyle(ChatFormatting.DARK_GRAY));
+        }
     }
 
     private static void onRegisterPayloadHandlers(RegisterClientPayloadHandlersEvent event) {

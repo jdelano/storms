@@ -44,6 +44,7 @@ public final class StormsConfig {
         public final ModConfigSpec.IntValue maxDebrisEntities;
         public final ModConfigSpec.DoubleValue debrisPlaceChance;
         public final ModConfigSpec.DoubleValue debrisDropChance;
+        public final ModConfigSpec.DoubleValue twistedTimberChance;
 
         public final ModConfigSpec.BooleanValue affectEntities;
         public final ModConfigSpec.BooleanValue affectPlayers;
@@ -54,6 +55,10 @@ public final class StormsConfig {
         public final ModConfigSpec.BooleanValue lightning;
         public final ModConfigSpec.BooleanValue lightningFire;
         public final ModConfigSpec.BooleanValue hailDamage;
+        public final ModConfigSpec.BooleanValue hailstones;
+
+        public final ModConfigSpec.BooleanValue controllerShield;
+        public final ModConfigSpec.BooleanValue controllerLightning;
 
         Server(ModConfigSpec.Builder b) {
             b.comment("Storm spawning and behaviour").push("storms");
@@ -97,6 +102,8 @@ public final class StormsConfig {
                 .defineInRange("debrisPlaceChance", 0.35, 0.0, 1.0);
             debrisDropChance = b.comment("Chance that debris that does not land as a block drops as an item.")
                 .defineInRange("debrisDropChance", 0.12, 0.0, 1.0);
+            twistedTimberChance = b.comment("Chance that a wooden block torn apart by a tornado leaves twisted timber behind.")
+                .defineInRange("twistedTimberChance", 0.35, 0.0, 1.0);
             b.pop();
 
             b.comment("Effects on entities").push("entities");
@@ -119,6 +126,15 @@ public final class StormsConfig {
                 .define("lightningFire", true);
             hailDamage = b.comment("Large hail in the storm's hail core occasionally hurts exposed mobs and players.")
                 .define("hailDamage", true);
+            hailstones = b.comment("Hailstones fall around players in a storm's hail core and can be picked up before they melt.")
+                .define("hailstones", true);
+            b.pop();
+
+            b.comment("Weather controllers").push("controller");
+            controllerShield = b.comment("A weather controller set to clear skies shields its chunk from tornado damage, hail and storm lightning.")
+                .define("controllerShield", true);
+            controllerLightning = b.comment("A weather controller set to thunderstorm calls down lightning in its chunk (lightning rods attract it).")
+                .define("controllerLightning", true);
             b.pop();
         }
 

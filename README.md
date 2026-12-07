@@ -50,6 +50,51 @@ swirling dust cloud.
   - A tornado's roar comes from its direction and is audible from far away.
 - **Tornado warnings** in chat when one touches down nearby, with its distance, direction and
   speed.
+- **Storm remnants and a weather controller.** Storms leave things behind that you can't get any
+  other way. Collect them to build a weather controller, a block that sets the weather in its chunk.
+
+## Storm remnants
+
+| Item | How to get it |
+|---|---|
+| **Twisted Timber** | Left behind where a tornado tears apart something wooden: planks, logs, stairs, slabs, fences, gates, doors and trapdoors. Look through the debris field after a tornado has gone through a house or a wood. |
+| **Hailstone** | Falls around you while you stand in a storm's hail core, the band of big hail just ahead of the updraft. Hailstones melt after a minute on the ground, so pick them up quickly (and wear a helmet: big hail hurts). |
+| **Bottled Rain** | Stand out in a storm's rain and use an empty glass bottle on the rain, the way you'd collect dragon's breath. Ordinary rain doesn't count: it has to be a supercell's rain core, a thunderstorm, or a chunk whose weather controller is set to thunderstorm. Using the bottle on water still fills it with water. |
+
+## The weather controller
+
+Crafting it takes two steps.
+
+**Storm Core**
+
+| | | |
+|---|---|---|
+| Hailstone | Bottled Rain | Hailstone |
+| Twisted Timber | Nether Star | Twisted Timber |
+| Hailstone | Bottled Rain | Hailstone |
+
+**Weather Controller**
+
+| | | |
+|---|---|---|
+| Netherite Ingot | End Crystal | Netherite Ingot |
+| Lightning Rod | Storm Core | Lightning Rod |
+| Netherite Ingot | Heart of the Sea | Netherite Ingot |
+
+Place it anywhere in a chunk and use it to cycle the chunk's weather. Sneak while using it to go
+backwards.
+- **Natural:** the controller is off and the chunk has the world's weather.
+- **Clear skies:** no rain falls in the chunk, even in a world-wide storm. From inside it you can
+  watch the rain come down just past the chunk's edge. It also shields the chunk: tornadoes can't
+  damage its blocks or push anything inside it, and hail and storm lightning stay out.
+- **Rain:** it rains in the chunk even when the rest of the world is dry. Crops get watered,
+  cauldrons fill and fires go out.
+- **Thunderstorm:** rain plus a lightning strike somewhere in the chunk every 12 seconds or so.
+  Lightning starts fires, so put up a lightning rod to catch it. Rods in or near the chunk attract
+  the strikes. A thunderstorm chunk also counts as storm rain for bottling.
+
+Only one controller can run a chunk: switching one on switches off any other in the same chunk.
+The block needs a diamond pickaxe to mine, resists explosions and can't be pushed by pistons.
 
 All textures, sounds and the logo are generated procedurally by `tools/generate_assets.py`.
 
@@ -98,6 +143,8 @@ Server settings live in `serverconfig/storms-server.toml` (per world). Client se
 - `damageBlockEntities` is off by default, so chests, furnaces, beds and signs are safe.
 - `maxDebrisEntities` caps the number of flying debris blocks.
 - `debrisPlaceChance` and `debrisDropChance` control what happens to debris when it lands.
+- `twistedTimberChance` is the chance that a wooden block a tornado tears apart leaves twisted
+  timber behind.
 
 **Entities**
 - `affectEntities` and `affectPlayers` control who the wind can push.
@@ -106,6 +153,11 @@ Server settings live in `serverconfig/storms-server.toml` (per world). Client se
 
 **Weather**
 - `lightning`, `lightningFire` and `hailDamage`.
+- `hailstones` turns falling hailstones on or off.
+
+**Weather controller**
+- `controllerShield` lets a controller set to clear skies shield its chunk from storms.
+- `controllerLightning` lets a controller set to thunderstorm call down lightning.
 
 **Client**
 - `funnelDetail` and `cloudDetail` set particle density. Lower them on slower computers.
@@ -164,7 +216,9 @@ That runs an automated in-game check:
 1. It creates a fresh world and spawns an EF4 tornado.
 2. It flies the camera around the tornado and saves screenshots to
    `run-autotest/screenshots/`.
-3. It logs the simulation state and frame rate, then quits.
+3. It places a weather controller and tries each setting. It checks where it rains, bottles some
+   storm rain, and confirms the recipes are loaded.
+4. It logs the simulation state, the remnants left on the ground and the frame rate, then quits.
 
 The harness lives in `src/devtest` and is never packaged into the mod jar.
 

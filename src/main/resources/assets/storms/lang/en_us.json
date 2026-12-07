@@ -1,6 +1,26 @@
 {
   "entity.storms.debris": "Tornado Debris",
 
+  "itemGroup.storms": "Storms",
+  "item.storms.twisted_timber": "Twisted Timber",
+  "item.storms.hailstone": "Hailstone",
+  "item.storms.bottled_rain": "Bottled Rain",
+  "item.storms.storm_core": "Storm Core",
+  "block.storms.weather_controller": "Weather Controller",
+
+  "tooltip.storms.twisted_timber": "Left behind where a tornado tore through wood",
+  "tooltip.storms.hailstone": "Fell from a storm's hail core. Melts if left on the ground",
+  "tooltip.storms.bottled_rain": "Caught out in a storm's rain with an empty bottle",
+  "tooltip.storms.storm_core": "A tiny storm sealed in an orb. It powers a weather controller",
+  "tooltip.storms.weather_controller": "Sets the weather in the chunk it stands in",
+  "tooltip.storms.weather_controller.use": "Use to change the weather, sneak to go back",
+
+  "storms.controller.mode": "Weather in this chunk: %1$s",
+  "storms.controller.mode.off": "Natural",
+  "storms.controller.mode.clear": "Clear skies",
+  "storms.controller.mode.rain": "Rain",
+  "storms.controller.mode.thunder": "Thunderstorm",
+
   "death.attack.storms.tornado": "%1$s was hurled into something by a tornado",
   "death.attack.storms.tornado.player": "%1$s was hurled into something by a tornado while fighting %2$s",
   "death.attack.storms.flyingDebris": "%1$s was struck by flying debris",

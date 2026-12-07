@@ -1,0 +1,28 @@
+package dev.storms.registry;
+
+import dev.storms.Storms;
+import java.util.function.Supplier;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.item.CreativeModeTab;
+import net.minecraft.world.item.ItemStack;
+import net.neoforged.neoforge.registries.DeferredRegister;
+
+public final class ModCreativeTabs {
+    public static final DeferredRegister<CreativeModeTab> TABS = DeferredRegister.create(Registries.CREATIVE_MODE_TAB, Storms.MODID);
+
+    public static final Supplier<CreativeModeTab> STORMS = TABS.register("storms", () -> CreativeModeTab.builder()
+        .title(Component.translatable("itemGroup.storms"))
+        .icon(() -> new ItemStack(ModItems.WEATHER_CONTROLLER.get()))
+        .displayItems((params, output) -> {
+            output.accept(ModItems.TWISTED_TIMBER.get());
+            output.accept(ModItems.HAILSTONE.get());
+            output.accept(ModItems.BOTTLED_RAIN.get());
+            output.accept(ModItems.STORM_CORE.get());
+            output.accept(ModItems.WEATHER_CONTROLLER.get());
+        })
+        .build());
+
+    private ModCreativeTabs() {
+    }
+}

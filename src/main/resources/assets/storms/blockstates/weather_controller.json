@@ -1,0 +1,16 @@
+{
+  "variants": {
+    "mode=off": {
+      "model": "storms:block/weather_controller_off"
+    },
+    "mode=clear": {
+      "model": "storms:block/weather_controller_clear"
+    },
+    "mode=rain": {
+      "model": "storms:block/weather_controller_rain"
+    },
+    "mode=thunder": {
+      "model": "storms:block/weather_controller_thunder"
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "model": {
+    "type": "minecraft:model",
+    "model": "storms:block/weather_controller_thunder"
+  }
+}

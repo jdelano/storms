@@ -1,0 +1,35 @@
+package dev.storms.registry;
+
+import dev.storms.Storms;
+import dev.storms.item.HailstoneItem;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.Rarity;
+import net.neoforged.neoforge.registries.DeferredItem;
+import net.neoforged.neoforge.registries.DeferredRegister;
+
+public final class ModItems {
+    public static final DeferredRegister.Items ITEMS = DeferredRegister.createItems(Storms.MODID);
+
+    /** Splintered wood left behind where a tornado tore through wooden buildings or trees. */
+    public static final DeferredItem<Item> TWISTED_TIMBER = ITEMS.registerSimpleItem("twisted_timber");
+
+    /** Ice from a storm's hail core. It melts if it is left lying on the ground. */
+    public static final DeferredItem<HailstoneItem> HAILSTONE = ITEMS.registerItem("hailstone", HailstoneItem::new);
+
+    /** Rain caught in a glass bottle from inside a storm. */
+    public static final DeferredItem<Item> BOTTLED_RAIN = ITEMS.registerSimpleItem("bottled_rain",
+        p -> p.stacksTo(16).craftRemainder(Items.GLASS_BOTTLE).rarity(Rarity.UNCOMMON));
+
+    /** The heart of a weather controller, made from the remnants of storms. */
+    public static final DeferredItem<Item> STORM_CORE = ITEMS.registerSimpleItem("storm_core",
+        p -> p.stacksTo(16).rarity(Rarity.EPIC).fireResistant().component(DataComponents.ENCHANTMENT_GLINT_OVERRIDE, true));
+
+    public static final DeferredItem<BlockItem> WEATHER_CONTROLLER = ITEMS.registerSimpleBlockItem(ModBlocks.WEATHER_CONTROLLER,
+        p -> p.rarity(Rarity.EPIC).fireResistant());
+
+    private ModItems() {
+    }
+}

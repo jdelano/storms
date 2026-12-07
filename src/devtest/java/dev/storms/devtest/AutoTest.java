@@ -11,6 +11,7 @@ import dev.storms.mixin.CreeperAccessor;
 import dev.storms.registry.ModBlocks;
 import dev.storms.registry.ModEntities;
 import dev.storms.registry.ModItems;
+import dev.storms.server.Remnants;
 import dev.storms.server.StormManager;
 import dev.storms.sim.StormState;
 import dev.storms.sim.TornadoState;
@@ -35,6 +36,7 @@ import net.minecraft.client.input.MouseButtonInfo;
 import net.minecraft.client.server.IntegratedServer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.Holder;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
@@ -53,10 +55,14 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.Recipe;
+import net.minecraft.world.item.enchantment.Enchantment;
+import net.minecraft.world.item.enchantment.Enchantments;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.LevelSettings;
 import net.minecraft.world.level.WorldDataConfiguration;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.RotatedPillarBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.levelgen.WorldOptions;
@@ -91,6 +97,7 @@ public final class AutoTest {
     private static final double[] POINT = new double[2];
     /** Where the weather controller under test stands. */
     private static BlockPos controller;
+    private static BlockPos barn;
     private static int stormsBeforeCall;
     private static Creeper testCreeper;
     private static EnderMan testEnderman;
@@ -425,6 +432,111 @@ public final class AutoTest {
         return ok;
     }
 
+    /** Counts the twisted wood, and the oak planks still standing, in the top blocks of each column in a box. */
+    private static String countWood(ServerLevel level, BlockPos center, int rx, int rz) {
+        if (center == null) {
+            return "(no barn)";
+        }
+        int logs = 0;
+        int timber = 0;
+        int planks = 0;
+        BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
+        for (int x = center.getX() - rx; x <= center.getX() + rx; x++) {
+            for (int z = center.getZ() - rz; z <= center.getZ() + rz; z++) {
+                if (!level.hasChunk(x >> 4, z >> 4)) {
+                    continue;
+                }
+                int top = level.getHeight(Heightmap.Types.MOTION_BLOCKING, x, z);
+                for (int y = top; y >= top - 16; y--) {
+                    BlockState s = level.getBlockState(p.set(x, y, z));
+                    if (s.is(ModBlocks.TWISTED_LOG.get())) {
+                        logs++;
+                    } else if (s.is(ModBlocks.TWISTED_TIMBER.get())) {
+                        timber++;
+                    } else if (s.is(Blocks.OAK_PLANKS)) {
+                        planks++;
+                    }
+                }
+            }
+        }
+        return String.format("twistedLogs=%d twistedTimber=%d oakPlanksStanding=%d", logs, timber, planks);
+    }
+
+    /**
+     * Tears an imaginary wooden block away from the middle of a little rig of blocks, many times
+     * over, and reports what became of its neighbours: in a shielded chunk, after a stone block,
+     * and after a wooden one.
+     */
+    private static void twistTest(ServerLevel level) {
+        BlockPos at = controller.above(8).offset(-4, 0, -3);
+        Runnable reset = () -> {
+            level.setBlock(at, Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
+            level.setBlock(at.east(), Blocks.OAK_LOG.defaultBlockState().setValue(RotatedPillarBlock.AXIS, net.minecraft.core.Direction.Axis.X), Block.UPDATE_ALL);
+            level.setBlock(at.west(), Blocks.BIRCH_LOG.defaultBlockState(), Block.UPDATE_ALL);
+            level.setBlock(at.above(), Blocks.OAK_PLANKS.defaultBlockState(), Block.UPDATE_ALL);
+            level.setBlock(at.below(), Blocks.SPRUCE_PLANKS.defaultBlockState(), Block.UPDATE_ALL);
+            level.setBlock(at.north(), Blocks.STONE.defaultBlockState(), Block.UPDATE_ALL);
+            level.setBlock(at.south(), Blocks.GLASS.defaultBlockState(), Block.UPDATE_ALL);
+        };
+        Consumer<String> report = what -> LOG.info("[autotest] twist test, {}: east={} west={} up={} down={} north={} south={}", what,
+            describe(level, at.east()), describe(level, at.west()), describe(level, at.above()), describe(level, at.below()),
+            describe(level, at.north()), describe(level, at.south()));
+        reset.run();
+        for (int i = 0; i < 40; i++) {
+            Remnants.twistWoodAround(level, at, Blocks.OAK_PLANKS.defaultBlockState(), level.getRandom());
+        }
+        report.accept("wood torn away in a clear-skies (shielded) chunk");
+        setControllerMode(level, WeatherMode.OFF);
+        reset.run();
+        for (int i = 0; i < 40; i++) {
+            Remnants.twistWoodAround(level, at, Blocks.STONE.defaultBlockState(), level.getRandom());
+        }
+        report.accept("stone torn away");
+        for (int i = 0; i < 40; i++) {
+            Remnants.twistWoodAround(level, at, Blocks.OAK_PLANKS.defaultBlockState(), level.getRandom());
+        }
+        report.accept("wood torn away");
+        for (BlockPos p : new BlockPos[]{at.east(), at.west(), at.above(), at.below(), at.north(), at.south()}) {
+            level.setBlock(p, Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
+        }
+    }
+
+    private static String describe(ServerLevel level, BlockPos pos) {
+        BlockState s = level.getBlockState(pos);
+        String name = s.getBlock().builtInRegistryHolder().key().identifier().getPath();
+        return s.getOptionalValue(RotatedPillarBlock.AXIS).map(axis -> name + "[" + axis.getSerializedName() + "]").orElse(name);
+    }
+
+    /** Logs what the twisted blocks drop when mined with an axe, and with a silk touch axe. */
+    private static void dropTest(ServerLevel level) {
+        Holder<Enchantment> silk = level.registryAccess().lookupOrThrow(Registries.ENCHANTMENT).getOrThrow(Enchantments.SILK_TOUCH);
+        ItemStack axe = new ItemStack(Items.IRON_AXE);
+        ItemStack silkAxe = new ItemStack(Items.IRON_AXE);
+        silkAxe.enchant(silk, 1);
+        for (Block block : new Block[]{ModBlocks.TWISTED_LOG.get(), ModBlocks.TWISTED_TIMBER.get(), ModBlocks.TWISTED_PLANKS.get()}) {
+            BlockState state = block.defaultBlockState();
+            LOG.info("[autotest] {} drops {} (axe), {} (silk touch axe)", block.builtInRegistryHolder().key().identifier().getPath(),
+                Block.getDrops(state, level, controller, null, null, axe), Block.getDrops(state, level, controller, null, null, silkAxe));
+        }
+    }
+
+    /** A row of the twisted blocks on a stone slab, for a screenshot of their textures. */
+    private static void buildTwistedDisplay(ServerLevel level) {
+        BlockPos base = controller.offset(-6, 0, 4);
+        BlockPos.betweenClosed(base.offset(0, -1, -2), base.offset(5, -1, 2)).forEach(p -> level.setBlock(p, Blocks.STONE.defaultBlockState(), Block.UPDATE_ALL));
+        BlockPos.betweenClosed(base.offset(0, 0, -2), base.offset(5, 4, 2)).forEach(p -> level.setBlock(p, Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL));
+        BlockState log = ModBlocks.TWISTED_LOG.get().defaultBlockState();
+        level.setBlock(base, log, Block.UPDATE_ALL);
+        level.setBlock(base.above(), log, Block.UPDATE_ALL);
+        level.setBlock(base.east(), log.setValue(RotatedPillarBlock.AXIS, net.minecraft.core.Direction.Axis.X), Block.UPDATE_ALL);
+        level.setBlock(base.east(2), log.setValue(RotatedPillarBlock.AXIS, net.minecraft.core.Direction.Axis.Z), Block.UPDATE_ALL);
+        for (int i = 0; i < 2; i++) {
+            level.setBlock(base.east(3).above(i), ModBlocks.TWISTED_TIMBER.get().defaultBlockState(), Block.UPDATE_ALL);
+            level.setBlock(base.east(4).above(i), ModBlocks.TWISTED_PLANKS.get().defaultBlockState(), Block.UPDATE_ALL);
+            level.setBlock(base.east(5).above(i), ModBlocks.TWISTED_PLANKS.get().defaultBlockState(), Block.UPDATE_ALL);
+        }
+    }
+
     private static void start(Minecraft mc) {
         origin = mc.player.position();
         LOG.info("[autotest] in world at {}", origin);
@@ -448,6 +560,7 @@ public final class AutoTest {
                 int bx = (int) Math.floor(gx);
                 int bz = (int) Math.floor(gz) - 70;
                 int by = (int) ground(m, bx, bz);
+                barn = new BlockPos(bx, by, bz);
                 command(m, String.format("fill %d %d %d %d %d %d minecraft:oak_planks hollow", bx - 16, by, bz - 4, bx + 16, by + 4, bz + 4));
                 command(m, String.format("fill %d %d %d %d %d %d minecraft:spruce_slab", bx - 16, by + 5, bz - 4, bx + 16, by + 5, bz + 4));
                 command(m, "execute positioned " + gx + " " + ground(m, gx, gz) + " " + gz + " run storms tornado EF4 ~ ~ ~-260");
@@ -540,6 +653,19 @@ public final class AutoTest {
             return new double[]{bx, cy, bz, lx, t.groundY, lz};
         }));
         STEPS.add(new Step("storms_09_dusk", 140, m -> command(m, "time set 12600"), side(160, 6, 0.4)));
+        // Counted once the camera (and so the loaded chunks) has moved to the barn.
+        STEPS.add(new Step("storms_09b_barn_ruins", 80, m -> command(m, "time set 6000"), atTick(60, m -> onServer(m, level -> {
+            LOG.info("[autotest] what the tornado left of the barn: {}", countWood(level, barn, 20, 8));
+            LOG.info("[autotest] within 64 blocks of the barn (trees included): {}", countWood(level, barn, 64, 64));
+        }), m -> {
+            if (barn == null) {
+                return null;
+            }
+            double cx = barn.getX() + 14.5;
+            double cz = barn.getZ() + 15.5;
+            double cy = Math.max(ground(m, cx, cz), barn.getY()) + 9;
+            return new double[]{cx, cy, cz, barn.getX() + 2.5, barn.getY() + 2, barn.getZ() + 0.5};
+        })));
 
         // Weather controller: a rain chunk in a dry world, then a clear chunk in a world-wide storm.
         if (System.getenv("STORMS_AUTOTEST_QUICK") != null) {
@@ -552,9 +678,8 @@ public final class AutoTest {
             command(m, "time set 6000");
             command(m, "weather clear");
             onServer(m, level -> {
-                LOG.info("[autotest] remnants after the tornado: twistedTimber={} hailstones={}",
-                    countItems(level, ModItems.TWISTED_TIMBER.get()), countItems(level, ModItems.HAILSTONE.get()));
-                for (String id : new String[]{"storm_core", "weather_controller"}) {
+                LOG.info("[autotest] hailstones on the ground after the tornado: {}", countItems(level, ModItems.HAILSTONE.get()));
+                for (String id : new String[]{"storm_core", "weather_controller", "twisted_planks"}) {
                     ResourceKey<Recipe<?>> key = ResourceKey.create(Registries.RECIPE, Identifier.fromNamespaceAndPath(Storms.MODID, id));
                     LOG.info("[autotest] recipe storms:{} present={}", id, level.getServer().getRecipeManager().byKey(key).isPresent());
                 }
@@ -596,6 +721,23 @@ public final class AutoTest {
             return new double[]{cx, cy, cz, cx + 20, cy + 2, cz + 4};
         }));
         STEPS.add(new Step("storms_14_controller_check", 1, m -> onServer(m, level -> checkRain(level, "clear chunk, world-wide thunderstorm")), null));
+
+        // Twisted wood: how tearing wood away twists its neighbours, what the blocks drop, how they look.
+        STEPS.add(new Step("storms_14b_twisted_wood", 80, m -> {
+            command(m, "weather clear");
+            onServer(m, level -> {
+                twistTest(level);
+                dropTest(level);
+                buildTwistedDisplay(level);
+            });
+        }, m -> {
+            if (controller == null) {
+                return null;
+            }
+            double cx = controller.getX() - 3.5;
+            double cz = controller.getZ() + 8.5;
+            return new double[]{cx, controller.getY() + 2.2, cz, cx, controller.getY() + 0.9, controller.getZ() + 4.5};
+        }));
 
         // The controller's screen: open it, hover a card, pick a weather, call a tornado (two clicks).
         STEPS.add(new Step("storms_15_controller_gui", 60, m -> {
@@ -718,8 +860,8 @@ public final class AutoTest {
             String.format("%.2f", mc.level.getRainLevel(1.0F)), String.format("%.2f", mc.level.getThunderLevel(1.0F)),
             String.format("%.2f", dev.storms.client.LocalWeather.cloudFade()), dev.storms.client.ClientStormManager.storms().size());
         ServerPlayer sp = server.getPlayerList().getPlayers().get(0);
-        LOG.info("[autotest]   remnants on the ground: twistedTimber={} hailstones={} (hail at server player ({}, {}): {})",
-            countItems(level, ModItems.TWISTED_TIMBER.get()), countItems(level, ModItems.HAILSTONE.get()),
+        LOG.info("[autotest]   hailstones on the ground={} (hail at server player ({}, {}): {})",
+            countItems(level, ModItems.HAILSTONE.get()),
             (int) sp.getX(), (int) sp.getZ(), String.format("%.2f", StormManager.get(level).hailAt(sp.getX(), sp.getZ())));
         if (controller != null) {
             LOG.info("[autotest]   rain drawn: insideControlledChunk={} outside={}",

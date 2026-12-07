@@ -44,6 +44,11 @@ import net.neoforged.neoforge.common.Tags;
  * on several sides (a roof edge, a chimney, a tree trunk) fails at a lower speed than a wall
  * section, which in turn fails long before a block of soil that only exposes its top face.
  * Damage therefore progresses realistically: roofs go first, then walls, then the ground itself.
+ *
+ * <p>Tearing a wooden block away wrenches the wood it was attached to: logs and planks next to it
+ * may be twisted where they stand (see {@link Remnants#twistWoodAround}). So a tornado strips the
+ * outer layers off a wooden house or a tree and leaves the wood under them twisted, unless its
+ * core is strong enough to carry that away too.
  */
 public final class TornadoDamage {
     private static final Map<BlockState, Float> THRESHOLDS = new IdentityHashMap<>();
@@ -74,6 +79,11 @@ public final class TornadoDamage {
         }
         if (s.getCollisionShape(level, pos).isEmpty()) {
             return 24.0F + 6.0F * Math.min(hardness, 1.0F);
+        }
+        if (s.is(ModTags.TWISTED_WOOD)) {
+            // The wood left standing after the outer layers were torn off is the best anchored:
+            // only the core of an EF3 or stronger tornado sweeps it away.
+            return 64.0F;
         }
         if (s.is(BlockTags.LEAVES)) {
             return 30.0F;
@@ -238,8 +248,8 @@ public final class TornadoDamage {
             manager.onDebrisSpawned();
         } else {
             breakBlock(level, pos, state, random.nextDouble() < cfg.debrisDropChance.get(), random);
-            Remnants.maybeDropTimber(level, state, pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5, random);
         }
+        Remnants.twistWoodAround(level, pos, state, random);
     }
 
     /**

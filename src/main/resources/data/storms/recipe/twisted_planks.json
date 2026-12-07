@@ -1,0 +1,12 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "building",
+  "group": "planks",
+  "ingredients": [
+    "storms:twisted_log"
+  ],
+  "result": {
+    "count": 4,
+    "id": "storms:twisted_planks"
+  }
+}

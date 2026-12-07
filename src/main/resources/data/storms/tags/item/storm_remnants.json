@@ -1,5 +1,6 @@
 {
   "values": [
+    "storms:twisted_log",
     "storms:twisted_timber",
     "storms:hailstone",
     "storms:bottled_rain",

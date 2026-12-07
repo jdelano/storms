@@ -1,7 +1,6 @@
 package dev.storms.entity;
 
 import dev.storms.StormsConfig;
-import dev.storms.server.Remnants;
 import dev.storms.weather.ChunkWeather;
 import dev.storms.physics.Aerodynamics;
 import dev.storms.registry.ModDamageTypes;
@@ -256,7 +255,6 @@ public class DebrisBlockEntity extends Entity {
         if (random.nextDouble() < StormsConfig.SERVER.debrisDropChance.get()) {
             spawnAtLocation(level, state.getBlock());
         }
-        Remnants.maybeDropTimber(level, state, getX(), getY() + 0.25, getZ(), random);
         discard();
     }
 

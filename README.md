@@ -59,11 +59,36 @@ swirling dust cloud.
 
 | Item | How to get it |
 |---|---|
-| **Twisted Timber** | Left behind where a tornado tears apart something wooden: planks, logs, stairs, slabs, fences, gates, doors and trapdoors. Look through the debris field after a tornado has gone through a house or a wood. |
+| **Twisted Logs and Twisted Timber** | Blocks left standing where a tornado tore through wood (see below). Look through what's left of a house or a wood after a tornado. |
 | **Hailstone** | Falls around you while you stand in a storm's hail core, the band of big hail just ahead of the updraft. Hailstones melt after a minute on the ground, so pick them up quickly (and wear a helmet: big hail hurts). |
 | **Bottled Rain** | Stand out in a storm's rain and use an empty glass bottle on the rain, the way you'd collect dragon's breath. Ordinary rain doesn't count: it has to be a supercell's rain core, a thunderstorm, or a chunk whose weather controller is set to thunderstorm. Using the bottle on water still fills it with water. |
 | **Lightning in a Bottle** | Use an empty glass bottle on a charged creeper (one that's been struck by lightning). The bottle takes its charge, and the creeper, now an ordinary creeper, comes after you. Get away before it blows up! |
 | **Charged Ender Pearl** | Dropped by a charged enderman when a player kills it (see below). |
+
+## Twisted wood
+
+A tornado peels wooden things apart from the outside in. Whenever it tears a wooden block away, the
+logs and planks that block was attached to can be wrenched and **twisted where they stand**: logs
+become **twisted logs**, lying the same way, and planks become **twisted timber**. So after a
+tornado has gone through a wooden house, the roof and outer boards are gone, and what's left of
+the walls is twisted timber. Trees are left as twisted, half-debarked trunks. This is a real
+damage pattern: strong tornadoes strip the bark off trees.
+
+Twisted wood is anchored better than fresh wood, which is why it was still standing. Only the core
+of an EF3 or stronger tornado can carry it off, so a strong, direct hit can still sweep a house
+clean. Because it's left as blocks, not items, it waits for you as long as you need, so there's no
+rush.
+
+| Block | Mine it with an axe and you get |
+|---|---|
+| **Twisted Log** | the twisted log. Craft it into 4 twisted planks. |
+| **Twisted Timber** | twisted planks. With Silk Touch, the twisted timber block itself. |
+| **Twisted Planks** | the twisted planks. |
+
+Twisted planks are ordinary planks with the storm's swirl in their grain. Build with them, or use
+them in any recipe that takes planks (sticks, crafting tables, chests and so on). They also burn as
+fuel. Twisted logs can be burned into charcoal. All three blocks burn like wood. A weather
+controller set to clear skies protects the wood in its chunk from being twisted.
 
 ## The Charged Enderman
 
@@ -94,7 +119,7 @@ Crafting it takes two steps.
 | | | |
 |---|---|---|
 | Hailstone | Bottled Rain | Hailstone |
-| Twisted Timber | Nether Star | Twisted Timber |
+| Twisted Planks | Nether Star | Twisted Planks |
 | Hailstone | Lightning in a Bottle | Hailstone |
 
 **Weather Controller**
@@ -177,8 +202,8 @@ Server settings live in `serverconfig/storms-server.toml` (per world). Client se
 - `damageBlockEntities` is off by default, so chests, furnaces, beds and signs are safe.
 - `maxDebrisEntities` caps the number of flying debris blocks.
 - `debrisPlaceChance` and `debrisDropChance` control what happens to debris when it lands.
-- `twistedTimberChance` is the chance that a wooden block a tornado tears apart leaves twisted
-  timber behind.
+- `twistChance` is the chance that each log or planks block attached to a wooden block a tornado
+  tears away is twisted where it stands.
 
 **Entities**
 - `affectEntities` and `affectPlayers` control who the wind can push.
@@ -201,7 +226,9 @@ Server settings live in `serverconfig/storms-server.toml` (per world). Client se
 - `cameraShake` turns camera shake on or off.
 - `renderDistance` sets how far away tornado effects are drawn.
 
-Blocks in the `storms:tornado_proof` block tag are never damaged. Entities in
+Blocks in the `storms:tornado_proof` block tag are never damaged. Tearing away a block in
+`storms:wood_frame` can twist its neighbours: those in `storms:twists_into_log` become twisted
+logs, and those in `storms:twists_into_timber` become twisted timber. Entities in
 `storms:wind_immune` are never moved by the wind; this covers bosses, ghasts and armor stands by
 default.
 
@@ -251,15 +278,19 @@ That runs an automated in-game check:
 1. It creates a fresh world and spawns an EF4 tornado.
 2. It flies the camera around the tornado and saves screenshots to
    `run-autotest/screenshots/`.
-3. It places a weather controller and tries each setting. It checks where it rains, bottles some
+3. It builds a wooden barn in the tornado's path, then counts the twisted wood left of it and
+   photographs the ruins.
+4. It places a weather controller and tries each setting. It checks where it rains, bottles some
    storm rain, and confirms the recipes are loaded.
-4. It opens the controller's screen and clicks it the way a player would. It picks a weather
+5. It checks that tearing wood away twists the logs and planks around it (but not stone, and not
+   in a clear-skies chunk), what the twisted blocks drop, and photographs them.
+6. It opens the controller's screen and clicks it the way a player would. It picks a weather
    setting and checks that one click on the tornado button does nothing and the second calls a
    tornado.
-5. It bottles a charged creeper's lightning, strikes an enderman with lightning, and kills the
+7. It bottles a charged creeper's lightning, strikes an enderman with lightning, and kills the
    charged enderman to check its drops. It also checks that charged endermen can spawn in a
    thunderstorm chunk at night, but not in clear weather.
-6. It logs the simulation state, the remnants left on the ground and the frame rate, then quits.
+8. It logs the simulation state and the frame rate, then quits.
 
 Set `STORMS_AUTOTEST_QUICK=1` to skip the tornado photo shoot and test only the controller and the
 creatures.

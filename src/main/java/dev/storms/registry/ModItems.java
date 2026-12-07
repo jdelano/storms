@@ -14,8 +14,9 @@ import net.neoforged.neoforge.registries.DeferredRegister;
 public final class ModItems {
     public static final DeferredRegister.Items ITEMS = DeferredRegister.createItems(Storms.MODID);
 
-    /** Splintered wood left behind where a tornado tore through wooden buildings or trees. */
-    public static final DeferredItem<Item> TWISTED_TIMBER = ITEMS.registerSimpleItem("twisted_timber");
+    public static final DeferredItem<BlockItem> TWISTED_LOG = ITEMS.registerSimpleBlockItem(ModBlocks.TWISTED_LOG);
+    public static final DeferredItem<BlockItem> TWISTED_TIMBER = ITEMS.registerSimpleBlockItem(ModBlocks.TWISTED_TIMBER);
+    public static final DeferredItem<BlockItem> TWISTED_PLANKS = ITEMS.registerSimpleBlockItem(ModBlocks.TWISTED_PLANKS);
 
     /** Ice from a storm's hail core. It melts if it is left lying on the ground. */
     public static final DeferredItem<HailstoneItem> HAILSTONE = ITEMS.registerItem("hailstone", HailstoneItem::new);

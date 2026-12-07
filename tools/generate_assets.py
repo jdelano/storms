@@ -190,34 +190,152 @@ def save_icon(path, rgb, mask):
     save_rgba(path, rgb, mask.astype(np.float64))
 
 
-def twisted_timber():
-    """A broken plank, twisted half a turn along its length, with splintered ends."""
-    x, y = pixel_grid()
-    ax, ay = 1.5, 14.5
-    bx, by = 14.5, 1.5
-    length = np.hypot(bx - ax, by - ay)
-    dx, dy = (bx - ax) / length, (by - ay) / length
-    u = ((x - ax) * dx + (y - ay) * dy) / length
-    across = (x - ax) * -dy + (y - ay) * dx
-    phase = u * np.pi * 1.05
-    turn = np.cos(phase)
-    half = 0.9 + 1.9 * np.abs(turn)
-    start = 0.03 + 0.07 * (1 + np.sin(across * 1.9 + 0.4))
-    end = 0.95 - 0.06 * (1 + np.sin(across * 1.6 + 2.0))
-    mask = (np.abs(across) < half) & (u > start) & (u < end)
-    front = turn > 0.12
-    edge_on = np.abs(turn) <= 0.12
-    light, mid, dark, deep = hexrgb("#caa064"), hexrgb("#a57d47"), hexrgb("#7a582e"), hexrgb("#4a3318")
+# Twisted wood: what a tornado leaves of the wood it didn't tear away. Its grain is drawn curling
+# around swirl centres, as if the funnel had wrung it. Every texture tiles seamlessly.
+
+TWIST_LIGHT, TWIST_MID, TWIST_DARK, TWIST_DEEP = (hexrgb("#d9c39b"), hexrgb("#b79b70"),
+                                                  hexrgb("#8b6f4c"), hexrgb("#5a4530"))
+
+
+def wrapped(d, size=16):
+    """Shortest signed distance on a ring of `size` pixels, so patterns tile."""
+    return (d + size / 2) % size - size / 2
+
+
+def grain_shade(g, period, light, mid, dark):
+    """Wood colour from a grain coordinate: soft bands with a sharp dark line in each."""
+    phase = (g / period) % 1.0
+    band = 0.5 + 0.5 * np.cos(phase * 2 * np.pi)
+    rgb = lerp_rgb(mid, light, band)
+    line = (phase > 0.78) & (phase < 0.92)
+    rgb[line] = dark
+    return rgb
+
+
+def plot_curve(mask, xs, ys):
+    """Marks the pixels a densely sampled curve passes through (wrapping sideways)."""
+    for px, py in zip(xs, ys):
+        ix, iy = int(np.floor(px)) % 16, int(np.floor(py))
+        if 0 <= iy < 16:
+            mask[iy, ix] = True
+
+
+def swirl_board(mask, cx, cy, hand, turns, rows, run):
+    """Grain on one board: a spiral wound `turns` times around an eye at (cx, cy), drawn as a
+    line (sampled noise is too fine to read at 16 pixels), and straight grain running past it.
+
+    hand: +1 or -1 for the direction of the swirl. rows: rows of the straight grain lines.
+    run: the x range those lines cover.
+    """
+    t = np.linspace(0.0, turns * 2 * np.pi, 600)
+    r = 0.25 + t / (turns * 2 * np.pi)
+    plot_curve(mask, cx + hand * 4.0 * r * np.cos(t), cy + 2.9 * r * np.sin(t))
+    for row in rows:
+        xs = np.linspace(run[0], run[1], 200)
+        plot_curve(mask, xs, np.full_like(xs, row + 0.5))
+
+
+def swirled_boards(turns):
+    """Two wide boards, each with a swirl in its grain (turning opposite ways)."""
+    grain = np.zeros((16, 16), bool)
+    swirl_board(grain, 5.5, 3.5, 1, turns, [1, 5], (10.5, 16.0))
+    swirl_board(grain, 11.0, 11.5, -1, turns, [9, 13], (0.0, 5.5))
+    return grain
+
+
+def wood_finish(grain, grain_color, light, seed):
+    """Colours a grain mask: light wood with faint streaks, shaded just under each grain line."""
+    local = np.random.default_rng(seed)
     rgb = np.zeros((16, 16, 3))
-    t = (across / np.maximum(half, 1e-3) + 1) / 2
-    rgb[:] = lerp_rgb(mid, dark, t * 0.8)
-    rgb[front] = lerp_rgb(light, mid, t * 0.8)[front]
-    rgb[edge_on] = dark
-    grain = (np.abs(np.abs(across) - 0.55 * half) < 0.3) & (np.floor(u * 11) % 3 != 0)
-    rgb[grain & front] = mid
-    rgb[grain & ~front] = deep * 0.5 + dark * 0.5
-    rgb[edge(mask)] = deep
-    save_icon(os.path.join(ITEM_TEX, "twisted_timber.png"), rgb, mask)
+    rgb[:] = light
+    streak = local.random((16, 16)) > 0.72
+    streak = streak | np.roll(streak, 1, axis=1)
+    rgb[streak] = rgb[streak] * 0.55 + TWIST_MID * 0.45
+    rgb[np.roll(grain, 1, axis=0) & ~grain] = TWIST_MID
+    rgb[grain] = grain_color
+    return rgb
+
+
+def board_seams(rgb, x, y):
+    """Seams between the boards, and staggered butt joints, as on the game's planks."""
+    rgb[(y == 7) | (y == 15)] = TWIST_DEEP
+    rgb[(y < 7) & (x == 12)] = TWIST_DEEP
+    rgb[(y > 7) & (y < 15) & (x == 3)] = TWIST_DEEP
+
+
+def twisted_planks():
+    """Planks sawn from twisted wood: two wide boards, each with the storm's swirl in its grain."""
+    x, y = pixel_grid()
+    x, y = x - 0.5, y - 0.5
+    grain = swirled_boards(1.5)
+    rgb = wood_finish(grain, TWIST_DARK * 0.6 + TWIST_MID * 0.4, TWIST_LIGHT, 5)
+    top = ((y == 0) | (y == 8)) & ~grain
+    rgb[top] = rgb[top] * 0.7 + TWIST_LIGHT * 0.3
+    board_seams(rgb, x, y)
+    save_icon(os.path.join(BLOCK_TEX, "twisted_planks.png"), rgb, np.ones((16, 16), bool))
+
+
+def twisted_timber():
+    """A wooden wall wrenched by a tornado: the boards are bent into an S, so the seams and the
+    swirled grain all curve, and they are split, holed and splintered."""
+    x, y = pixel_grid()
+    x, y = x - 0.5, y - 0.5
+    grain = swirled_boards(1.5)
+    rgb = wood_finish(grain, TWIST_DARK * 0.75 + TWIST_DEEP * 0.25, TWIST_LIGHT * 0.92 + TWIST_MID * 0.08, 9)
+    board_seams(rgb, x, y)
+    # Bend the boards: each column of pixels slides up or down along a sine.
+    warp = np.round(1.4 * np.sin(2 * np.pi * (np.arange(16) + 0.5) / 16 + 0.6)).astype(int)
+    bent = np.zeros_like(rgb)
+    for c in range(16):
+        bent[:, c] = np.roll(rgb[:, c], warp[c], axis=0)
+    rgb = bent * 0.9
+
+    def at(c, r):
+        return (r + warp[c]) % 16, c
+
+    for c in range(2, 9):
+        rgb[at(c, 3)] = TWIST_DEEP  # a board split along its length
+    for c, r in [(13, 10), (14, 10), (13, 11)]:
+        rgb[at(c, r)] = hexrgb("#2b2017")  # a small hole torn through
+    for c, r in [(12, 9), (15, 11), (9, 3), (6, 12)]:
+        rgb[at(c, r)] = TWIST_LIGHT  # splinters
+    rgb[at(10, 5)] = hexrgb("#a6a6ac")  # a nail
+    save_icon(os.path.join(BLOCK_TEX, "twisted_timber.png"), rgb, np.ones((16, 16), bool))
+
+
+def twisted_log():
+    """A trunk wrung like a towel: bark ridges wound in a helix, and pale wood where the wind tore
+    strips of bark away (real tornadoes debark trees). The top shows rings pulled into a spiral."""
+    x, y = pixel_grid()
+    x, y = x - 0.5, y - 0.5
+    bark_light, bark_mid, bark_dark = hexrgb("#6f5b45"), hexrgb("#53432f"), hexrgb("#30251a")
+    # The helix: ridges climb half a pixel sideways per pixel up, with a gentle S-bend. It repeats
+    # every 16 pixels both ways, so the bark tiles.
+    u = x + 0.5 * y + 0.9 * np.sin(y * 2 * np.pi / 16)
+    ridge = (u / 4.0) % 1.0
+    side = lerp_rgb(bark_mid, bark_light, np.clip(1.0 - np.abs(ridge - 0.45) * 2.4, 0, 1))
+    side[ridge > 0.8] = bark_dark
+    # Torn strips, lying along the helix.
+    uu = u % 16
+    torn = ((uu > 5.0) & (uu < 8.6) & (y >= 2) & (y <= 10)) | ((uu > 12.0) & (uu < 15.0) & ((y >= 11) | (y <= 1)))
+    wood = grain_shade(u, 2.0, TWIST_LIGHT, TWIST_MID, TWIST_DARK)
+    side[torn] = wood[torn]
+    side[edge(torn) & ~torn] = bark_dark
+    save_icon(os.path.join(BLOCK_TEX, "twisted_log.png"), side, np.ones((16, 16), bool))
+
+    r = np.hypot(x - 7.5, y - 7.5)
+    theta = np.arctan2(y - 7.5, x - 7.5)
+    arm = (r - 2.2 * theta / (2 * np.pi)) % 2.2
+    top = lerp_rgb(TWIST_LIGHT, TWIST_MID, np.clip(r / 7.0, 0, 1))
+    top[arm < 0.75] = TWIST_DARK
+    top[r < 1.0] = TWIST_DEEP
+    crack = (np.abs(wrapped(theta * 16 / (2 * np.pi) - 3.0)) < 0.5) & (r > 2.5) & (r < 6.2)
+    top[crack] = TWIST_DEEP
+    top[r > 6.5] = bark_mid
+    top[(r > 6.5) & (r < 7.3)] = bark_dark
+    border = (x < 0.5) | (x > 14.5) | (y < 0.5) | (y > 14.5)
+    top[border] = bark_dark
+    save_icon(os.path.join(BLOCK_TEX, "twisted_log_top.png"), top, np.ones((16, 16), bool))
 
 
 def hailstone_icon():
@@ -513,7 +631,7 @@ def write_json(path, data):
 
 def models():
     """Item and block model definitions for the remnants and the weather controller."""
-    for name in ("twisted_timber", "hailstone", "bottled_rain", "storm_core", "lightning_in_a_bottle",
+    for name in ("hailstone", "bottled_rain", "storm_core", "lightning_in_a_bottle",
                  "charged_ender_pearl", "charged_enderman_spawn_egg"):
         write_json(os.path.join(ASSETS, "models", "item", name + ".json"),
                    {"parent": "minecraft:item/generated", "textures": {"layer0": f"storms:item/{name}"}})
@@ -534,11 +652,32 @@ def models():
     write_json(os.path.join(ASSETS, "items", "weather_controller.json"),
                {"model": {"type": "minecraft:model", "model": "storms:block/weather_controller_thunder"}})
 
+    # Twisted wood: a log that can lie in any direction, and two plain cubes.
+    for suffix, parent in (("", "cube_column"), ("_horizontal", "cube_column_horizontal")):
+        write_json(os.path.join(ASSETS, "models", "block", f"twisted_log{suffix}.json"), {
+            "parent": f"minecraft:block/{parent}",
+            "textures": {"end": "storms:block/twisted_log_top", "side": "storms:block/twisted_log"},
+        })
+    write_json(os.path.join(ASSETS, "blockstates", "twisted_log.json"), {"variants": {
+        "axis=x": {"model": "storms:block/twisted_log_horizontal", "x": 90, "y": 90},
+        "axis=y": {"model": "storms:block/twisted_log"},
+        "axis=z": {"model": "storms:block/twisted_log_horizontal", "x": 90},
+    }})
+    for name in ("twisted_timber", "twisted_planks"):
+        write_json(os.path.join(ASSETS, "models", "block", f"{name}.json"),
+                   {"parent": "minecraft:block/cube_all", "textures": {"all": f"storms:block/{name}"}})
+        write_json(os.path.join(ASSETS, "blockstates", f"{name}.json"), {"variants": {"": {"model": f"storms:block/{name}"}}})
+    for name in ("twisted_log", "twisted_timber", "twisted_planks"):
+        write_json(os.path.join(ASSETS, "items", f"{name}.json"),
+                   {"model": {"type": "minecraft:model", "model": f"storms:block/{name}"}})
+
 
 def icons():
     for d in (ITEM_TEX, BLOCK_TEX, ENTITY_TEX):
         os.makedirs(d, exist_ok=True)
+    twisted_log()
     twisted_timber()
+    twisted_planks()
     hailstone_icon()
     bottled_rain()
     storm_core()

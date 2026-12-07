@@ -67,8 +67,12 @@ public final class StormsClient {
     private static void onItemTooltip(ItemTooltipEvent event) {
         ItemStack stack = event.getItemStack();
         String key;
-        if (stack.is(ModItems.TWISTED_TIMBER.get())) {
+        if (stack.is(ModItems.TWISTED_LOG.get())) {
+            key = "twisted_log";
+        } else if (stack.is(ModItems.TWISTED_TIMBER.get())) {
             key = "twisted_timber";
+        } else if (stack.is(ModItems.TWISTED_PLANKS.get())) {
+            key = "twisted_planks";
         } else if (stack.is(ModItems.HAILSTONE.get())) {
             key = "hailstone";
         } else if (stack.is(ModItems.BOTTLED_RAIN.get())) {

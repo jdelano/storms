@@ -15,7 +15,9 @@ public final class ModCreativeTabs {
         .title(Component.translatable("itemGroup.storms"))
         .icon(() -> new ItemStack(ModItems.WEATHER_CONTROLLER.get()))
         .displayItems((params, output) -> {
+            output.accept(ModItems.TWISTED_LOG.get());
             output.accept(ModItems.TWISTED_TIMBER.get());
+            output.accept(ModItems.TWISTED_PLANKS.get());
             output.accept(ModItems.HAILSTONE.get());
             output.accept(ModItems.BOTTLED_RAIN.get());
             output.accept(ModItems.LIGHTNING_IN_A_BOTTLE.get());

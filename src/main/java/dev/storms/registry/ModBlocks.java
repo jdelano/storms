@@ -1,9 +1,12 @@
 package dev.storms.registry;
 
 import dev.storms.Storms;
+import dev.storms.block.TwistedLogBlock;
+import dev.storms.block.TwistedWoodBlock;
 import dev.storms.block.WeatherControllerBlock;
 import dev.storms.weather.WeatherMode;
 import net.minecraft.world.level.block.SoundType;
+import net.minecraft.world.level.block.state.properties.NoteBlockInstrument;
 import net.minecraft.world.level.material.MapColor;
 import net.minecraft.world.level.material.PushReaction;
 import net.neoforged.neoforge.registries.DeferredBlock;
@@ -20,6 +23,18 @@ public final class ModBlocks {
             .sound(SoundType.NETHERITE_BLOCK)
             .lightLevel(state -> state.getValue(WeatherControllerBlock.MODE) == WeatherMode.OFF ? 0 : 9)
             .pushReaction(PushReaction.BLOCK));
+
+    /** A log a tornado wrenched but couldn't tear away. */
+    public static final DeferredBlock<TwistedLogBlock> TWISTED_LOG = BLOCKS.registerBlock("twisted_log", TwistedLogBlock::new,
+        p -> p.mapColor(MapColor.WOOD).instrument(NoteBlockInstrument.BASS).strength(2.0F).sound(SoundType.WOOD).ignitedByLava());
+
+    /** What a tornado leaves of planks it wrenched but couldn't tear away. Mined, it gives twisted planks. */
+    public static final DeferredBlock<TwistedWoodBlock> TWISTED_TIMBER = BLOCKS.registerBlock("twisted_timber", TwistedWoodBlock::new,
+        p -> p.mapColor(MapColor.WOOD).instrument(NoteBlockInstrument.BASS).strength(2.0F, 3.0F).sound(SoundType.WOOD).ignitedByLava());
+
+    /** Planks with the storm's swirl in their grain, from twisted logs and twisted timber. */
+    public static final DeferredBlock<TwistedWoodBlock> TWISTED_PLANKS = BLOCKS.registerBlock("twisted_planks", TwistedWoodBlock::new,
+        p -> p.mapColor(MapColor.WOOD).instrument(NoteBlockInstrument.BASS).strength(2.0F, 3.0F).sound(SoundType.WOOD).ignitedByLava());
 
     private ModBlocks() {
     }

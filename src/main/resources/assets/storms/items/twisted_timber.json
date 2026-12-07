@@ -1,6 +1,6 @@
 {
   "model": {
     "type": "minecraft:model",
-    "model": "storms:item/twisted_timber"
+    "model": "storms:block/twisted_timber"
   }
 }

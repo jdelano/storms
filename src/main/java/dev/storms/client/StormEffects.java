@@ -157,7 +157,7 @@ public final class StormEffects {
                 if (Math.hypot(point[0] - cam.x, point[1] - cam.z) > range) {
                     continue;
                 }
-                float size = (float) ((11 + random.nextDouble() * 12) * Math.max(0.6, sc));
+                float size = (float) ((13 + random.nextDouble() * 14) * Math.max(0.6, sc));
                 float shade = 0.3F + random.nextFloat() * 0.1F;
                 CloudParticle p = new CloudParticle(level, s, CloudParticle.Kind.BASE, point[0] - s.x, point[1] - s.z,
                     size * 0.35 + random.nextDouble() * 6.0, size, shade, 0.72F + random.nextFloat() * 0.2F,
@@ -177,7 +177,7 @@ public final class StormEffects {
                 double a = random.nextDouble() * Math.PI * 2;
                 double q = r / rw;
                 double dy = -lower * (1.0 - q * q) + (random.nextDouble() - 0.5) * 5.0;
-                float size = (float) (6 + random.nextDouble() * 7);
+                float size = (float) (7 + random.nextDouble() * 8);
                 float shade = 0.24F + random.nextFloat() * 0.08F;
                 CloudParticle p = new CloudParticle(level, s, CloudParticle.Kind.WALL, Math.cos(a) * r, Math.sin(a) * r, dy, size,
                     shade, 0.8F, 400 + random.nextInt(300), StormSprites.cloud(random));
@@ -269,6 +269,13 @@ public final class StormEffects {
             int y = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, bx, bz) - 1;
             BlockPos pos = new BlockPos(bx, y, bz);
             BlockState state = level.getBlockState(pos);
+            if (!state.getFluidState().isEmpty()) {
+                // Over water the "debris cloud" is a ring of pale spray.
+                debrisColor[0] = 0.7F;
+                debrisColor[1] = 0.73F;
+                debrisColor[2] = 0.76F;
+                return;
+            }
             if (state.is(Blocks.GRASS_BLOCK) || state.is(Blocks.PODZOL) || state.is(Blocks.MYCELIUM)) {
                 // Turf goes first; what fills the debris cloud is mostly the soil beneath.
                 state = Blocks.DIRT.defaultBlockState();
@@ -318,17 +325,21 @@ public final class StormEffects {
             if (strength <= 0.0) {
                 return;
             }
+            // Dust is raised wherever the wind is strong enough, but most of it close to the core,
+            // where the inflow converges and the air rises.
             double reach = Math.max(t.coreRadius * 0.8, t.vortex.radiusAboveThreshold(20.0, t.translationSpeed(), 2.0));
+            reach = Math.min(reach, 2.6 * t.coreRadius + 14.0);
             int target = (int) (Math.min(520, 90 + 9 * t.coreRadius) * detail * strength);
             float[] color = {debrisColor[0], debrisColor[1], debrisColor[2]};
             for (int i = 0; i < 12 && dust.count < target; i++) {
-                double r = reach * (0.15 + 0.85 * Math.sqrt(random.nextDouble()));
+                double u = random.nextDouble();
+                double r = reach * (0.1 + 0.9 * u);
                 double a = random.nextDouble() * Math.PI * 2;
                 double x = t.x + Math.cos(a) * r;
                 double z = t.z + Math.sin(a) * r;
                 double y = t.groundY + 0.4 + random.nextDouble() * 2.5;
                 float size = (float) (1.2 + t.coreRadius * 0.06 + random.nextDouble());
-                float max = (float) Math.min(16.0, 3.5 + t.coreRadius * 0.3 + random.nextDouble() * 3.0);
+                float max = (float) (Math.min(16.0, 3.5 + t.coreRadius * 0.3 + random.nextDouble() * 3.0) * (1.0 - 0.45 * u));
                 DustParticle p = new DustParticle(level, t, s.id, x, y, z, color, size, max, 50 + random.nextInt(70),
                     StormSprites.dust(random));
                 mc.particleEngine.add(p.countIn(dust));

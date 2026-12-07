@@ -291,9 +291,10 @@ public final class AutoTest {
         ServerLevel level = server.overworld();
         int debris = level.getEntities(ModEntities.DEBRIS.get(), e -> true).size();
         int serverStorms = StormManager.get(level).storms().size();
-        LOG.info("[autotest] {}: fps={} particles={} serverStorms={} debrisEntities={} rain={} thunder={}",
+        LOG.info("[autotest] {}: fps={} particles={} serverStorms={} debrisEntities={} rain={} thunder={} cloudFade={} clientStorms={}",
             name, mc.getFps(), mc.particleEngine.countParticles(), serverStorms, debris,
-            String.format("%.2f", mc.level.getRainLevel(1.0F)), String.format("%.2f", mc.level.getThunderLevel(1.0F)));
+            String.format("%.2f", mc.level.getRainLevel(1.0F)), String.format("%.2f", mc.level.getThunderLevel(1.0F)),
+            String.format("%.2f", dev.storms.client.LocalWeather.cloudFade()), dev.storms.client.ClientStormManager.storms().size());
         if (s != null) {
             LOG.info("[autotest]   storm id={} phase={} at ({}, {}) base={} intensity={}", s.id, s.phase,
                 (int) s.x, (int) s.z, (int) s.cloudBaseY, String.format("%.2f", s.intensity));

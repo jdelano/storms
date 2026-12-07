@@ -11,6 +11,10 @@ import net.minecraft.client.renderer.texture.TextureAtlasSprite;
  * field: the surface inflow drags it inward along a spiral, the core updraft lifts it, and it
  * spreads and thins out as it rises, which together build the churning debris cloud at the base
  * of the funnel.
+ *
+ * <p>Close to the core, turbulence in the violent swirl keeps lofting dust above what the mean
+ * updraft alone would carry, so the debris cloud rises higher the stronger the tornado is. Dust
+ * left behind by the moving vortex is no longer fed by it and quickly settles out.
  */
 public final class DustParticle extends StormParticle {
     private static final double DT = 0.05;
@@ -20,10 +24,13 @@ public final class DustParticle extends StormParticle {
     private final float growth;
     private final float maxSize;
     private final double settle;
+    private final float density;
     private double vx;
     private double vy;
     private double vz;
     private double groundY;
+    private double fromAxis;
+    private double ceiling = 30.0;
     private final double[] wind = new double[3];
     private final double[] axis = new double[2];
 
@@ -40,7 +47,8 @@ public final class DustParticle extends StormParticle {
         this.maxSize = maxSize;
         this.growth = (maxSize - size) / Math.max(1, lifetime);
         this.settle = 1.5 + random.nextDouble() * 3.0;
-        this.baseAlpha = 0.5F + random.nextFloat() * 0.3F;
+        this.density = 0.5F + random.nextFloat() * 0.3F;
+        this.baseAlpha = density;
         float v = 0.85F + random.nextFloat() * 0.25F;
         setColor(color[0] * v, color[1] * v, color[2] * v);
         this.roll = random.nextFloat() * (float) Math.PI * 2.0F;
@@ -58,6 +66,7 @@ public final class DustParticle extends StormParticle {
         double dz = z - axis[1];
         t.vortex.wind(dx, dz, Math.max(0.0, y - t.groundY), wind);
         double r = Math.sqrt(dx * dx + dz * dz);
+        fromAxis = r;
         double q = r / (4.0 * t.coreRadius);
         double carry = 1.0 / (1.0 + q * q * q * q);
         wind[0] += t.vx * carry;
@@ -69,11 +78,20 @@ public final class DustParticle extends StormParticle {
         TornadoState t = ClientStormManager.tornado(stormId, tornadoId);
         double kh;
         double kv;
+        double loft = 0.0;
         if (t != null) {
             groundY = t.groundY;
             sampleWind(t);
             kh = 0.16;
             kv = 0.07;
+            double core = Math.max(4.0, t.coreRadius);
+            double near = fromAxis / (1.8 * core);
+            near = 1.0 / (1.0 + near * near * near * near);
+            loft = 0.15 * Math.hypot(wind[0], wind[2]) * near;
+            ceiling = 12.0 + 0.45 * t.vMax;
+            if (fromAxis > 3.2 * core + 16.0) {
+                fadeAway(14);
+            }
         } else {
             wind[0] = 0;
             wind[1] = 0;
@@ -85,13 +103,16 @@ public final class DustParticle extends StormParticle {
         // Dust follows the air closely sideways; vertically it lags and slowly settles out.
         vx += (wind[0] - vx) * kh;
         vz += (wind[2] - vz) * kh;
-        double lift = Math.min(wind[1], 22.0);
+        double lift = Math.min(wind[1] + loft, 14.0);
         vy += (lift - settle - vy) * kv;
         double nx = x + vx * DT;
         double ny = y + vy * DT;
         double nz = z + vz * DT;
-        if (ny < groundY + 0.3) {
-            ny = groundY + 0.3;
+        // A puff is a flat card, so the ground would cut it off along a hard line. Keep its dense
+        // middle above the surface and let only the soft fringe dip below.
+        double floor = groundY + 0.3 + 0.4 * quadSize;
+        if (ny < floor) {
+            ny = floor;
             vy = Math.max(0.0, vy);
         }
         x = nx;
@@ -102,9 +123,10 @@ public final class DustParticle extends StormParticle {
         quadSize = Math.min(maxSize, quadSize + growth);
         // Thin out as it is lifted and mixed into the surrounding air.
         double above = y - groundY;
-        if (above > 45.0 && dyingTicks < 0) {
+        if (above > ceiling && dyingTicks < 0) {
             fadeAway(20);
         }
-        baseAlpha = Math.max(0.0F, baseAlpha - (float) Noise.smoothstep(15.0, 60.0, above) * 0.01F);
+        // The cloud is densest at the ground and thins out upward.
+        baseAlpha = density * (float) (1.0 - 0.85 * Noise.smoothstep(ceiling * 0.15, ceiling, above));
     }
 }

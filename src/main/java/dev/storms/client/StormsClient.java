@@ -47,6 +47,7 @@ public final class StormsClient {
         game.addListener(LocalWeather::onRenderFog);
         game.addListener(LocalWeather::onFogColor);
         game.addListener(LocalWeather::onCameraAngles);
+        game.addListener(LocalWeather::onExtractLevel);
     }
 
     private static void onRegisterPayloadHandlers(RegisterClientPayloadHandlersEvent event) {

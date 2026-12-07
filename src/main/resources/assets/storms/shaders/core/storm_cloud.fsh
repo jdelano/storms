@@ -20,7 +20,7 @@ out vec4 fragColor;
 // low alpha instead of the vanilla particle cutout.
 void main() {
     vec4 color = texture(Sampler0, texCoord0) * vertexColor * ColorModulator;
-    if (color.a < 0.03) {
+    if (color.a < 0.012) {
         discard;
     }
     float environmental = linear_fog_value(sphericalVertexDistance, FogEnvironmentalStart * 3.0, FogEnvironmentalEnd * 3.0);

@@ -21,8 +21,12 @@ public final class ClientStormManager {
     private static final double DT = 0.05;
     private static final double BLEND = 0.25;
     private static final double SNAP_DISTANCE = 48.0;
-    /** Forget storms if the server goes silent (e.g. the mod is missing on the server). */
-    private static final int TIMEOUT_TICKS = 100;
+    /**
+     * Forget storms if the server goes silent for this long. It's only a safety net: the server
+     * sends an empty list when its storms are gone and a full one on login, respawn and dimension
+     * change, so this is long enough to ride out a badly lagging server.
+     */
+    private static final int TIMEOUT_TICKS = 600;
 
     private static final Map<Integer, StormState> TARGETS = new HashMap<>();
     private static final Map<Integer, StormState> DISPLAY = new HashMap<>();

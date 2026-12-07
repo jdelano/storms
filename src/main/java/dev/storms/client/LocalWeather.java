@@ -7,8 +7,11 @@ import dev.storms.sim.TornadoState;
 import dev.storms.sim.WindField;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.renderer.state.level.LevelRenderState;
+import net.minecraft.util.ARGB;
 import net.minecraft.world.level.material.FogType;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.client.event.ExtractLevelRenderStateEvent;
 import net.neoforged.neoforge.client.event.ViewportEvent;
 
 /**
@@ -20,6 +23,10 @@ import net.neoforged.neoforge.client.event.ViewportEvent;
  * and its sounds, and dims daylight. The server's own weather always shows through underneath.
  * This class also thickens the fog inside a tornado's debris cloud and shakes the camera in
  * violent winds.
+ *
+ * <p>The flat vanilla cloud layer fades out while a storm is in view. Supercells grow in air that
+ * is mostly clear, and the layer would otherwise cut through the storm's tower, whose soft
+ * sprites can't hide clouds that are drawn after them.
  */
 public final class LocalWeather {
     private static final WindField FIELD = new WindField();
@@ -36,6 +43,7 @@ public final class LocalWeather {
     private static double dust;
     private static double rumble;
     private static double shake;
+    private static double cloudFade;
     /** Brown-grey of a debris cloud seen from inside. */
     private static final float[] DUST_COLOR = {0.4F, 0.35F, 0.3F};
 
@@ -44,6 +52,11 @@ public final class LocalWeather {
 
     public static double windSpeed() {
         return windSpeed;
+    }
+
+    /** How far the vanilla cloud layer is faded out, from 0 (not at all) to 1 (gone). */
+    public static double cloudFade() {
+        return cloudFade;
     }
 
     public static void tick(Minecraft mc) {
@@ -67,7 +80,12 @@ public final class LocalWeather {
         double targetThunder = 0;
         double nearestDust = 0;
         double nearestRumble = 0;
+        double targetCloudFade = 0;
+        double range = StormsConfig.CLIENT.renderDistance.get();
         for (StormState s : ClientStormManager.storms()) {
+            double ds = Math.hypot(s.x - cam.x, s.z - cam.z) - s.radius;
+            double grown = Noise.smoothstep(0.05, 0.35, s.intensity);
+            targetCloudFade = Math.max(targetCloudFade, grown * (1.0 - Noise.smoothstep(range, range + 500.0, ds)));
             double coverage = s.coverageAt(cam.x, cam.z);
             targetRain = Math.max(targetRain, Math.max(s.rainAt(cam.x, cam.z), 0.22 * coverage));
             targetThunder = Math.max(targetThunder, coverage * Noise.clamp(s.intensity * 1.2, 0.0, 1.0));
@@ -91,6 +109,7 @@ public final class LocalWeather {
         thunder += (float) ((targetThunder - thunder) * 0.02);
         dust += (nearestDust - dust) * 0.15;
         rumble += (nearestRumble - rumble) * 0.1;
+        cloudFade += (targetCloudFade - cloudFade) * 0.02;
 
         if (!ClientStormManager.storms().isEmpty()) {
             FIELD.sample(ClientStormManager.storms(), cam.x, cam.y, cam.z, WIND);
@@ -130,6 +149,17 @@ public final class LocalWeather {
         level.thunderLevel = th;
         writtenRain = r;
         writtenThunder = th;
+    }
+
+    /** Fades the vanilla cloud layer while a storm is in view. */
+    public static void onExtractLevel(ExtractLevelRenderStateEvent event) {
+        if (cloudFade < 0.005) {
+            return;
+        }
+        LevelRenderState state = event.getRenderState();
+        int color = state.cloudColor;
+        int alpha = Math.round(ARGB.alpha(color) * (float) (1.0 - cloudFade));
+        state.cloudColor = ARGB.color(alpha, color);
     }
 
     public static void onRenderFog(ViewportEvent.RenderFog event) {

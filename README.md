@@ -40,6 +40,8 @@ swirling dust cloud.
   - The storm has a heavy rain core ahead of it and a hail core along that core's edge.
   - Lightning strikes are concentrated under the storm.
   - Rain curtains wrap around the back of the circulation.
+  - The vanilla cloud layer fades away while a storm is in view, because supercells grow in mostly
+    clear air.
 - **Effects.**
   - Volumetric clouds, funnel and debris cloud are drawn with depth-sorted, soft-edged sprites, so
     a tornado stays visible on the horizon past your render distance.

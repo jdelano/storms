@@ -20,4 +20,5 @@ On a server, install the same jar on the server and on every player's computer.
 
 | Version | Minecraft | NeoForge | What's new | Jar |
 |---|---|---|---|---|
+| 1.2.0 | 26.1.2 | 26.1.2.130 | Tornadoes leave twisted logs and twisted timber standing (no more despawning drops), new swirled-grain Twisted Planks, storm core now takes twisted planks | [storms-1.2.0.jar](storms-1.2.0.jar) |
 | 1.1.0 | 26.1.2 | 26.1.2.130 | Charged endermen and charged ender pearls, lightning in a bottle, a screen for the weather controller (with a tornado button that asks twice), harder controller recipe | [storms-1.1.0.jar](storms-1.1.0.jar) |

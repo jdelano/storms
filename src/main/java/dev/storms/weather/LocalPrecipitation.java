@@ -72,6 +72,19 @@ public final class LocalPrecipitation {
     }
 
     /**
+     * Whether a thunderstorm is raging over a column: a chunk held in a thunderstorm by its
+     * controller, a world-wide thunderstorm, or a supercell's rain core. A chunk held clear or in
+     * plain rain is never stormy.
+     */
+    public static boolean isStormyAt(ServerLevel level, BlockPos pos) {
+        ChunkWeather weather = ChunkWeather.at(level, pos.getX(), pos.getZ());
+        if (weather != null) {
+            return weather.mode() == WeatherMode.THUNDER;
+        }
+        return (level.isThundering() && level.isRaining()) || stormRainAt(level, pos) >= STORM_RAIN;
+    }
+
+    /**
      * Whether a glass bottle held up at {@code pos} catches storm rain: it has to be raining there,
      * and the rain has to come from a storm (a supercell's rain core, a thunderstorm, or a weather
      * controller set to thunderstorm). Plain rain doesn't count.

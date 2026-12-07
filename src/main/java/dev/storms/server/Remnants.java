@@ -1,10 +1,14 @@
 package dev.storms.server;
 
 import dev.storms.StormsConfig;
+import dev.storms.entity.ChargedEnderMan;
+import dev.storms.mixin.CreeperAccessor;
+import dev.storms.registry.ModEntities;
 import dev.storms.registry.ModItems;
 import dev.storms.registry.ModTags;
 import dev.storms.weather.LocalPrecipitation;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
@@ -12,7 +16,11 @@ import net.minecraft.stats.Stats;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.ConversionParams;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.monster.Creeper;
+import net.minecraft.world.entity.monster.EnderMan;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.ItemUtils;
@@ -24,11 +32,18 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.IEventBus;
+import net.neoforged.neoforge.event.entity.EntityStruckByLightningEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 
 /**
- * What storms leave behind: twisted timber from wooden buildings and trees a tornado tears apart,
- * hailstones from a storm's hail core, and rain caught in a bottle from inside a storm.
+ * What storms leave behind, and the other rare things a weather controller is built from:
+ * <ul>
+ *   <li>twisted timber, from wooden buildings and trees a tornado tears apart;</li>
+ *   <li>hailstones, from a storm's hail core;</li>
+ *   <li>bottled rain, caught in a bottle from inside a storm;</li>
+ *   <li>lightning in a bottle, taken from a charged creeper;</li>
+ *   <li>charged ender pearls, from charged endermen, which lightning makes out of endermen.</li>
+ * </ul>
  */
 public final class Remnants {
     private Remnants() {
@@ -36,6 +51,46 @@ public final class Remnants {
 
     public static void register(IEventBus bus) {
         bus.addListener(Remnants::onRightClickItem);
+        bus.addListener(Remnants::onEntityInteract);
+        bus.addListener(Remnants::onStruckByLightning);
+    }
+
+    /** Bottles a charged creeper's lightning, which takes its charge away. */
+    private static void onEntityInteract(PlayerInteractEvent.EntityInteract event) {
+        ItemStack stack = event.getItemStack();
+        if (!stack.is(Items.GLASS_BOTTLE) || !(event.getTarget() instanceof Creeper creeper) || !creeper.isPowered()) {
+            return;
+        }
+        event.setCancellationResult(InteractionResult.SUCCESS);
+        event.setCanceled(true);
+        if (!(event.getLevel() instanceof ServerLevel level)) {
+            return;
+        }
+        Player player = event.getEntity();
+        creeper.getEntityData().set(CreeperAccessor.storms$poweredData(), false);
+        level.playSound(null, creeper.getX(), creeper.getY(), creeper.getZ(), SoundEvents.BOTTLE_FILL_DRAGONBREATH, SoundSource.NEUTRAL, 1.0F, 1.0F);
+        level.playSound(null, creeper.getX(), creeper.getY(), creeper.getZ(), SoundEvents.TRIDENT_THUNDER.value(), SoundSource.HOSTILE, 0.5F, 1.6F);
+        level.sendParticles(ParticleTypes.ELECTRIC_SPARK, creeper.getX(), creeper.getY(0.5), creeper.getZ(), 30, 0.4, 0.6, 0.4, 0.4);
+        level.gameEvent(player, GameEvent.ENTITY_INTERACT, creeper.position());
+        player.awardStat(Stats.ITEM_USED.get(Items.GLASS_BOTTLE));
+        player.setItemInHand(event.getHand(), ItemUtils.createFilledResult(stack, player, new ItemStack(ModItems.LIGHTNING_IN_A_BOTTLE.get())));
+        // The creeper doesn't take kindly to it.
+        creeper.setTarget(player);
+    }
+
+    /** Lightning striking an enderman charges it. */
+    private static void onStruckByLightning(EntityStruckByLightningEvent event) {
+        if (!(event.getEntity() instanceof EnderMan enderman) || enderman.getType() != EntityType.ENDERMAN
+            || !(enderman.level() instanceof ServerLevel level)) {
+            return;
+        }
+        ChargedEnderMan charged = enderman.convertTo(ModEntities.CHARGED_ENDERMAN.get(), ConversionParams.single(enderman, true, true), c -> {
+            c.setCarriedBlock(enderman.getCarriedBlock());
+        });
+        if (charged != null) {
+            level.sendParticles(ParticleTypes.ELECTRIC_SPARK, charged.getX(), charged.getY(0.5), charged.getZ(), 40, 0.4, 1.2, 0.4, 0.5);
+            event.setCanceled(true);
+        }
     }
 
     /** Sometimes leaves twisted timber where a tornado has torn apart a wooden block. */

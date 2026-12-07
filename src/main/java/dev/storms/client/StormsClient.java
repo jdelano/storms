@@ -4,11 +4,14 @@ import dev.storms.Storms;
 import dev.storms.client.particle.StormParticle;
 import dev.storms.client.particle.StormParticleGroup;
 import dev.storms.client.particle.StormSprites;
+import dev.storms.client.render.ChargedEndermanRenderer;
 import dev.storms.client.render.DebrisBlockRenderer;
+import dev.storms.client.screen.WeatherControllerScreen;
 import dev.storms.client.render.StormRenderPipelines;
 import dev.storms.network.StormSyncPayload;
 import dev.storms.registry.ModEntities;
 import dev.storms.registry.ModItems;
+import dev.storms.registry.ModMenus;
 import java.util.List;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
@@ -25,6 +28,7 @@ import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.EntityRenderersEvent;
 import net.neoforged.neoforge.client.event.RegisterParticleGroupsEvent;
+import net.neoforged.neoforge.client.event.RegisterMenuScreensEvent;
 import net.neoforged.neoforge.client.event.RegisterParticleProvidersEvent;
 import net.neoforged.neoforge.client.event.RegisterRenderPipelinesEvent;
 import net.neoforged.neoforge.client.event.ViewportEvent;
@@ -44,6 +48,8 @@ public final class StormsClient {
         modBus.addListener(StormsClient::onRegisterParticleGroups);
         modBus.addListener(StormRenderPipelines::register);
         modBus.addListener(StormsClient::onRegisterRenderers);
+        modBus.addListener(StormsClient::onRegisterLayers);
+        modBus.addListener(StormsClient::onRegisterScreens);
         container.registerExtensionPoint(IConfigScreenFactory.class, ConfigurationScreen::new);
 
         IEventBus game = NeoForge.EVENT_BUS;
@@ -67,6 +73,10 @@ public final class StormsClient {
             key = "hailstone";
         } else if (stack.is(ModItems.BOTTLED_RAIN.get())) {
             key = "bottled_rain";
+        } else if (stack.is(ModItems.LIGHTNING_IN_A_BOTTLE.get())) {
+            key = "lightning_in_a_bottle";
+        } else if (stack.is(ModItems.CHARGED_ENDER_PEARL.get())) {
+            key = "charged_ender_pearl";
         } else if (stack.is(ModItems.STORM_CORE.get())) {
             key = "storm_core";
         } else if (stack.is(ModItems.WEATHER_CONTROLLER.get())) {
@@ -92,6 +102,15 @@ public final class StormsClient {
 
     private static void onRegisterRenderers(EntityRenderersEvent.RegisterRenderers event) {
         event.registerEntityRenderer(ModEntities.DEBRIS.get(), DebrisBlockRenderer::new);
+        event.registerEntityRenderer(ModEntities.CHARGED_ENDERMAN.get(), ChargedEndermanRenderer::new);
+    }
+
+    private static void onRegisterLayers(EntityRenderersEvent.RegisterLayerDefinitions event) {
+        event.registerLayerDefinition(ChargedEndermanRenderer.AURA, ChargedEndermanRenderer::createAuraLayer);
+    }
+
+    private static void onRegisterScreens(RegisterMenuScreensEvent event) {
+        event.register(ModMenus.WEATHER_CONTROLLER.get(), WeatherControllerScreen::new);
     }
 
     private static void onClientTick(ClientTickEvent.Post event) {

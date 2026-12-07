@@ -5,12 +5,13 @@
     "H": "storms:hailstone",
     "R": "storms:bottled_rain",
     "T": "storms:twisted_timber",
-    "S": "minecraft:nether_star"
+    "S": "minecraft:nether_star",
+    "L": "storms:lightning_in_a_bottle"
   },
   "pattern": [
     "HRH",
     "TST",
-    "HRH"
+    "HLH"
   ],
   "result": {
     "id": "storms:storm_core"

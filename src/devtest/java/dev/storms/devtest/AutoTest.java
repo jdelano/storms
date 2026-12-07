@@ -4,6 +4,10 @@ import com.mojang.logging.LogUtils;
 import dev.storms.Storms;
 import dev.storms.block.WeatherControllerBlock;
 import dev.storms.client.ClientStormManager;
+import dev.storms.client.screen.WeatherControllerScreen;
+import dev.storms.entity.ChargedEnderMan;
+import dev.storms.menu.WeatherControllerMenu;
+import dev.storms.mixin.CreeperAccessor;
 import dev.storms.registry.ModBlocks;
 import dev.storms.registry.ModEntities;
 import dev.storms.registry.ModItems;
@@ -14,6 +18,7 @@ import dev.storms.weather.ChunkWeather;
 import dev.storms.weather.LocalPrecipitation;
 import dev.storms.weather.WeatherMode;
 import java.io.IOException;
+import java.lang.reflect.Field;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -22,10 +27,14 @@ import java.util.List;
 import java.util.function.Consumer;
 import java.util.stream.Stream;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.MouseHandler;
 import net.minecraft.client.Screenshot;
 import net.minecraft.client.gui.screens.TitleScreen;
+import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.client.input.MouseButtonInfo;
 import net.minecraft.client.server.IntegratedServer;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
@@ -33,7 +42,13 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.Difficulty;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.LightningBolt;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.monster.Creeper;
+import net.minecraft.world.entity.monster.EnderMan;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -46,6 +61,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.levelgen.WorldOptions;
 import net.minecraft.world.level.levelgen.presets.WorldPresets;
+import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -75,6 +91,9 @@ public final class AutoTest {
     private static final double[] POINT = new double[2];
     /** Where the weather controller under test stands. */
     private static BlockPos controller;
+    private static int stormsBeforeCall;
+    private static Creeper testCreeper;
+    private static EnderMan testEnderman;
 
     private AutoTest() {
     }
@@ -270,6 +289,142 @@ public final class AutoTest {
         };
     }
 
+    /** Runs {@code action} once, {@code at} ticks into the step, while {@code rig} moves the camera. */
+    private static CameraRig atTick(int at, Consumer<Minecraft> action, CameraRig rig) {
+        return m -> {
+            if (stepTick == at) {
+                action.accept(m);
+            }
+            return rig.place(m);
+        };
+    }
+
+    /** Opens the controller's screen the way right-clicking it does. */
+    private static void openController(Minecraft mc) {
+        onServer(mc, level -> {
+            ServerPlayer player = level.getServer().getPlayerList().getPlayers().get(0);
+            InteractionResult result = level.getBlockState(controller).useWithoutItem(level, player,
+                new BlockHitResult(Vec3.atCenterOf(controller), Direction.UP, controller, false));
+            LOG.info("[autotest] used controller: result={} serverMenu={}", result, player.containerMenu.getClass().getSimpleName());
+        });
+    }
+
+    private static WeatherControllerScreen controllerScreen(Minecraft mc) {
+        if (mc.screen instanceof WeatherControllerScreen screen) {
+            return screen;
+        }
+        LOG.warn("[autotest] controller screen is not open (screen={})", mc.screen);
+        return null;
+    }
+
+    /** Where on screen (in GUI pixels) a weather card, or the tornado button, is. */
+    private static double[] controlAt(WeatherControllerScreen screen, int card) {
+        int left = (screen.width - 210) / 2;
+        int top = (screen.height - 158) / 2;
+        if (card == WeatherControllerMenu.CALL_TORNADO) {
+            return new double[]{left + 105, top + 158 - 18};
+        }
+        return new double[]{left + 8 + card * 50 + 23, top + 20 + 28};
+    }
+
+    /** Moves the mouse pointer, so the screen draws its hover highlight and tooltips. */
+    private static void hover(Minecraft mc, double guiX, double guiY) {
+        try {
+            double scale = (double) mc.getWindow().getScreenWidth() / mc.getWindow().getGuiScaledWidth();
+            Field x = MouseHandler.class.getDeclaredField("xpos");
+            Field y = MouseHandler.class.getDeclaredField("ypos");
+            x.setAccessible(true);
+            y.setAccessible(true);
+            x.setDouble(mc.mouseHandler, guiX * scale);
+            y.setDouble(mc.mouseHandler, guiY * scale);
+        } catch (ReflectiveOperationException e) {
+            LOG.warn("[autotest] could not move the mouse", e);
+        }
+    }
+
+    /** Clicks a card or the tornado button, as the player would. */
+    private static void click(Minecraft mc, int control) {
+        WeatherControllerScreen screen = controllerScreen(mc);
+        if (screen == null) {
+            return;
+        }
+        double[] at = controlAt(screen, control);
+        hover(mc, at[0], at[1]);
+        boolean handled = screen.mouseClicked(new MouseButtonEvent(at[0], at[1], new MouseButtonInfo(0, 0)), false);
+        screen.mouseReleased(new MouseButtonEvent(at[0], at[1], new MouseButtonInfo(0, 0)));
+        LOG.info("[autotest] clicked control {} at ({}, {}): handled={}", control, (int) at[0], (int) at[1], handled);
+    }
+
+    private static void logController(ServerLevel level, String what) {
+        LOG.info("[autotest] {}: block={} chunkMode={} serverStorms={}", what,
+            level.getBlockState(controller).getValue(WeatherControllerBlock.MODE), ChunkWeather.modeAt(level, controller),
+            StormManager.get(level).storms().size());
+    }
+
+    private static BlockPos groundNear(ServerLevel level, int dx, int dz) {
+        return level.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, controller.offset(dx, 0, dz));
+    }
+
+    private static <T extends Mob> T spawnStill(ServerLevel level, EntityType<T> type, BlockPos at, float yaw) {
+        T mob = type.create(level, EntitySpawnReason.COMMAND);
+        mob.snapTo(at.getX() + 0.5, at.getY(), at.getZ() + 0.5, yaw, 0.0F);
+        mob.setYHeadRot(yaw);
+        mob.setNoAi(true);
+        mob.setPersistenceRequired();
+        level.addFreshEntity(mob);
+        return mob;
+    }
+
+    /** Camera in the controlled chunk, looking at the test creatures a few blocks away. */
+    private static CameraRig creatureView(double dist) {
+        return m -> {
+            if (controller == null) {
+                return null;
+            }
+            double cx = controller.getX() + 1.5;
+            double cz = controller.getZ() - 5.5 + dist;
+            double cy = ground(m, cx, cz) + 2.2;
+            return new double[]{cx, cy, cz, cx, ground(m, cx, controller.getZ() - 5.5) + 1.3, controller.getZ() - 5.5};
+        };
+    }
+
+    /** The tornado nearest the controller, as the client sees it. */
+    private static TornadoState nearestTornado() {
+        TornadoState best = null;
+        double bestD = Double.MAX_VALUE;
+        for (StormState s : ClientStormManager.storms()) {
+            if (s.tornado != null) {
+                double d = Math.hypot(s.tornado.x - controller.getX(), s.tornado.z - controller.getZ());
+                if (d < bestD) {
+                    bestD = d;
+                    best = s.tornado;
+                }
+            }
+        }
+        return best;
+    }
+
+    /** How often a charged enderman could spawn naturally at {@code pos}, out of 400 tries. */
+    private static int spawnChances(ServerLevel level, BlockPos pos) {
+        int ok = 0;
+        for (int i = 0; i < 400; i++) {
+            if (ChargedEnderMan.checkSpawnRules(ModEntities.CHARGED_ENDERMAN.get(), level, EntitySpawnReason.NATURAL, pos, level.getRandom())) {
+                ok++;
+            }
+        }
+        return ok;
+    }
+
+    private static int monsterRuleChances(ServerLevel level, BlockPos pos) {
+        int ok = 0;
+        for (int i = 0; i < 400; i++) {
+            if (net.minecraft.world.entity.monster.Monster.checkMonsterSpawnRules(ModEntities.CHARGED_ENDERMAN.get(), level, EntitySpawnReason.NATURAL, pos, level.getRandom())) {
+                ok++;
+            }
+        }
+        return ok;
+    }
+
     private static void start(Minecraft mc) {
         origin = mc.player.position();
         LOG.info("[autotest] in world at {}", origin);
@@ -387,6 +542,11 @@ public final class AutoTest {
         STEPS.add(new Step("storms_09_dusk", 140, m -> command(m, "time set 12600"), side(160, 6, 0.4)));
 
         // Weather controller: a rain chunk in a dry world, then a clear chunk in a world-wide storm.
+        if (System.getenv("STORMS_AUTOTEST_QUICK") != null) {
+            STEPS.removeIf(st -> !st.name().equals("storms_00_setup"));
+            LOG.info("[autotest] quick run: skipping the tornado steps");
+        }
+
         STEPS.add(new Step("storms_10_controller_rain_outside", 200, m -> {
             command(m, "storms clear");
             command(m, "time set 6000");
@@ -436,6 +596,112 @@ public final class AutoTest {
             return new double[]{cx, cy, cz, cx + 20, cy + 2, cz + 4};
         }));
         STEPS.add(new Step("storms_14_controller_check", 1, m -> onServer(m, level -> checkRain(level, "clear chunk, world-wide thunderstorm")), null));
+
+        // The controller's screen: open it, hover a card, pick a weather, call a tornado (two clicks).
+        STEPS.add(new Step("storms_15_controller_gui", 60, m -> {
+            command(m, "weather clear");
+            command(m, "gamemode creative @a");
+        },
+            atTick(20, AutoTest::openController, controllerCloseUp(2.5, 3.0))));
+        STEPS.add(new Step("storms_16_controller_gui_hover", 30, m -> {
+            WeatherControllerScreen screen = controllerScreen(m);
+            if (screen != null) {
+                double[] at = controlAt(screen, WeatherMode.THUNDER.ordinal());
+                hover(m, at[0], at[1]);
+            }
+        }, controllerCloseUp(2.5, 3.0)));
+        STEPS.add(new Step("storms_17_controller_gui_click", 40, m -> {
+            click(m, WeatherMode.RAIN.ordinal());
+            click(m, WeatherControllerMenu.CALL_TORNADO);
+        }, controllerCloseUp(2.5, 3.0)));
+        STEPS.add(new Step("storms_18_controller_gui_check", 20, m -> {
+            onServer(m, level -> {
+                logController(level, "after clicking Rain and the tornado button once");
+                stormsBeforeCall = StormManager.get(level).storms().size();
+            });
+            click(m, WeatherControllerMenu.CALL_TORNADO);
+        }, null));
+        STEPS.add(new Step("storms_19_called_tornado", 320, m -> {
+            onServer(m, level -> {
+                logController(level, "after the second click");
+                LOG.info("[autotest] tornado called: {} (storms before={}, after={})",
+                    StormManager.get(level).storms().size() > stormsBeforeCall, stormsBeforeCall, StormManager.get(level).storms().size());
+                setControllerMode(level, WeatherMode.CLEAR);
+            });
+            m.player.closeContainer();
+            command(m, "gamemode spectator @a");
+        }, m -> {
+            if (controller == null || nearestTornado() == null) {
+                return null;
+            }
+            TornadoState t = nearestTornado();
+            double cx = controller.getX() + 0.5;
+            double cz = controller.getZ() + 0.5;
+            double cy = Math.max(ground(m, cx, cz), controller.getY()) + 14;
+            double ly = t.groundY + t.height() * 0.35;
+            t.axisCenter(ly, AXIS);
+            return new double[]{cx, cy, cz, AXIS[0], ly, AXIS[1]};
+        }));
+
+        // Lightning in a Bottle from a charged creeper; an enderman struck by lightning becomes charged.
+        STEPS.add(new Step("storms_20_charged_creeper", 80, m -> {
+            command(m, "storms clear");
+            command(m, "difficulty hard");
+            command(m, "gamerule spawn_mobs false");
+            onServer(m, level -> {
+                testCreeper = spawnStill(level, EntityType.CREEPER, groundNear(level, 4, -6), 200.0F);
+                testCreeper.getEntityData().set(CreeperAccessor.storms$poweredData(), true);
+                testEnderman = spawnStill(level, EntityType.ENDERMAN, groundNear(level, -2, -6), 160.0F);
+                LOG.info("[autotest] creeper powered={} enderman={}", testCreeper.isPowered(), testEnderman.getType());
+            });
+        }, creatureView(9.0)));
+        STEPS.add(new Step("storms_21_bottled_and_struck", 100, m -> onServer(m, level -> {
+            ServerPlayer player = level.getServer().getPlayerList().getPlayers().get(0);
+            player.setGameMode(GameType.SURVIVAL);
+            player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.GLASS_BOTTLE, 2));
+            InteractionResult result = player.interactOn(testCreeper, InteractionHand.MAIN_HAND, testCreeper.position());
+            LOG.info("[autotest] bottled the creeper: result={} creeperStillPowered={} lightningInABottle={} glassBottlesLeft={}",
+                result, testCreeper.isPowered(), player.getInventory().countItem(ModItems.LIGHTNING_IN_A_BOTTLE.get()),
+                player.getInventory().countItem(Items.GLASS_BOTTLE));
+            player.getInventory().clearContent();
+            player.setGameMode(GameType.SPECTATOR);
+            // Lightning beside the enderman (close enough to strike it, not so close its fire burns it).
+            LightningBolt bolt = EntityType.LIGHTNING_BOLT.create(level, EntitySpawnReason.COMMAND);
+            bolt.snapTo(Vec3.atBottomCenterOf(testEnderman.blockPosition().offset(-2, 0, 0)));
+            level.addFreshEntity(bolt);
+        }), creatureView(9.0)));
+        STEPS.add(new Step("storms_22_charged_enderman_kill", 30, m -> {
+            command(m, "time set 18000");
+            onServer(m, level -> {
+                List<? extends ChargedEnderMan> charged = level.getEntities(ModEntities.CHARGED_ENDERMAN.get(), e -> true);
+                LOG.info("[autotest] after the strike: chargedEndermen={} plainEndermen={} creeperPowered={}",
+                    charged.size(), level.getEntities(EntityType.ENDERMAN, e -> true).size(), testCreeper.isPowered());
+                ServerPlayer player = level.getServer().getPlayerList().getPlayers().get(0);
+                for (ChargedEnderMan c : charged) {
+                    LOG.info("[autotest] charged enderman: health={}/{} noAi={}", c.getHealth(), c.getMaxHealth(), c.isNoAi());
+                    c.hurtServer(level, level.damageSources().playerAttack(player), 1000.0F);
+                }
+                LOG.info("[autotest] drops: chargedEnderPearls={} enderPearls={}",
+                    countItems(level, ModItems.CHARGED_ENDER_PEARL.get()), countItems(level, Items.ENDER_PEARL));
+                testCreeper.discard();
+                setControllerMode(level, WeatherMode.THUNDER);
+            });
+        }, null));
+        STEPS.add(new Step("storms_23_spawn_rules", 20, m -> onServer(m, level -> {
+            BlockPos inside = groundNear(level, -8, -7);
+            BlockPos outside = groundNear(level, 30, 2);
+            LOG.info("[autotest] spawn light at {}: skyDarken={} skyLight={} blockLight={} rawBrightness={} below={} validSpawn={} canSeeSky={} difficulty={} monsterRules={}/400",
+                inside, level.getSkyDarken(), level.getBrightness(net.minecraft.world.level.LightLayer.SKY, inside),
+                level.getBrightness(net.minecraft.world.level.LightLayer.BLOCK, inside), level.getMaxLocalRawBrightness(inside),
+                level.getBlockState(inside.below()), level.getBlockState(inside.below()).isValidSpawn(level, inside.below(), ModEntities.CHARGED_ENDERMAN.get()),
+                level.canSeeSky(inside), level.getDifficulty(), monsterRuleChances(level, inside));
+            LOG.info("[autotest] natural charged enderman spawns at night, 400 tries: thunderChunk={} (stormy={}) clearWorldOutside={} (stormy={})",
+                spawnChances(level, inside), LocalPrecipitation.isStormyAt(level, inside),
+                spawnChances(level, outside), LocalPrecipitation.isStormyAt(level, outside));
+        }), null));
+        STEPS.add(new Step("storms_24_charged_enderman_night", 100, m -> onServer(m, level -> {
+            spawnStill(level, ModEntities.CHARGED_ENDERMAN.get(), groundNear(level, 1, -6), 180.0F);
+        }), creatureView(4.5)));
         stepIndex = 0;
         stepTick = 0;
     }

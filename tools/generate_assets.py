@@ -26,6 +26,7 @@ SOUNDS = os.path.join(ROOT, "assets", "storms", "sounds")
 ASSETS = os.path.join(ROOT, "assets", "storms")
 ITEM_TEX = os.path.join(ASSETS, "textures", "item")
 BLOCK_TEX = os.path.join(ASSETS, "textures", "block")
+ENTITY_TEX = os.path.join(ASSETS, "textures", "entity")
 rng = np.random.default_rng(20261207)
 
 
@@ -246,7 +247,7 @@ def hailstone_icon():
 
 
 def bottled_rain():
-    """A corked bottle of dark storm water, with rain streaks and a spark of lightning."""
+    """A corked bottle of dark storm water, with rain streaks running through it."""
     x, y = pixel_grid()
     body = np.hypot(x - 8.0, y - 10.4) < 5.3
     neck = (x > 6) & (x < 10) & (y > 2) & (y < 6.5)
@@ -262,8 +263,6 @@ def bottled_rain():
     for sx in (5.0, 8.5, 11.5):
         s = water & (np.abs((x - sx) - (y - 10.0) * 0.45) < 0.5) & ((np.floor(y) % 3) != 0)
         rgb[s] = streak
-    for (px, py) in [(8, 9), (7, 10), (8, 10), (7, 11), (8, 12)]:
-        rgb[py, px] = bolt
     rim = edge(mask)
     lower_right = (x + y) > 18
     rgb[rim] = glass
@@ -299,6 +298,110 @@ def storm_core():
         rgb[py, px] = hexrgb("#ffe66b")
     rgb[4, 5] = hexrgb("#d7e2ff")
     save_icon(os.path.join(ITEM_TEX, "storm_core.png"), rgb, mask)
+
+
+def lightning_in_a_bottle():
+    """A corked bottle holding a crackling bolt of lightning in a dark violet haze."""
+    x, y = pixel_grid()
+    body = np.hypot(x - 8.0, y - 10.4) < 5.3
+    neck = (x > 6) & (x < 10) & (y > 2) & (y < 6.5)
+    cork = (x > 6) & (x < 10) & (y > 0.6) & (y < 3)
+    mask = body | neck | cork
+    glass, glass_dark = hexrgb("#d9e2f7"), hexrgb("#6d6aa3")
+    haze_top, haze_bottom, glow = hexrgb("#3b2f7a"), hexrgb("#1a1440"), hexrgb("#8c7cf0")
+    bolt, bolt_core = hexrgb("#ffe66b"), hexrgb("#ffffff")
+    cork_c, cork_d = hexrgb("#9a6a3e"), hexrgb("#6e4724")
+    rgb = np.zeros((16, 16, 3))
+    inside = mask & ~cork
+    d = np.hypot(x - 8.0, y - 10.0)
+    rgb[inside] = lerp_rgb(haze_top, haze_bottom, (y - 5.0) / 10.0)[inside]
+    halo = inside & (d < 3.6)
+    rgb[halo] = lerp_rgb(glow, rgb, d / 3.6)[halo]
+    bolt_pixels = [(9, 5), (8, 6), (9, 6), (7, 7), (8, 7), (6, 8), (7, 8), (8, 8), (9, 8), (10, 8),
+                   (9, 9), (8, 10), (9, 10), (7, 11), (8, 11), (7, 12), (6, 13)]
+    for (px, py) in bolt_pixels:
+        rgb[py, px] = bolt
+    for (px, py) in [(8, 6), (7, 8), (8, 8), (9, 8), (8, 10), (7, 12)]:
+        rgb[py, px] = bolt_core
+    for (px, py) in [(5, 10), (11, 12), (10, 7)]:
+        rgb[py, px] = hexrgb("#c9b8ff")
+    rim = edge(mask)
+    rgb[rim] = glass
+    rgb[rim & ((x + y) > 18)] = glass_dark
+    rgb[cork] = cork_c
+    rgb[cork & (y > 2)] = cork_d
+    rgb[edge(cork) & (x < 7)] = cork_d
+    rgb[3, 6] = glass_dark
+    rgb[3, 9] = glass_dark
+    rgb[7, 4] = hexrgb("#ffffff")
+    save_icon(os.path.join(ITEM_TEX, "lightning_in_a_bottle.png"), rgb, mask)
+
+
+def charged_ender_pearl():
+    """An ender pearl crackling with storm energy."""
+    x, y = pixel_grid()
+    cx, cy = 8.0, 8.0
+    d = np.hypot(x - cx, y - cy)
+    mask = d < 6.2
+    deep, mid, light = hexrgb("#0b3f4a"), hexrgb("#1f7f86"), hexrgb("#6fe0dc")
+    shade = ((x - cx) * -0.5 + (y - cy) * -0.6) / 6.2 + np.sqrt(np.clip(1 - (d / 6.2) ** 2, 0, 1)) * 0.6
+    rgb = lerp_rgb(deep, mid, ease(shade, -0.4, 0.5))
+    rgb = lerp_rgb(rgb, light, ease(shade, 0.45, 1.0))
+    rgb[d < 2.2] = hexrgb("#0a2a30")
+    rgb[d < 1.2] = hexrgb("#2fd6c9")
+    for (px, py) in [(4, 6), (5, 5), (6, 5), (10, 10), (11, 11), (11, 12), (3, 9), (12, 6), (12, 7)]:
+        rgb[py, px] = hexrgb("#b8f4ff")
+    for (px, py) in [(5, 5), (11, 11), (12, 6)]:
+        rgb[py, px] = hexrgb("#ffffff")
+    rgb[edge(mask)] = hexrgb("#062429")
+    for (px, py) in [(1, 4), (14, 11), (13, 1), (2, 14)]:
+        mask[py, px] = True
+        rgb[py, px] = hexrgb("#ffe66b")
+    rgb[4, 5] = hexrgb("#d8fffb")
+    save_icon(os.path.join(ITEM_TEX, "charged_ender_pearl.png"), rgb, mask)
+
+
+def charged_enderman_spawn_egg():
+    """A spawn egg: enderman black with violet specks and crackles of storm blue."""
+    x, y = pixel_grid()
+    local = np.random.default_rng(31)
+    egg = np.hypot((x - 8.0) / 5.4, (y - 8.6) / (6.8 + 0.8 * (y < 8.6))) < 1
+    rgb = np.zeros((16, 16, 3))
+    base, light = hexrgb("#161616"), hexrgb("#2c2c2c")
+    shade = ((x - 8) * -0.5 + (y - 8) * -0.5) / 6.0
+    rgb[:] = lerp_rgb(base, light, ease(shade, -0.3, 0.8))
+    specks = local.random((16, 16))
+    rgb[egg & (specks > 0.92)] = hexrgb("#b000e0")
+    rgb[egg & (specks < 0.05)] = hexrgb("#7fd4ff")
+    rgb[edge(egg)] = hexrgb("#0a0a0a")
+    rgb[4, 6] = hexrgb("#5a5a5a")
+    save_icon(os.path.join(ITEM_TEX, "charged_enderman_spawn_egg.png"), rgb, egg)
+
+
+def charged_enderman_aura(w=64, h=32):
+    """The scrolling aura texture: forked streaks of violet and storm blue over a faint violet haze.
+
+    It is drawn additively (and at half brightness, like the charged creeper's), so black is
+    see-through: the haze tints the enderman's black body and the streaks glow, which keeps a
+    charged enderman easy to pick out in daylight.
+    """
+    y, x = np.mgrid[0:h, 0:w].astype(np.float64)
+    local = np.random.default_rng(47)
+    violet, blue, white = hexrgb("#c49bff"), hexrgb("#8adcff"), hexrgb("#f2ecff")
+    haze = 0.22 + 0.12 * np.sin(x / w * 2 * np.pi * 3 + y / h * 2 * np.pi * 2)
+    out = haze[..., None] * violet[None, None, :]
+    for i in range(34):
+        px, py = local.uniform(0, w), local.uniform(0, h)
+        color = violet if i % 2 else blue
+        for step in range(int(local.integers(10, 20))):
+            ix, iy = int(px) % w, int(py) % h
+            core = white if step % 5 == 0 else color
+            out[iy, ix] = np.maximum(out[iy, ix], core)
+            for nx in (ix - 1, ix + 1):
+                out[iy, nx % w] = np.maximum(out[iy, nx % w], color * 0.55)
+            px += local.choice([-1, 0, 1])
+            py += 1
+    save_rgba(os.path.join(ENTITY_TEX, "charged_enderman_aura.png"), np.clip(out, 0, 1), np.ones((h, w)))
 
 
 CONTROLLER_MODES = ("off", "clear", "rain", "thunder")
@@ -410,7 +513,8 @@ def write_json(path, data):
 
 def models():
     """Item and block model definitions for the remnants and the weather controller."""
-    for name in ("twisted_timber", "hailstone", "bottled_rain", "storm_core"):
+    for name in ("twisted_timber", "hailstone", "bottled_rain", "storm_core", "lightning_in_a_bottle",
+                 "charged_ender_pearl", "charged_enderman_spawn_egg"):
         write_json(os.path.join(ASSETS, "models", "item", name + ".json"),
                    {"parent": "minecraft:item/generated", "textures": {"layer0": f"storms:item/{name}"}})
         write_json(os.path.join(ASSETS, "items", name + ".json"),
@@ -432,12 +536,16 @@ def models():
 
 
 def icons():
-    for d in (ITEM_TEX, BLOCK_TEX):
+    for d in (ITEM_TEX, BLOCK_TEX, ENTITY_TEX):
         os.makedirs(d, exist_ok=True)
     twisted_timber()
     hailstone_icon()
     bottled_rain()
     storm_core()
+    lightning_in_a_bottle()
+    charged_ender_pearl()
+    charged_enderman_spawn_egg()
+    charged_enderman_aura()
     weather_controller()
     models()
 

@@ -59,6 +59,7 @@ public final class StormsConfig {
 
         public final ModConfigSpec.BooleanValue controllerShield;
         public final ModConfigSpec.BooleanValue controllerLightning;
+        public final ModConfigSpec.BooleanValue controllerTornadoes;
 
         Server(ModConfigSpec.Builder b) {
             b.comment("Storm spawning and behaviour").push("storms");
@@ -135,6 +136,8 @@ public final class StormsConfig {
                 .define("controllerShield", true);
             controllerLightning = b.comment("A weather controller set to thunderstorm calls down lightning in its chunk (lightning rods attract it).")
                 .define("controllerLightning", true);
+            controllerTornadoes = b.comment("A weather controller can call a tornado. It touches down well away from the controller and passes by.")
+                .define("controllerTornadoes", true);
             b.pop();
         }
 

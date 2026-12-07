@@ -52,6 +52,8 @@ swirling dust cloud.
   speed.
 - **Storm remnants and a weather controller.** Storms leave things behind that you can't get any
   other way. Collect them to build a weather controller, a block that sets the weather in its chunk.
+- **Charged Endermen.** Lightning turns an enderman into a tougher, crackling charged enderman,
+  and they roam during thunderstorms. They drop charged ender pearls.
 
 ## Storm remnants
 
@@ -60,6 +62,28 @@ swirling dust cloud.
 | **Twisted Timber** | Left behind where a tornado tears apart something wooden: planks, logs, stairs, slabs, fences, gates, doors and trapdoors. Look through the debris field after a tornado has gone through a house or a wood. |
 | **Hailstone** | Falls around you while you stand in a storm's hail core, the band of big hail just ahead of the updraft. Hailstones melt after a minute on the ground, so pick them up quickly (and wear a helmet: big hail hurts). |
 | **Bottled Rain** | Stand out in a storm's rain and use an empty glass bottle on the rain, the way you'd collect dragon's breath. Ordinary rain doesn't count: it has to be a supercell's rain core, a thunderstorm, or a chunk whose weather controller is set to thunderstorm. Using the bottle on water still fills it with water. |
+| **Lightning in a Bottle** | Use an empty glass bottle on a charged creeper (one that's been struck by lightning). The bottle takes its charge, and the creeper, now an ordinary creeper, comes after you. Get away before it blows up! |
+| **Charged Ender Pearl** | Dropped by a charged enderman when a player kills it (see below). |
+
+## The Charged Enderman
+
+When lightning strikes an enderman, it becomes a **charged enderman**: violet and blue sparks
+crackle over its body, and it is much tougher than an ordinary enderman.
+- It has 60 health, against an ordinary enderman's 40. It hits for 10 instead of 7 and moves a
+  little faster.
+- Rain and water don't hurt it, so it doesn't teleport away from a storm.
+- Lightning heals it.
+- Each hit throws off sparks.
+
+Charged endermen also spawn on their own, but only out under the open sky during a thunderstorm.
+That can be a world-wide thunderstorm, a supercell's rain core, or a chunk whose weather
+controller is set to thunderstorm. A weather controller lights up the area around it, and
+monsters don't spawn in light, so build a farm toward the edges of a thunderstorm chunk, away
+from the controller.
+
+When a player kills a charged enderman, it always drops one **charged ender pearl**, plus
+sometimes an ordinary ender pearl (Looting helps with that one). Use a charged enderman spawn egg
+in creative mode to make one directly.
 
 ## The weather controller
 
@@ -71,18 +95,19 @@ Crafting it takes two steps.
 |---|---|---|
 | Hailstone | Bottled Rain | Hailstone |
 | Twisted Timber | Nether Star | Twisted Timber |
-| Hailstone | Bottled Rain | Hailstone |
+| Hailstone | Lightning in a Bottle | Hailstone |
 
 **Weather Controller**
 
 | | | |
 |---|---|---|
 | Netherite Ingot | End Crystal | Netherite Ingot |
-| Lightning Rod | Storm Core | Lightning Rod |
+| Charged Ender Pearl | Storm Core | Charged Ender Pearl |
 | Netherite Ingot | Heart of the Sea | Netherite Ingot |
 
-Place it anywhere in a chunk and use it to cycle the chunk's weather. Sneak while using it to go
-backwards.
+Place it anywhere in a chunk and use it to open its controls. Click one of the four weather cards
+to choose the chunk's weather. The setting in use has a gold outline, and pointing at a card
+explains what it does.
 - **Natural:** the controller is off and the chunk has the world's weather.
 - **Clear skies:** no rain falls in the chunk, even in a world-wide storm. From inside it you can
   watch the rain come down just past the chunk's edge. It also shields the chunk: tornadoes can't
@@ -93,6 +118,13 @@ backwards.
   Lightning starts fires, so put up a lightning rod to catch it. Rods in or near the chunk attract
   the strikes. A thunderstorm chunk also counts as storm rain for bottling.
 
+**Calling a tornado.** The button at the bottom of the controls calls a tornado to watch. It takes
+two clicks: the first turns the button red and asks you to click again, and if you don't, it
+resets after five seconds. The tornado touches down 180 blocks away and travels across, not toward
+the controller, so it passes by. Its strength is rolled the same way as a natural tornado's.
+Tornadoes do wander, though, and anything in its path is fair game, so don't call one next to
+something you want to keep. A server can switch this button off with `controllerTornadoes`.
+
 Only one controller can run a chunk: switching one on switches off any other in the same chunk.
 The block needs a diamond pickaxe to mine, resists explosions and can't be pushed by pistons.
 
@@ -101,7 +133,9 @@ All textures, sounds and the logo are generated procedurally by `tools/generate_
 ## Installing
 
 1. Install NeoForge for Minecraft 26.1.2.
-2. Build the mod (see below) or take a release jar.
+2. Download the latest jar from the
+   [`downloads` branch](https://github.com/jdelano/storms/tree/downloads), or build the mod
+   yourself (see below).
 3. Drop `storms-<version>.jar` into your `mods` folder.
 
 The mod has to be installed on both the client and the server.
@@ -158,6 +192,7 @@ Server settings live in `serverconfig/storms-server.toml` (per world). Client se
 **Weather controller**
 - `controllerShield` lets a controller set to clear skies shield its chunk from storms.
 - `controllerLightning` lets a controller set to thunderstorm call down lightning.
+- `controllerTornadoes` lets players call a tornado from a controller's controls.
 
 **Client**
 - `funnelDetail` and `cloudDetail` set particle density. Lower them on slower computers.
@@ -218,9 +253,29 @@ That runs an automated in-game check:
    `run-autotest/screenshots/`.
 3. It places a weather controller and tries each setting. It checks where it rains, bottles some
    storm rain, and confirms the recipes are loaded.
-4. It logs the simulation state, the remnants left on the ground and the frame rate, then quits.
+4. It opens the controller's screen and clicks it the way a player would. It picks a weather
+   setting and checks that one click on the tornado button does nothing and the second calls a
+   tornado.
+5. It bottles a charged creeper's lightning, strikes an enderman with lightning, and kills the
+   charged enderman to check its drops. It also checks that charged endermen can spawn in a
+   thunderstorm chunk at night, but not in clear weather.
+6. It logs the simulation state, the remnants left on the ground and the frame rate, then quits.
+
+Set `STORMS_AUTOTEST_QUICK=1` to skip the tornado photo shoot and test only the controller and the
+creatures.
 
 The harness lives in `src/devtest` and is never packaged into the mod jar.
+
+## Releasing
+
+Compiled jars are kept on the `downloads` branch, which holds nothing but the jars and a short
+README. To publish a new version:
+1. Bump `mod_version` in `gradle.properties` and commit.
+2. Run `tools/publish_downloads.sh "what's new in this version"`.
+
+The script builds the jar, adds it to the `downloads` branch with a row in that branch's README,
+and pushes it. It never overwrites a version that's already there. Your working tree isn't
+touched: it uses a temporary git worktree.
 
 ## License
 

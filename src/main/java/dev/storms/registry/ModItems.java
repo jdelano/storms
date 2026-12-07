@@ -7,6 +7,7 @@ import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.Rarity;
+import net.minecraft.world.item.SpawnEggItem;
 import net.neoforged.neoforge.registries.DeferredItem;
 import net.neoforged.neoforge.registries.DeferredRegister;
 
@@ -22,6 +23,17 @@ public final class ModItems {
     /** Rain caught in a glass bottle from inside a storm. */
     public static final DeferredItem<Item> BOTTLED_RAIN = ITEMS.registerSimpleItem("bottled_rain",
         p -> p.stacksTo(16).craftRemainder(Items.GLASS_BOTTLE).rarity(Rarity.UNCOMMON));
+
+    /** A charged creeper's lightning, caught in a glass bottle. */
+    public static final DeferredItem<Item> LIGHTNING_IN_A_BOTTLE = ITEMS.registerSimpleItem("lightning_in_a_bottle",
+        p -> p.stacksTo(16).craftRemainder(Items.GLASS_BOTTLE).rarity(Rarity.RARE).component(DataComponents.ENCHANTMENT_GLINT_OVERRIDE, true));
+
+    /** Dropped by a charged enderman killed by a player. */
+    public static final DeferredItem<Item> CHARGED_ENDER_PEARL = ITEMS.registerSimpleItem("charged_ender_pearl",
+        p -> p.stacksTo(16).rarity(Rarity.RARE));
+
+    public static final DeferredItem<SpawnEggItem> CHARGED_ENDERMAN_SPAWN_EGG = ITEMS.registerItem("charged_enderman_spawn_egg",
+        SpawnEggItem::new, p -> p.spawnEgg(ModEntities.CHARGED_ENDERMAN.get()));
 
     /** The heart of a weather controller, made from the remnants of storms. */
     public static final DeferredItem<Item> STORM_CORE = ITEMS.registerSimpleItem("storm_core",

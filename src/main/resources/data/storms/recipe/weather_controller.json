@@ -4,13 +4,13 @@
   "key": {
     "N": "minecraft:netherite_ingot",
     "E": "minecraft:end_crystal",
-    "L": "minecraft:lightning_rod",
+    "P": "storms:charged_ender_pearl",
     "C": "storms:storm_core",
     "H": "minecraft:heart_of_the_sea"
   },
   "pattern": [
     "NEN",
-    "LCL",
+    "PCP",
     "NHN"
   ],
   "result": {

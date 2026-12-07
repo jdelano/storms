@@ -2,6 +2,10 @@ package dev.storms.block;
 
 import com.mojang.serialization.MapCodec;
 import dev.storms.StormsConfig;
+import dev.storms.menu.WeatherControllerMenu;
+import dev.storms.physics.EnhancedFujita;
+import dev.storms.server.StormManager;
+import dev.storms.sim.StormLifecycle;
 import dev.storms.weather.ChunkWeather;
 import dev.storms.weather.WeatherMode;
 import java.util.Optional;
@@ -9,16 +13,19 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.InteractionResult;
+import net.minecraft.world.SimpleMenuProvider;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LightningBolt;
 import net.minecraft.world.entity.ai.village.poi.PoiManager;
 import net.minecraft.world.entity.ai.village.poi.PoiTypes;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.inventory.ContainerLevelAccess;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
@@ -30,8 +37,8 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 
 /**
- * Sets the weather in the chunk it stands in. Using it cycles through natural weather, clear
- * skies, rain and a thunderstorm (sneak to go backwards).
+ * Sets the weather in the chunk it stands in. Using it opens a screen to pick natural weather,
+ * clear skies, rain or a thunderstorm, or to call a tornado to watch from a safe distance.
  *
  * <ul>
  *   <li>Clear skies keep rain out of the chunk even in a world-wide storm, and (unless the server
@@ -52,6 +59,8 @@ public class WeatherControllerBlock extends Block {
     private static final int LIGHTNING_ODDS = 6;
     /** How far from the chunk's centre a lightning rod can draw the controller's lightning. */
     private static final int ROD_RANGE = 24;
+    /** How far from the controller a tornado it calls touches down, in blocks. */
+    public static final double TORNADO_DISTANCE = 180.0;
 
     public WeatherControllerBlock(Properties properties) {
         super(properties);
@@ -68,21 +77,62 @@ public class WeatherControllerBlock extends Block {
         builder.add(MODE);
     }
 
+    /** Opens the controller's screen, where the weather is picked (nothing changes by accident). */
     @Override
     protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos, Player player, BlockHitResult hitResult) {
-        WeatherMode current = state.getValue(MODE);
-        WeatherMode mode = player.isSecondaryUseActive() ? current.previous() : current.next();
         if (!level.isClientSide()) {
-            level.setBlock(pos, state.setValue(MODE, mode), Block.UPDATE_ALL);
-            if (mode == WeatherMode.OFF) {
-                level.playSound(null, pos, SoundEvents.BEACON_DEACTIVATE, SoundSource.BLOCKS, 0.8F, 1.2F);
-            } else {
-                level.playSound(null, pos, SoundEvents.BEACON_POWER_SELECT, SoundSource.BLOCKS, 0.8F, 0.8F + 0.2F * mode.ordinal());
-            }
-            player.sendOverlayMessage(Component.translatable("storms.controller.mode",
-                Component.translatable("storms.controller.mode." + mode.getSerializedName())));
+            player.openMenu(new SimpleMenuProvider(
+                (id, inventory, p) -> new WeatherControllerMenu(id, inventory, ContainerLevelAccess.create(level, pos), pos),
+                Component.translatable("container.storms.weather_controller")), pos);
         }
         return InteractionResult.SUCCESS;
+    }
+
+    /** Sets the controller at {@code pos} to a weather, as chosen on its screen. */
+    public static void setMode(ServerLevel level, BlockPos pos, WeatherMode mode, ServerPlayer player) {
+        BlockState state = level.getBlockState(pos);
+        if (!(state.getBlock() instanceof WeatherControllerBlock) || state.getValue(MODE) == mode) {
+            return;
+        }
+        level.setBlock(pos, state.setValue(MODE, mode), Block.UPDATE_ALL);
+        if (mode == WeatherMode.OFF) {
+            level.playSound(null, pos, SoundEvents.BEACON_DEACTIVATE, SoundSource.BLOCKS, 0.8F, 1.2F);
+        } else {
+            level.playSound(null, pos, SoundEvents.BEACON_POWER_SELECT, SoundSource.BLOCKS, 0.8F, 0.8F + 0.2F * mode.ordinal());
+        }
+        player.sendOverlayMessage(Component.translatable("storms.controller.mode",
+            Component.translatable("storms.controller.mode." + mode.getSerializedName())));
+    }
+
+    /**
+     * Calls a tornado for the player to watch. It touches down {@link #TORNADO_DISTANCE} blocks
+     * from the controller and travels across, never toward it, so it passes by at a safe distance.
+     */
+    public static void callTornado(ServerLevel level, BlockPos pos, ServerPlayer player) {
+        StormsConfig.Server cfg = StormsConfig.SERVER;
+        if (!cfg.controllerTornadoes.get()) {
+            player.sendOverlayMessage(Component.translatable("storms.controller.tornado.disabled"));
+            return;
+        }
+        if (!StormManager.supportsStorms(level)) {
+            player.sendOverlayMessage(Component.translatable("storms.command.not_here"));
+            return;
+        }
+        StormManager manager = StormManager.get(level);
+        if (manager.storms().size() >= cfg.maxStormsPerDimension.get()) {
+            player.sendOverlayMessage(Component.translatable("storms.controller.tornado.busy"));
+            return;
+        }
+        RandomSource random = level.getRandom();
+        double angle = random.nextDouble() * Math.PI * 2.0;
+        double x = pos.getX() + 0.5 + Math.cos(angle) * TORNADO_DISTANCE;
+        double z = pos.getZ() + 0.5 + Math.sin(angle) * TORNADO_DISTANCE;
+        double heading = angle + (random.nextBoolean() ? 0.5 : -0.5) * Math.PI + (random.nextDouble() - 0.5) * 0.2;
+        EnhancedFujita rating = StormLifecycle.rollRating(manager.environment());
+        manager.createTornado(x, z, heading, rating);
+        level.playSound(null, pos, SoundEvents.TRIDENT_THUNDER.value(), SoundSource.BLOCKS, 1.0F, 0.7F);
+        player.sendSystemMessage(Component.translatable("storms.controller.tornado.called", rating.name(), (int) TORNADO_DISTANCE,
+            Component.translatable("storms.compass." + StormManager.compass(x - pos.getX(), z - pos.getZ()))));
     }
 
     @Override

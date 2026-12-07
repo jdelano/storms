@@ -18,8 +18,11 @@ public final class ModCreativeTabs {
             output.accept(ModItems.TWISTED_TIMBER.get());
             output.accept(ModItems.HAILSTONE.get());
             output.accept(ModItems.BOTTLED_RAIN.get());
+            output.accept(ModItems.LIGHTNING_IN_A_BOTTLE.get());
+            output.accept(ModItems.CHARGED_ENDER_PEARL.get());
             output.accept(ModItems.STORM_CORE.get());
             output.accept(ModItems.WEATHER_CONTROLLER.get());
+            output.accept(ModItems.CHARGED_ENDERMAN_SPAWN_EGG.get());
         })
         .build());
 

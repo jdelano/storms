@@ -241,10 +241,10 @@ public final class StormEffects {
                 double fallback = s.tornado != null ? s.tornado.groundY : s.cloudBaseY - 75.0;
                 double ground = surface(level, point[0], point[1], fallback);
                 double top = s.cloudBaseY + 4.0;
-                float half = (float) (8 + random.nextDouble() * 6);
-                double step = half * 1.45;
+                float half = (float) (14 + random.nextDouble() * 10);
+                double step = half * 1.6;
                 float shade = 0.46F + random.nextFloat() * 0.08F;
-                float alpha = (float) (0.18 + 0.32 * intensity);
+                float alpha = (float) (0.15 + 0.3 * intensity);
                 int life = 300 + random.nextInt(250);
                 TextureAtlasSprite sprite = StormSprites.rain(random);
                 for (double y = ground + half * 0.8; y < top; y += step) {
@@ -286,7 +286,7 @@ public final class StormEffects {
         private void spawnFunnel(Minecraft mc, ClientLevel level, StormState s, TornadoState t, double detail, RandomSource random) {
             double height = t.height();
             double bottom = t.vortex.funnelBottom();
-            double perRing = 6.0 * detail;
+            double perRing = 7.0 * detail;
             double z = bottom + random.nextDouble() * 1.5;
             int spawned = 0;
             while (z < height && spawned < 60) {
@@ -301,10 +301,11 @@ public final class StormEffects {
                     double frac = z / height;
                     boolean puffy = random.nextDouble() < 0.15 + 0.7 * Noise.smoothstep(0.7, 1.0, frac);
                     TextureAtlasSprite sprite = puffy ? StormSprites.cloud(random) : StormSprites.funnel(random);
-                    float shade = 0.5F + random.nextFloat() * 0.22F;
+                    // Funnels usually look dark against the brighter rain and cloud behind them.
+                    float shade = 0.3F + random.nextFloat() * 0.16F;
                     FunnelParticle fp = new FunnelParticle(level, t, s.id, z + random.nextDouble() * spacing * 0.5,
-                        random.nextDouble() * Math.PI * 2, 0.42 + random.nextDouble() * 0.42,
-                        0.55F + random.nextFloat() * 0.22F, shade, debrisColor, life, sprite);
+                        random.nextDouble() * Math.PI * 2, 0.3 + random.nextDouble() * 0.45,
+                        0.72F + random.nextFloat() * 0.25F, shade, debrisColor, life, sprite);
                     mc.particleEngine.add(fp);
                     spawned++;
                 }

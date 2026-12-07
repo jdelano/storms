@@ -67,14 +67,14 @@ def radial(size, cx=0.5, cy=0.5, sx=1.0, sy=1.0):
 def cloud(i, size=64):
     """A billowy cumulus puff, lit from above with soft self-shadowing underneath."""
     density = np.zeros((size, size))
-    for _ in range(5 + i % 3):
-        cx, cy = rng.uniform(0.3, 0.7), rng.uniform(0.35, 0.68)
-        s = rng.uniform(0.16, 0.27)
-        density = np.maximum(density, np.exp(-(radial(size, cx, cy) / s) ** 2 * 1.4))
+    for _ in range(6 + i % 3):
+        cx, cy = rng.uniform(0.28, 0.72), rng.uniform(0.3, 0.7)
+        s = rng.uniform(0.22, 0.33)
+        density = np.maximum(density, np.exp(-(radial(size, cx, cy) / s) ** 2 * 1.2))
     detail = fbm(size, octaves=5, base=3, seed=100 + i)
-    d = density * (0.55 + 0.75 * detail)
-    edge = np.clip(1.0 - radial(size) * 1.9, 0, 1) ** 0.8  # keep inside the quad
-    d = np.clip((d - 0.18) * 1.7, 0, 1) * edge
+    d = density * (0.65 + 0.6 * detail)
+    edge = np.clip(1.0 - radial(size) * 1.95, 0, 1) ** 0.6  # keep inside the quad
+    d = np.clip((d - 0.12) * 2.0, 0, 1) * edge
     alpha = blur(d, 1.2) ** 0.9
     # Light from above: pixels with dense cloud above them are in shadow.
     shadow = np.roll(blur(d, 3), 5, axis=0)
@@ -88,8 +88,8 @@ def funnel(i, size=64):
     """Horizontally streaked condensation: the funnel's striated, rotating look."""
     streaks = fbm(size, octaves=5, base=2, stretch=(0.35, 3.0), seed=200 + i)
     fine = fbm(size, octaves=3, base=6, stretch=(0.5, 2.0), seed=300 + i)
-    shape = np.clip(1.0 - radial(size, sx=1.0, sy=0.85) * 1.85, 0, 1) ** 0.7
-    alpha = np.clip((0.35 + 0.8 * streaks + 0.25 * fine - 0.45) * 1.5, 0, 1) * shape
+    shape = np.clip(1.0 - radial(size, sx=1.0, sy=0.9) * 1.95, 0, 1) ** 0.45
+    alpha = np.clip((0.6 + 0.7 * streaks + 0.2 * fine - 0.45) * 1.6, 0, 1) * shape
     alpha = blur(alpha, 0.8)
     bright = 0.78 + 0.22 * fine
     rgb = np.dstack([bright, bright, bright])
@@ -100,8 +100,8 @@ def dust(i, size=32):
     """Wispy, grainy debris dust."""
     n = fbm(size, octaves=4, base=3, seed=400 + i)
     grain = rng.random((size, size))
-    shape = np.clip(1.0 - radial(size, rng.uniform(0.45, 0.55), rng.uniform(0.45, 0.55)) * 2.1, 0, 1)
-    alpha = np.clip((n - 0.3) * 1.8, 0, 1) * shape * (0.75 + 0.25 * grain)
+    shape = np.clip(1.0 - radial(size, rng.uniform(0.45, 0.55), rng.uniform(0.45, 0.55)) * 2.05, 0, 1)
+    alpha = np.clip((n - 0.12) * 2.2, 0, 1) * shape ** 0.6 * (0.75 + 0.25 * grain)
     alpha = blur(alpha, 0.6)
     bright = 0.85 + 0.15 * n
     save_rgba(os.path.join(TEX, f"dust_{i}.png"), np.dstack([bright, bright, bright]), alpha)
@@ -112,8 +112,8 @@ def rain_shaft(i, size=64):
     streak = fbm(size, octaves=4, base=4, stretch=(3.0, 0.15), seed=500 + i)
     y, x = np.mgrid[0:size, 0:size] / (size - 1.0)
     side = np.clip(1.0 - np.abs(x - 0.5) * 2.0, 0, 1) ** 0.8
-    vert = np.clip(np.minimum(y * 3.0, (1 - y) * 6.0), 0, 1)
-    alpha = np.clip((streak - 0.25) * 1.6, 0, 1) * side * vert
+    vert = np.clip(np.minimum(y * 5.0, (1 - y) * 5.0), 0, 1)
+    alpha = np.clip((streak - 0.1) * 1.5, 0, 1) * side * vert
     bright = np.full((size, size), 0.8)
     save_rgba(os.path.join(TEX, f"rain_shaft_{i}.png"), np.dstack([bright, bright, bright]), alpha)
 

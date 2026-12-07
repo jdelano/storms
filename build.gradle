@@ -17,6 +17,14 @@ base {
 
 java.toolchain.languageVersion = JavaLanguageVersion.of(25)
 
+// Dev-only automated in-game test (see src/devtest). Never packaged into the mod jar.
+sourceSets {
+    devtest {
+        compileClasspath += sourceSets.main.output
+        runtimeClasspath += sourceSets.main.output
+    }
+}
+
 neoForge {
     version = project.neo_version
 
@@ -34,6 +42,14 @@ neoForge {
             type = 'gameTestServer'
             systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
         }
+        // ./gradlew runAutotest — creates a world, spawns a tornado, photographs it and exits.
+        autotest {
+            client()
+            sourceSet = sourceSets.devtest
+            gameDirectory = project.file('run-autotest')
+            systemProperty 'storms.autotest', 'true'
+            programArguments.addAll '--width', '1280', '--height', '720'
+        }
         configureEach {
             systemProperty 'forge.logging.markers', 'REGISTRIES'
             logLevel = org.slf4j.event.Level.INFO
@@ -43,9 +59,12 @@ neoForge {
     mods {
         "${mod_id}" {
             sourceSet(sourceSets.main)
+            sourceSet(sourceSets.devtest)
         }
     }
 }
+
+neoForge.addModdingDependenciesTo(sourceSets.devtest)
 
 sourceSets.main.resources { srcDir 'src/generated/resources' }
 

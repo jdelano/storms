@@ -16,15 +16,16 @@ import net.neoforged.neoforge.client.event.RegisterRenderPipelinesEvent;
  * Rendering setup for volumetric storm particles.
  *
  * <p>Clouds, funnels and dust are drawn as many large, soft, overlapping sprites sorted back to
- * front. They are depth-tested against the world but do not write depth, so that overlapping
- * puffs blend into one another like a real cloud instead of clipping each other's edges.
+ * front, so each puff blends over the ones behind it. Every sprite faces the camera, so the quads
+ * are parallel and never cut through one another; that lets them write depth safely, which keeps
+ * vanilla clouds and rain that lie behind a storm from being drawn over it.
  */
 public final class StormRenderPipelines {
     public static final RenderPipeline STORM_CLOUD = RenderPipeline.builder(RenderPipelines.PARTICLE_SNIPPET)
         .withLocation(Identifier.fromNamespaceAndPath(Storms.MODID, "pipeline/storm_cloud"))
         .withFragmentShader(Identifier.fromNamespaceAndPath(Storms.MODID, "core/storm_cloud"))
         .withColorTargetState(new ColorTargetState(BlendFunction.TRANSLUCENT))
-        .withDepthStencilState(new DepthStencilState(CompareOp.LESS_THAN_OR_EQUAL, false))
+        .withDepthStencilState(new DepthStencilState(CompareOp.LESS_THAN_OR_EQUAL, true))
         .withCull(false)
         .build();
 

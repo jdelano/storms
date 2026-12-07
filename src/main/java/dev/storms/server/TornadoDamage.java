@@ -14,9 +14,13 @@ import net.minecraft.tags.BlockTags;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.LevelEvent;
 import net.minecraft.world.level.block.LiquidBlock;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.gameevent.GameEvent;
 import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.Tags;
 
@@ -219,7 +223,7 @@ public final class TornadoDamage {
         boolean flimsy = state.getCollisionShape(level, pos).isEmpty() || state.is(BlockTags.LEAVES)
             || state.is(Tags.Blocks.GLASS_PANES) || state.is(Tags.Blocks.GLASS_BLOCKS) || state.is(BlockTags.FLOWERS);
         if (flimsy) {
-            level.destroyBlock(pos, false);
+            breakBlock(level, pos, state, false, random);
             return;
         }
         if (manager.canSpawnDebris()) {
@@ -232,7 +236,26 @@ public final class TornadoDamage {
             DebrisBlockEntity.launch(level, pos, debrisState, v);
             manager.onDebrisSpawned();
         } else {
-            level.destroyBlock(pos, random.nextDouble() < cfg.debrisDropChance.get());
+            breakBlock(level, pos, state, random.nextDouble() < cfg.debrisDropChance.get(), random);
+        }
+    }
+
+    /**
+     * Like {@link ServerLevel#destroyBlock}, but shows the break effect for only some blocks: a
+     * tornado can tear out hundreds of blocks a second, and the full effect for every one of them
+     * would bury nearby clients in particles.
+     */
+    private static void breakBlock(ServerLevel level, BlockPos pos, BlockState state, boolean drop, RandomSource random) {
+        if (random.nextInt(3) == 0) {
+            level.levelEvent(LevelEvent.PARTICLES_DESTROY_BLOCK, pos, Block.getId(state));
+        }
+        if (drop) {
+            BlockEntity blockEntity = state.hasBlockEntity() ? level.getBlockEntity(pos) : null;
+            Block.dropResources(state, level, pos, blockEntity);
+        }
+        FluidState fluid = level.getFluidState(pos);
+        if (level.setBlock(pos, fluid.createLegacyBlock(), Block.UPDATE_ALL)) {
+            level.gameEvent(GameEvent.BLOCK_DESTROY, pos, GameEvent.Context.of(state));
         }
     }
 }

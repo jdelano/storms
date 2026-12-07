@@ -288,7 +288,15 @@ public final class AutoTest {
             return new double[]{gx, y, gz, gx, y, gz - 100};
         }));
         STEPS.add(new Step("storms_01_touchdown", 160,
-            m -> command(m, "execute positioned " + gx + " " + ground(m, gx, gz) + " " + gz + " run storms tornado EF4 ~ ~ ~-260"),
+            m -> {
+                // A long wooden barn across the tornado's path, to be torn apart into twisted timber.
+                int bx = (int) Math.floor(gx);
+                int bz = (int) Math.floor(gz) - 70;
+                int by = (int) ground(m, bx, bz);
+                command(m, String.format("fill %d %d %d %d %d %d minecraft:oak_planks hollow", bx - 16, by, bz - 4, bx + 16, by + 4, bz + 4));
+                command(m, String.format("fill %d %d %d %d %d %d minecraft:spruce_slab", bx - 16, by + 5, bz - 4, bx + 16, by + 5, bz + 4));
+                command(m, "execute positioned " + gx + " " + ground(m, gx, gz) + " " + gz + " run storms tornado EF4 ~ ~ ~-260");
+            },
             m -> {
                 double y = ground(m, gx, gz) + 45;
                 TornadoState t = tornado();
@@ -392,6 +400,7 @@ public final class AutoTest {
                 }
                 BlockPos column = BlockPos.containing(gx, 0, gz);
                 BlockPos middle = new BlockPos((column.getX() & ~15) + 8, 0, (column.getZ() & ~15) + 8);
+                level.getChunkAt(middle);
                 controller = level.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, middle);
                 level.setBlock(controller, ModBlocks.WEATHER_CONTROLLER.get().defaultBlockState(), Block.UPDATE_ALL);
                 setControllerMode(level, WeatherMode.RAIN);
@@ -441,8 +450,10 @@ public final class AutoTest {
             name, mc.getFps(), mc.particleEngine.countParticles(), serverStorms, debris,
             String.format("%.2f", mc.level.getRainLevel(1.0F)), String.format("%.2f", mc.level.getThunderLevel(1.0F)),
             String.format("%.2f", dev.storms.client.LocalWeather.cloudFade()), dev.storms.client.ClientStormManager.storms().size());
-        LOG.info("[autotest]   remnants on the ground: twistedTimber={} hailstones={}",
-            countItems(level, ModItems.TWISTED_TIMBER.get()), countItems(level, ModItems.HAILSTONE.get()));
+        ServerPlayer sp = server.getPlayerList().getPlayers().get(0);
+        LOG.info("[autotest]   remnants on the ground: twistedTimber={} hailstones={} (hail at server player ({}, {}): {})",
+            countItems(level, ModItems.TWISTED_TIMBER.get()), countItems(level, ModItems.HAILSTONE.get()),
+            (int) sp.getX(), (int) sp.getZ(), String.format("%.2f", StormManager.get(level).hailAt(sp.getX(), sp.getZ())));
         if (s != null) {
             LOG.info("[autotest]   storm id={} phase={} at ({}, {}) base={} intensity={}", s.id, s.phase,
                 (int) s.x, (int) s.z, (int) s.cloudBaseY, String.format("%.2f", s.intensity));

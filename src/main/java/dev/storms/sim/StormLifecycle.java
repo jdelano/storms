@@ -1,0 +1,346 @@
+package dev.storms.sim;
+
+import dev.storms.physics.EnhancedFujita;
+import dev.storms.physics.Noise;
+import dev.storms.physics.Vortex;
+import java.util.function.Consumer;
+import java.util.random.RandomGenerator;
+
+/**
+ * Evolution of storms and tornadoes over time. Pure logic: the server supplies terrain height and
+ * randomness through {@link Environment}.
+ */
+public final class StormLifecycle {
+    private StormLifecycle() {
+    }
+
+    /** Tunables (from the server config). */
+    public record Settings(
+        double speedMultiplier,
+        double lifetimeMultiplier,
+        double sizeMultiplier,
+        double tornadoChance,
+        double[] efWeights,
+        int maxEF
+    ) {
+        public static Settings defaults() {
+            return new Settings(1.0, 1.0, 1.0, 0.75, new double[]{20, 26, 24, 16, 10, 4}, 5);
+        }
+    }
+
+    public interface Environment {
+        double groundHeight(double x, double z);
+
+        RandomGenerator random();
+
+        Settings settings();
+    }
+
+    public enum EventType {
+        TORNADO_FORMED, TORNADO_MATURE, TORNADO_ROPING_OUT, TORNADO_DISSIPATED, STORM_DISSIPATED
+    }
+
+    public record Event(EventType type, StormState storm, TornadoState tornado) {
+    }
+
+    private static final double DT = 0.05;
+
+    // ------------------------------------------------------------------------------------------
+    // Creation
+
+    /**
+     * Creates a developing supercell.
+     *
+     * @param heading direction of motion in radians (0 = +x east, π/2 = +z south)
+     */
+    public static StormState createStorm(int id, long seed, double x, double z, double heading, Environment env) {
+        RandomGenerator r = env.random();
+        Settings cfg = env.settings();
+        StormState s = new StormState();
+        s.id = id;
+        s.seed = seed;
+        s.x = x;
+        s.z = z;
+        double speed = (5.0 + 6.0 * r.nextDouble()) * cfg.speedMultiplier();
+        s.vx = Math.cos(heading) * speed;
+        s.vz = Math.sin(heading) * speed;
+        double ground = env.groundHeight(x, z);
+        s.cloudBaseY = targetCloudBase(ground, r.nextDouble());
+        s.radius = (180.0 + 90.0 * r.nextDouble()) * Math.sqrt(cfg.sizeMultiplier());
+        s.precipitation = 0.6 + 0.9 * r.nextDouble();
+        s.phase = StormPhase.DEVELOPING;
+        s.phaseDuration = scaled(600 + r.nextInt(600), cfg.lifetimeMultiplier());
+        s.intensity = 0.05;
+        s.tornadoCooldown = 300 + r.nextInt(900);
+        return s;
+    }
+
+    static double targetCloudBase(double ground, double rnd) {
+        return Noise.clamp(Math.max(ground, 63.0) + 66.0 + 14.0 * rnd, 100.0, 250.0);
+    }
+
+    private static int scaled(int ticks, double mult) {
+        return Math.max(20, (int) Math.round(ticks * mult));
+    }
+
+    /** Draws a peak EF category from the configured weights. */
+    public static EnhancedFujita rollRating(Environment env) {
+        double[] w = env.settings().efWeights();
+        int max = Math.min(5, env.settings().maxEF());
+        double total = 0;
+        for (int i = 0; i <= max; i++) {
+            total += Math.max(0, w[i]);
+        }
+        double pick = env.random().nextDouble() * total;
+        for (int i = 0; i <= max; i++) {
+            pick -= Math.max(0, w[i]);
+            if (pick <= 0) {
+                return EnhancedFujita.byLevel(i);
+            }
+        }
+        return EnhancedFujita.byLevel(max);
+    }
+
+    /** Spawns a tornado beneath the storm's mesocyclone that will peak at the given rating. */
+    public static TornadoState spawnTornado(StormState storm, int id, EnhancedFujita rating, Environment env) {
+        RandomGenerator r = env.random();
+        Settings cfg = env.settings();
+        TornadoState t = new TornadoState();
+        t.id = id;
+        t.seed = r.nextLong();
+        double[] f = new double[2];
+        storm.forward(f);
+        // Tornadoes form on the rear flank, at the tip of the hook, just behind the updraft.
+        t.x = storm.x - f[0] * 12.0 + f[1] * 6.0;
+        t.z = storm.z - f[1] * 12.0 - f[0] * 6.0;
+        t.topX = storm.x;
+        t.topZ = storm.z;
+        t.groundY = env.groundHeight(t.x, t.z);
+        t.cloudBaseY = storm.cloudBaseY;
+        t.vx = storm.vx;
+        t.vz = storm.vz;
+
+        int ef = rating.ordinal();
+        double peakGround = rating.minWind() + (rating.maxWind() - rating.minWind()) * (0.15 + 0.7 * r.nextDouble());
+        t.peakVMax = Math.max(22.0, peakGround - storm.speed() * 0.85);
+        double[] baseRc = {5.5, 7.5, 9.5, 12.5, 16.0, 20.0};
+        t.peakCoreRadius = baseRc[ef] * (0.8 + 0.5 * r.nextDouble()) * cfg.sizeMultiplier();
+
+        // Condensation parameter D0 = g·LCL/vMax²: the funnel reaches the ground when D0 < P(0).
+        // Strong tornadoes favour low-LCL (moist) environments → wide wedges; weak ones are often
+        // partial funnels above a ground-level debris whirl.
+        double p0 = Vortex.normalizedPressureDeficit(0);
+        double d0lo = ef <= 1 ? 0.80 : ef <= 3 ? 0.62 : 0.42;
+        double d0hi = ef <= 1 ? 1.45 : ef <= 3 ? 1.15 : 0.98;
+        double d0 = p0 * (d0lo + (d0hi - d0lo) * r.nextDouble());
+        t.lclDepth = d0 * t.peakVMax * t.peakVMax / Vortex.G;
+
+        t.stage = TornadoStage.FORMING;
+        t.stageDuration = scaled(320 + r.nextInt(300), Math.sqrt(cfg.lifetimeMultiplier()));
+        t.coreRadius = t.peakCoreRadius * 0.55;
+        t.vMax = t.peakVMax * 0.3;
+        t.syncVortex();
+        storm.tornado = t;
+        storm.tornadoCount++;
+        return t;
+    }
+
+    private static int matureDuration(int ef, RandomGenerator r, double mult) {
+        int[] lo = {700, 1000, 1500, 2400, 3200, 3800};
+        int[] hi = {1300, 1900, 3000, 4200, 6000, 7200};
+        return scaled(lo[ef] + r.nextInt(hi[ef] - lo[ef]), mult);
+    }
+
+    // ------------------------------------------------------------------------------------------
+    // Ticking
+
+    /**
+     * Advances a storm by one tick.
+     *
+     * @return {@code false} when the storm has fully dissipated and should be removed
+     */
+    public static boolean tick(StormState s, Environment env, IdSource ids, Consumer<Event> events) {
+        RandomGenerator r = env.random();
+        Settings cfg = env.settings();
+        s.age++;
+        s.phaseTicks++;
+        if (s.tornadoCooldown > 0) {
+            s.tornadoCooldown--;
+        }
+
+        // Motion: supercells drift slowly to the right of the mean wind ("right movers").
+        double turn = 0.00025 * Noise.smooth(s.seed, s.age / 900.0) + 0.00004;
+        double c = Math.cos(turn);
+        double sn = Math.sin(turn);
+        double nvx = s.vx * c - s.vz * sn;
+        double nvz = s.vx * sn + s.vz * c;
+        s.vx = nvx;
+        s.vz = nvz;
+        s.x += s.vx * DT;
+        s.z += s.vz * DT;
+
+        if ((s.age & 15) == 0) {
+            double target = targetCloudBase(env.groundHeight(s.x, s.z), 0.5 + 0.5 * Noise.smooth(s.seed + 3, s.age / 2000.0));
+            s.cloudBaseY += (target - s.cloudBaseY) * 0.05;
+        }
+
+        double p = Math.min(1.0, s.phaseTicks / (double) s.phaseDuration);
+        switch (s.phase) {
+            case DEVELOPING -> {
+                s.intensity = 0.05 + 0.95 * p * p * (3 - 2 * p);
+                if (p >= 1.0) {
+                    s.phase = StormPhase.MATURE;
+                    s.phaseTicks = 0;
+                    s.phaseDuration = scaled(4200 + r.nextInt(6000), cfg.lifetimeMultiplier());
+                }
+            }
+            case MATURE -> {
+                s.intensity = Noise.clamp(0.9 + 0.1 * Noise.smooth(s.seed + 11, s.age / 400.0), 0.0, 1.0);
+                if (s.tornado == null && s.tornadoCooldown <= 0 && cfg.tornadoChance() > 0) {
+                    // Spread the configured chance over roughly the first 2.5 minutes of maturity,
+                    // so a storm usually produces at most one or two tornadoes.
+                    double perTick = cfg.tornadoChance() / 3000.0;
+                    if (r.nextDouble() < perTick) {
+                        TornadoState t = spawnTornado(s, ids.next(), rollRating(env), env);
+                        events.accept(new Event(EventType.TORNADO_FORMED, s, t));
+                    }
+                }
+                if (p >= 1.0) {
+                    s.phase = StormPhase.DISSIPATING;
+                    s.phaseTicks = 0;
+                    s.phaseDuration = scaled(900 + r.nextInt(900), cfg.lifetimeMultiplier());
+                }
+            }
+            case DISSIPATING -> {
+                s.intensity = Math.max(0.0, 0.92 * (1.0 - p));
+                if (s.tornado != null && s.tornado.stage != TornadoStage.ROPE_OUT) {
+                    beginRopeOut(s.tornado, r, cfg);
+                    events.accept(new Event(EventType.TORNADO_ROPING_OUT, s, s.tornado));
+                }
+                if (p >= 1.0 && s.tornado == null) {
+                    events.accept(new Event(EventType.STORM_DISSIPATED, s, null));
+                    return false;
+                }
+            }
+        }
+
+        if (s.tornado != null) {
+            if (!tickTornado(s, s.tornado, env, events)) {
+                events.accept(new Event(EventType.TORNADO_DISSIPATED, s, s.tornado));
+                s.tornado = null;
+                // Cyclic tornadogenesis: a new mesocyclone may form after a lull.
+                s.tornadoCooldown = 1200 + r.nextInt(2400);
+            }
+        }
+        return true;
+    }
+
+    /** Forces the tornado into its dissipating rope stage. */
+    public static void beginRopeOut(TornadoState t, RandomGenerator r, Settings cfg) {
+        if (t.stage == TornadoStage.ROPE_OUT) {
+            return;
+        }
+        // Rope out from whatever intensity it currently has.
+        t.peakVMax = Math.max(t.vMax, 15.0);
+        t.peakCoreRadius = t.coreRadius;
+        t.stage = TornadoStage.ROPE_OUT;
+        t.stageTicks = 0;
+        t.stageDuration = scaled(500 + r.nextInt(500), Math.sqrt(cfg.lifetimeMultiplier()));
+    }
+
+    /** @return {@code false} when the tornado has dissipated */
+    static boolean tickTornado(StormState s, TornadoState t, Environment env, Consumer<Event> events) {
+        RandomGenerator r = env.random();
+        Settings cfg = env.settings();
+        t.age++;
+        t.stageTicks++;
+        double p = Math.min(1.0, t.stageTicks / (double) t.stageDuration);
+        double ease = p * p * (3 - 2 * p);
+        double time = t.age / 20.0;
+
+        switch (t.stage) {
+            case FORMING -> {
+                t.vMax = t.peakVMax * (0.3 + 0.7 * ease);
+                t.coreRadius = t.peakCoreRadius * (0.55 + 0.45 * ease);
+                t.ropeFactor = 0.3 * (1.0 - ease);
+                if (p >= 1.0) {
+                    t.stage = TornadoStage.MATURE;
+                    t.stageTicks = 0;
+                    EnhancedFujita peak = t.peakRating();
+                    t.stageDuration = matureDuration(peak.ordinal(), r, cfg.lifetimeMultiplier());
+                    if (t.peakVMax > 70.0 && t.peakCoreRadius > 13.0) {
+                        t.subVortices = 3 + r.nextInt(3);
+                    } else if (t.peakVMax > 58.0 && r.nextDouble() < 0.35) {
+                        t.subVortices = 2 + r.nextInt(2);
+                    }
+                    events.accept(new Event(EventType.TORNADO_MATURE, s, t));
+                }
+            }
+            case MATURE -> {
+                // Real tornadoes pulse: intensity and width fluctuate over tens of seconds.
+                t.vMax = t.peakVMax * (1.0 + 0.07 * Noise.fractal(t.seed, time / 9.0));
+                t.coreRadius = t.peakCoreRadius * (1.0 + 0.12 * Noise.fractal(t.seed + 1, time / 14.0));
+                t.ropeFactor = 0.0;
+                if (p >= 1.0) {
+                    beginRopeOut(t, r, cfg);
+                    events.accept(new Event(EventType.TORNADO_ROPING_OUT, s, t));
+                }
+            }
+            case ROPE_OUT -> {
+                t.vMax = t.peakVMax * Math.pow(1.0 - p, 1.3);
+                t.coreRadius = t.peakCoreRadius * (1.0 - 0.65 * ease);
+                t.ropeFactor = ease;
+                if (p > 0.25) {
+                    t.subVortices = 0;
+                }
+                if (p >= 1.0 || t.vMax < 8.0) {
+                    return false;
+                }
+            }
+        }
+
+        // ---- Motion of the ground contact point.
+        double[] f = new double[2];
+        s.forward(f);
+        double occlusion = t.stage == TornadoStage.ROPE_OUT ? t.ropeFactor : 0.0;
+        // Home position: slightly behind and to the right of the updraft.
+        double homeX = s.x - f[0] * (8.0 + 30.0 * occlusion) - f[1] * 4.0;
+        double homeZ = s.z - f[1] * (8.0 + 30.0 * occlusion) + f[0] * 4.0;
+        double meander = 2.2 + 0.08 * t.coreRadius;
+        double mx = meander * Noise.fractal(t.seed + 5, time / 6.0);
+        double mz = meander * Noise.fractal(t.seed + 6, time / 6.0);
+        // During occlusion the vortex slows and curls to the left, away from the storm's motion.
+        double leftX = f[1];
+        double leftZ = -f[0];
+        double spring = t.stage == TornadoStage.ROPE_OUT ? 0.03 : 0.12;
+        double tvx = s.vx * (1.0 - 0.55 * occlusion) + leftX * 3.5 * occlusion + mx + (homeX - t.x) * spring;
+        double tvz = s.vz * (1.0 - 0.55 * occlusion) + leftZ * 3.5 * occlusion + mz + (homeZ - t.z) * spring;
+        // Smooth acceleration: a vortex has inertia.
+        t.vx += (tvx - t.vx) * 0.04;
+        t.vz += (tvz - t.vz) * 0.04;
+        t.x += t.vx * DT;
+        t.z += t.vz * DT;
+
+        t.topX = s.x;
+        t.topZ = s.z;
+        t.cloudBaseY = s.cloudBaseY;
+        if ((t.age & 3) == 0) {
+            double g = env.groundHeight(t.x, t.z);
+            t.groundY += (g - t.groundY) * 0.35;
+        }
+
+        // Suction vortices orbit at about half the speed of the parent flow at their radius.
+        if (t.subVortices > 0) {
+            double omega = 0.5 * t.vMax / Math.max(1.0, 0.8 * t.coreRadius);
+            t.subVortexPhase = (t.subVortexPhase + omega * DT) % (Math.PI * 2.0);
+        }
+        t.syncVortex();
+        return true;
+    }
+
+    /** Supplies unique ids for new tornadoes. */
+    @FunctionalInterface
+    public interface IdSource {
+        int next();
+    }
+}

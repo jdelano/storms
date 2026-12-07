@@ -1,0 +1,225 @@
+package dev.storms.command;
+
+import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.arguments.StringArgumentType;
+import com.mojang.brigadier.context.CommandContext;
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import com.mojang.brigadier.exceptions.SimpleCommandExceptionType;
+import dev.storms.physics.EnhancedFujita;
+import dev.storms.server.StormManager;
+import dev.storms.sim.StormLifecycle;
+import dev.storms.sim.StormState;
+import dev.storms.sim.TornadoState;
+import java.util.Locale;
+import net.minecraft.ChatFormatting;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.Commands;
+import net.minecraft.commands.SharedSuggestionProvider;
+import net.minecraft.commands.arguments.coordinates.Vec3Argument;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.phys.Vec3;
+
+/**
+ * {@code /storms} — spawn and inspect storms.
+ * <pre>
+ * /storms tornado [EF0..EF5|random] [location]   touch down a tornado (default: 140 blocks ahead, heading your way)
+ * /storms supercell [location]                    start a developing supercell that may produce tornadoes
+ * /storms list                                    list storms in this dimension
+ * /storms info                                    details of the nearest tornado
+ * /storms wind                                    wind speed where you stand
+ * /storms dissipate                               make every tornado rope out
+ * /storms clear                                   remove all storms immediately
+ * </pre>
+ */
+public final class StormsCommand {
+    private static final SimpleCommandExceptionType NO_STORMS = new SimpleCommandExceptionType(Component.translatable("storms.command.no_storms"));
+    private static final SimpleCommandExceptionType NOT_HERE = new SimpleCommandExceptionType(Component.translatable("storms.command.not_here"));
+    private static final SimpleCommandExceptionType BAD_RATING = new SimpleCommandExceptionType(Component.translatable("storms.command.bad_rating"));
+
+    private StormsCommand() {
+    }
+
+    public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
+        dispatcher.register(Commands.literal("storms")
+            .then(Commands.literal("list").executes(StormsCommand::list))
+            .then(Commands.literal("info").executes(StormsCommand::info))
+            .then(Commands.literal("wind").executes(StormsCommand::wind))
+            .then(Commands.literal("tornado")
+                .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+                .executes(c -> tornado(c, null, null))
+                .then(Commands.argument("rating", StringArgumentType.word())
+                    .suggests((c, b) -> SharedSuggestionProvider.suggest(new String[]{"EF0", "EF1", "EF2", "EF3", "EF4", "EF5", "random"}, b))
+                    .executes(c -> tornado(c, StringArgumentType.getString(c, "rating"), null))
+                    .then(Commands.argument("location", Vec3Argument.vec3())
+                        .executes(c -> tornado(c, StringArgumentType.getString(c, "rating"), Vec3Argument.getVec3(c, "location"))))))
+            .then(Commands.literal("supercell")
+                .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+                .executes(c -> supercell(c, null))
+                .then(Commands.argument("location", Vec3Argument.vec3())
+                    .executes(c -> supercell(c, Vec3Argument.getVec3(c, "location")))))
+            .then(Commands.literal("dissipate")
+                .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+                .executes(StormsCommand::dissipate))
+            .then(Commands.literal("clear")
+                .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+                .executes(StormsCommand::clear)));
+    }
+
+    private static StormManager manager(CommandSourceStack source) throws CommandSyntaxException {
+        ServerLevel level = source.getLevel();
+        if (!StormManager.supportsStorms(level)) {
+            throw NOT_HERE.create();
+        }
+        return StormManager.get(level);
+    }
+
+    private static EnhancedFujita parseRating(String text, StormManager manager) throws CommandSyntaxException {
+        if (text == null || text.equalsIgnoreCase("random")) {
+            return StormLifecycle.rollRating(manager.environment());
+        }
+        String t = text.toUpperCase(Locale.ROOT).replace("EF", "").replace("F", "");
+        try {
+            int level = Integer.parseInt(t);
+            if (level < 0 || level > 5) {
+                throw BAD_RATING.create();
+            }
+            return EnhancedFujita.byLevel(level);
+        } catch (NumberFormatException e) {
+            throw BAD_RATING.create();
+        }
+    }
+
+    private static int tornado(CommandContext<CommandSourceStack> c, String ratingText, Vec3 location) throws CommandSyntaxException {
+        CommandSourceStack source = c.getSource();
+        StormManager manager = manager(source);
+        EnhancedFujita rating = parseRating(ratingText, manager);
+        Vec3 origin = source.getPosition();
+        Vec3 at = location;
+        if (at == null) {
+            // 140 blocks in front of whoever ran the command.
+            Vec3 look = Vec3.directionFromRotation(0, source.getRotation().y);
+            at = origin.add(look.x * 140.0, 0, look.z * 140.0);
+        }
+        // Head toward the command's source so the tornado comes into view.
+        double heading = Math.atan2(origin.z - at.z, origin.x - at.x);
+        if (location != null && origin.distanceToSqr(at) < 16.0) {
+            heading = -Math.PI / 4.0;
+        }
+        heading += (source.getLevel().getRandom().nextDouble() - 0.5) * 0.3;
+        StormState storm = manager.createTornado(at.x, at.z, heading, rating);
+        TornadoState t = storm.tornado;
+        final Vec3 where = at;
+        source.sendSuccess(() -> Component.translatable("storms.command.tornado", rating.name(),
+            (int) where.x, (int) where.z, (int) Math.round(t.peakVMax + storm.speed())), true);
+        return 1;
+    }
+
+    private static int supercell(CommandContext<CommandSourceStack> c, Vec3 location) throws CommandSyntaxException {
+        CommandSourceStack source = c.getSource();
+        StormManager manager = manager(source);
+        Vec3 origin = source.getPosition();
+        double heading = -Math.PI / 4.0;
+        Vec3 at = location;
+        if (at == null) {
+            at = origin.add(-Math.cos(heading) * 320.0, 0, -Math.sin(heading) * 320.0);
+        }
+        StormState s = manager.createStorm(at.x, at.z, heading);
+        final Vec3 where = at;
+        source.sendSuccess(() -> Component.translatable("storms.command.supercell", s.id, (int) where.x, (int) where.z), true);
+        return 1;
+    }
+
+    private static int list(CommandContext<CommandSourceStack> c) throws CommandSyntaxException {
+        CommandSourceStack source = c.getSource();
+        StormManager manager = manager(source);
+        if (manager.storms().isEmpty()) {
+            throw NO_STORMS.create();
+        }
+        Vec3 p = source.getPosition();
+        for (StormState s : manager.storms()) {
+            int dist = (int) Math.hypot(s.x - p.x, s.z - p.z);
+            String dir = StormManager.compass(s.x - p.x, s.z - p.z);
+            Component tornado = s.tornado == null
+                ? Component.translatable("storms.command.list.no_tornado").withStyle(ChatFormatting.GRAY)
+                : Component.translatable("storms.command.list.tornado", ratingName(s.tornado), s.tornado.stage.name().toLowerCase(Locale.ROOT))
+                    .withStyle(ChatFormatting.RED);
+            source.sendSuccess(() -> Component.translatable("storms.command.list.entry", s.id,
+                s.phase.name().toLowerCase(Locale.ROOT), dist, Component.translatable("storms.compass." + dir), tornado), false);
+        }
+        return manager.storms().size();
+    }
+
+    private static String ratingName(TornadoState t) {
+        EnhancedFujita ef = t.rating();
+        return ef == null ? "EF0-" : ef.name();
+    }
+
+    private static int info(CommandContext<CommandSourceStack> c) throws CommandSyntaxException {
+        CommandSourceStack source = c.getSource();
+        StormManager manager = manager(source);
+        Vec3 p = source.getPosition();
+        TornadoState best = null;
+        double bestDist = Double.MAX_VALUE;
+        for (StormState s : manager.storms()) {
+            if (s.tornado != null) {
+                double d = Math.hypot(s.tornado.x - p.x, s.tornado.z - p.z);
+                if (d < bestDist) {
+                    bestDist = d;
+                    best = s.tornado;
+                }
+            }
+        }
+        if (best == null) {
+            throw NO_STORMS.create();
+        }
+        TornadoState t = best;
+        int dist = (int) bestDist;
+        String dir = StormManager.compass(t.x - p.x, t.z - p.z);
+        String heading = StormManager.compass(t.vx, t.vz);
+        double peak = t.peakGroundWind();
+        source.sendSuccess(() -> Component.translatable("storms.command.info",
+            ratingName(t), (int) Math.round(peak), (int) Math.round(EnhancedFujita.msToMph(peak)),
+            (int) Math.round(t.coreRadius * 2), dist, Component.translatable("storms.compass." + dir),
+            Component.translatable("storms.compass." + heading), (int) Math.round(t.translationSpeed() * 3.6),
+            t.stage.name().toLowerCase(Locale.ROOT), (int) Math.round(t.vortex.pressureDeficit(0) / 100.0),
+            t.subVortices), false);
+        return 1;
+    }
+
+    private static int wind(CommandContext<CommandSourceStack> c) throws CommandSyntaxException {
+        CommandSourceStack source = c.getSource();
+        StormManager manager = manager(source);
+        Vec3 p = source.getPosition();
+        double speed = manager.windSpeedAt(p.x, p.y + 1.0, p.z);
+        EnhancedFujita ef = EnhancedFujita.fromWindSpeed(speed);
+        source.sendSuccess(() -> Component.translatable("storms.command.wind", (int) Math.round(speed),
+            (int) Math.round(EnhancedFujita.msToMph(speed)), ef == null ? "-" : ef.name()), false);
+        return (int) speed;
+    }
+
+    private static int dissipate(CommandContext<CommandSourceStack> c) throws CommandSyntaxException {
+        StormManager manager = manager(c.getSource());
+        int n = 0;
+        for (StormState s : manager.storms()) {
+            if (s.tornado != null) {
+                StormLifecycle.beginRopeOut(s.tornado, manager.environment().random(), manager.environment().settings());
+                n++;
+            }
+        }
+        if (n == 0) {
+            throw NO_STORMS.create();
+        }
+        int count = n;
+        c.getSource().sendSuccess(() -> Component.translatable("storms.command.dissipate", count), true);
+        return n;
+    }
+
+    private static int clear(CommandContext<CommandSourceStack> c) throws CommandSyntaxException {
+        StormManager manager = manager(c.getSource());
+        int n = manager.storms().size();
+        manager.clear();
+        c.getSource().sendSuccess(() -> Component.translatable("storms.command.clear", n), true);
+        return n;
+    }
+}

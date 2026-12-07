@@ -1,0 +1,51 @@
+{
+  "entity.storms.debris": "Tornado Debris",
+
+  "death.attack.storms.tornado": "%1$s was hurled into something by a tornado",
+  "death.attack.storms.tornado.player": "%1$s was hurled into something by a tornado while fighting %2$s",
+  "death.attack.storms.flyingDebris": "%1$s was struck by flying debris",
+  "death.attack.storms.flyingDebris.player": "%1$s was struck by flying debris while fighting %2$s",
+  "death.attack.storms.hail": "%1$s was pelted to death by giant hail",
+  "death.attack.storms.hail.player": "%1$s was pelted to death by giant hail while fighting %2$s",
+
+  "subtitles.storms.tornado.roar": "Tornado roars",
+  "subtitles.storms.storm.wind": "Wind howls",
+  "subtitles.storms.storm.hail": "Hail clatters",
+  "subtitles.storms.debris.impact": "Debris slams",
+
+  "particle.storms.storm_cloud": "Storm Cloud",
+  "particle.storms.storm_dust": "Storm Dust",
+  "particle.storms.rain_shaft": "Rain Shaft",
+  "particle.storms.hailstone": "Hailstone",
+
+  "storms.warning.title": "⚠ TORNADO WARNING:",
+  "storms.warning.tornado": "%1$s A tornado has touched down %2$s blocks to the %3$s, moving %4$s at %5$s km/h. Take shelter now!",
+
+  "storms.compass.n": "north",
+  "storms.compass.ne": "northeast",
+  "storms.compass.e": "east",
+  "storms.compass.se": "southeast",
+  "storms.compass.s": "south",
+  "storms.compass.sw": "southwest",
+  "storms.compass.w": "west",
+  "storms.compass.nw": "northwest",
+
+  "storms.command.no_storms": "There are no storms here right now.",
+  "storms.command.not_here": "Storms cannot form in this dimension.",
+  "storms.command.bad_rating": "The rating must be EF0, EF1, EF2, EF3, EF4, EF5 or random.",
+  "storms.command.tornado": "An %1$s tornado is touching down at %2$s, %3$s (peak winds about %4$s m/s).",
+  "storms.command.supercell": "Supercell #%1$s is forming at %2$s, %3$s.",
+  "storms.command.list.entry": "Storm #%1$s (%2$s), %3$s blocks %4$s: %5$s",
+  "storms.command.list.no_tornado": "no tornado",
+  "storms.command.list.tornado": "%1$s tornado (%2$s)",
+  "storms.command.info": "%1$s tornado | peak wind %2$s m/s (%3$s mph) | %4$s blocks wide | %5$s blocks %6$s of you | moving %7$s at %8$s km/h | stage: %9$s | core pressure drop: %10$s hPa | suction vortices: %11$s",
+  "storms.command.wind": "Wind where you stand: %1$s m/s (%2$s mph) %3$s",
+  "storms.command.dissipate": "%1$s tornado(es) are roping out.",
+  "storms.command.clear": "Removed %1$s storm(s).",
+
+  "storms.configuration.title": "Storms Configuration",
+  "storms.configuration.section.storms.server.toml": "Storms Server Settings",
+  "storms.configuration.section.storms.server.toml.title": "Storms Server Settings",
+  "storms.configuration.section.storms.client.toml": "Storms Visual Settings",
+  "storms.configuration.section.storms.client.toml.title": "Storms Visual Settings"
+}

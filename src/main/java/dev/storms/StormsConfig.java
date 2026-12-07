@@ -1,0 +1,161 @@
+package dev.storms;
+
+import dev.storms.sim.StormLifecycle;
+import java.util.List;
+import net.neoforged.neoforge.common.ModConfigSpec;
+import org.apache.commons.lang3.tuple.Pair;
+
+/** Server (per-world) gameplay settings and client visual settings. */
+public final class StormsConfig {
+    public static final Server SERVER;
+    public static final ModConfigSpec SERVER_SPEC;
+    public static final Client CLIENT;
+    public static final ModConfigSpec CLIENT_SPEC;
+
+    static {
+        Pair<Server, ModConfigSpec> server = new ModConfigSpec.Builder().configure(Server::new);
+        SERVER = server.getLeft();
+        SERVER_SPEC = server.getRight();
+        Pair<Client, ModConfigSpec> client = new ModConfigSpec.Builder().configure(Client::new);
+        CLIENT = client.getLeft();
+        CLIENT_SPEC = client.getRight();
+    }
+
+    private StormsConfig() {
+    }
+
+    public static final class Server {
+        public final ModConfigSpec.BooleanValue naturalStorms;
+        public final ModConfigSpec.IntValue maxStormsPerDimension;
+        public final ModConfigSpec.DoubleValue spawnChanceThunder;
+        public final ModConfigSpec.DoubleValue spawnChanceRain;
+        public final ModConfigSpec.DoubleValue spawnChanceClear;
+        public final ModConfigSpec.DoubleValue tornadoChance;
+        public final ModConfigSpec.DoubleValue speedMultiplier;
+        public final ModConfigSpec.DoubleValue lifetimeMultiplier;
+        public final ModConfigSpec.DoubleValue sizeMultiplier;
+        public final ModConfigSpec.ConfigValue<List<? extends Double>> efWeights;
+        public final ModConfigSpec.IntValue maxEF;
+        public final ModConfigSpec.BooleanValue tornadoWarnings;
+
+        public final ModConfigSpec.BooleanValue blockDamage;
+        public final ModConfigSpec.IntValue blockSamplesPerTick;
+        public final ModConfigSpec.BooleanValue damageBlockEntities;
+        public final ModConfigSpec.IntValue maxDebrisEntities;
+        public final ModConfigSpec.DoubleValue debrisPlaceChance;
+        public final ModConfigSpec.DoubleValue debrisDropChance;
+
+        public final ModConfigSpec.BooleanValue affectEntities;
+        public final ModConfigSpec.BooleanValue affectPlayers;
+        public final ModConfigSpec.BooleanValue affectCreativePlayers;
+        public final ModConfigSpec.BooleanValue debrisHurts;
+        public final ModConfigSpec.BooleanValue impactDamage;
+
+        public final ModConfigSpec.BooleanValue lightning;
+        public final ModConfigSpec.BooleanValue lightningFire;
+        public final ModConfigSpec.BooleanValue hailDamage;
+
+        Server(ModConfigSpec.Builder b) {
+            b.comment("Storm spawning and behaviour").push("storms");
+            naturalStorms = b.comment("Whether supercell thunderstorms form naturally near players.")
+                .define("naturalStorms", true);
+            maxStormsPerDimension = b.comment("Maximum simultaneous storms per dimension.")
+                .defineInRange("maxStormsPerDimension", 2, 0, 16);
+            spawnChanceThunder = b.comment("Chance, checked every 30 seconds, that a supercell forms while it is thundering.")
+                .defineInRange("spawnChanceThunder", 0.35, 0.0, 1.0);
+            spawnChanceRain = b.comment("Same, while it is raining.")
+                .defineInRange("spawnChanceRain", 0.06, 0.0, 1.0);
+            spawnChanceClear = b.comment("Same, in clear weather (supercells can erupt out of a clear sky).")
+                .defineInRange("spawnChanceClear", 0.008, 0.0, 1.0);
+            tornadoChance = b.comment("Likelihood that a mature supercell produces a tornado (0 = never, 1 = almost always).")
+                .defineInRange("tornadoChance", 0.75, 0.0, 1.0);
+            speedMultiplier = b.comment("Multiplier on storm forward speed (real storms move 5-15 m/s).")
+                .defineInRange("speedMultiplier", 1.0, 0.0, 4.0);
+            lifetimeMultiplier = b.comment("Multiplier on how long storms and tornadoes last.")
+                .defineInRange("lifetimeMultiplier", 1.0, 0.1, 10.0);
+            sizeMultiplier = b.comment("Multiplier on tornado width.")
+                .defineInRange("sizeMultiplier", 1.0, 0.3, 3.0);
+            efWeights = b.comment("Relative likelihood of each peak rating EF0..EF5. Real-world climatology is roughly [55, 30, 10, 3.5, 1, 0.1];",
+                    "the default leans toward bigger tornadoes because they are more fun.")
+                .defineList("efWeights", List.of(20.0, 26.0, 24.0, 16.0, 10.0, 4.0), () -> 10.0, o -> o instanceof Number n && n.doubleValue() >= 0);
+            maxEF = b.comment("Strongest rating natural tornadoes may reach.")
+                .defineInRange("maxEF", 5, 0, 5);
+            tornadoWarnings = b.comment("Send a chat warning to nearby players when a tornado touches down.")
+                .define("tornadoWarnings", true);
+            b.pop();
+
+            b.comment("Damage to the world").push("damage");
+            blockDamage = b.comment("Tornadoes damage blocks according to wind speed versus block strength and exposure.")
+                .define("blockDamage", true);
+            blockSamplesPerTick = b.comment("Block positions examined per tornado per tick (performance vs. thoroughness).")
+                .defineInRange("blockSamplesPerTick", 260, 0, 4000);
+            damageBlockEntities = b.comment("Allow blocks with block entities (chests, furnaces, beds, signs...) to be destroyed.")
+                .define("damageBlockEntities", false);
+            maxDebrisEntities = b.comment("Maximum flying block debris entities per dimension. Excess damaged blocks break apart instead.")
+                .defineInRange("maxDebrisEntities", 180, 0, 2000);
+            debrisPlaceChance = b.comment("Chance that a landing debris block is deposited as a block (creating debris fields).")
+                .defineInRange("debrisPlaceChance", 0.35, 0.0, 1.0);
+            debrisDropChance = b.comment("Chance that debris that does not land as a block drops as an item.")
+                .defineInRange("debrisDropChance", 0.12, 0.0, 1.0);
+            b.pop();
+
+            b.comment("Effects on entities").push("entities");
+            affectEntities = b.comment("Mobs, items and other entities are pushed, lifted and thrown by the wind.")
+                .define("affectEntities", true);
+            affectPlayers = b.comment("Players are pushed, lifted and thrown by the wind.")
+                .define("affectPlayers", true);
+            affectCreativePlayers = b.comment("Also affect players in creative mode (never while flying).")
+                .define("affectCreativePlayers", false);
+            debrisHurts = b.comment("Flying debris injures entities it hits, based on its kinetic energy.")
+                .define("debrisHurts", true);
+            impactDamage = b.comment("Mobs slammed into walls by the wind take impact damage.")
+                .define("impactDamage", true);
+            b.pop();
+
+            b.comment("Lightning and hail").push("weather");
+            lightning = b.comment("Storms produce lightning strikes.")
+                .define("lightning", true);
+            lightningFire = b.comment("Lightning strikes can start fires (follows vanilla fire rules).")
+                .define("lightningFire", true);
+            hailDamage = b.comment("Large hail in the storm's hail core occasionally hurts exposed mobs and players.")
+                .define("hailDamage", true);
+            b.pop();
+        }
+
+        public StormLifecycle.Settings lifecycleSettings() {
+            List<? extends Double> list = efWeights.get();
+            double[] w = new double[6];
+            for (int i = 0; i < 6; i++) {
+                w[i] = i < list.size() ? list.get(i) : 0.0;
+            }
+            return new StormLifecycle.Settings(speedMultiplier.get(), lifetimeMultiplier.get(), sizeMultiplier.get(),
+                tornadoChance.get(), w, maxEF.get());
+        }
+    }
+
+    public static final class Client {
+        public final ModConfigSpec.DoubleValue funnelDetail;
+        public final ModConfigSpec.DoubleValue cloudDetail;
+        public final ModConfigSpec.BooleanValue debrisParticles;
+        public final ModConfigSpec.BooleanValue localWeather;
+        public final ModConfigSpec.BooleanValue cameraShake;
+        public final ModConfigSpec.IntValue renderDistance;
+
+        Client(ModConfigSpec.Builder b) {
+            b.comment("Visual quality").push("visuals");
+            funnelDetail = b.comment("Particle density of tornado funnels and debris clouds (lower for weaker computers).")
+                .defineInRange("funnelDetail", 1.0, 0.1, 3.0);
+            cloudDetail = b.comment("Particle density of wall clouds, storm bases and rain shafts.")
+                .defineInRange("cloudDetail", 1.0, 0.0, 3.0);
+            debrisParticles = b.comment("Show small debris chunks orbiting tornadoes.")
+                .define("debrisParticles", true);
+            localWeather = b.comment("Darken the sky and bring rain, thunder and hail only near storms (otherwise vanilla weather is untouched).")
+                .define("localWeather", true);
+            cameraShake = b.comment("Shake the camera when close to a tornado.")
+                .define("cameraShake", true);
+            renderDistance = b.comment("Maximum distance (blocks) at which tornado effects are drawn.")
+                .defineInRange("renderDistance", 640, 128, 2048);
+            b.pop();
+        }
+    }
+}

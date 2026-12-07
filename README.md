@@ -1,0 +1,23 @@
+# Storms downloads
+
+Ready-to-use jars of [Storms](https://github.com/jdelano/storms), a mod that adds realistic
+supercell thunderstorms and tornadoes to Minecraft. This branch holds only the jars: the source
+code is on the other branches.
+
+## Installing
+
+1. Install [NeoForge](https://neoforged.net/) for the Minecraft version in the table below, and
+   run the game once with it.
+2. Click the jar you want in the table, then click the download button (**Download raw file**)
+   on the page that opens. The newest version is at the top.
+3. Put the jar in the `mods` folder of your Minecraft directory, and remove any older
+   `storms-*.jar` from there.
+4. Start Minecraft with the NeoForge profile.
+
+On a server, install the same jar on the server and on every player's computer.
+
+## Versions
+
+| Version | Minecraft | NeoForge | What's new | Jar |
+|---|---|---|---|---|
+| 1.1.0 | 26.1.2 | 26.1.2.130 | Charged endermen and charged ender pearls, lightning in a bottle, a screen for the weather controller (with a tornado button that asks twice), harder controller recipe | [storms-1.1.0.jar](storms-1.1.0.jar) |

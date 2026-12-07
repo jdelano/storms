@@ -411,10 +411,11 @@ public final class AutoTest {
             if (controller == null) {
                 return null;
             }
-            double cx = (controller.getX() & ~15) + 16 + 5.0;
-            double cz = controller.getZ() + 0.5;
-            double cy = ground(m, cx, cz) + 3;
-            return new double[]{cx, cy, cz, controller.getX() - 4.0, cy - 1.5, cz};
+            // Just outside the rained-on chunk, above it, looking back across its edge.
+            double cx = (controller.getX() & ~15) + 16 + 3.0;
+            double cz = controller.getZ() + 5.5;
+            double cy = Math.max(ground(m, cx, cz), controller.getY()) + 7;
+            return new double[]{cx, cy, cz, controller.getX() + 0.5, controller.getY(), controller.getZ() + 0.5};
         }));
         STEPS.add(new Step("storms_11_controller_rain", 140, null, controllerCloseUp(3.5, 4.5)));
         STEPS.add(new Step("storms_12_controller_thunder", 160, m -> onServer(m, level -> {
@@ -454,6 +455,11 @@ public final class AutoTest {
         LOG.info("[autotest]   remnants on the ground: twistedTimber={} hailstones={} (hail at server player ({}, {}): {})",
             countItems(level, ModItems.TWISTED_TIMBER.get()), countItems(level, ModItems.HAILSTONE.get()),
             (int) sp.getX(), (int) sp.getZ(), String.format("%.2f", StormManager.get(level).hailAt(sp.getX(), sp.getZ())));
+        if (controller != null) {
+            LOG.info("[autotest]   rain drawn: insideControlledChunk={} outside={}",
+                !dev.storms.client.LocalWeather.isDryColumn(mc.level, controller.offset(3, 0, 2)),
+                !dev.storms.client.LocalWeather.isDryColumn(mc.level, controller.offset(14, 0, 0)));
+        }
         if (s != null) {
             LOG.info("[autotest]   storm id={} phase={} at ({}, {}) base={} intensity={}", s.id, s.phase,
                 (int) s.x, (int) s.z, (int) s.cloudBaseY, String.format("%.2f", s.intensity));

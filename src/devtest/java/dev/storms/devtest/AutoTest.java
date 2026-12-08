@@ -1583,7 +1583,18 @@ public final class AutoTest {
                 BlockPos at = groundNear(level, 0, 0);
                 sp.teleportTo(at.getX() + 0.5, at.getY(), at.getZ() + 0.5);
             }
-        }), AutoTest::atController)));
+        }), atTick(30, m -> {
+            // The command: no sea near the controller, so it comes in from the south-east.
+            command(m, "storms hurricane 2");
+            command(m, "storms list");
+        }, atTick(55, m -> onServer(m, level -> {
+            for (StormState s : StormManager.get(level).storms()) {
+                LOG.info("[autotest] commanded {} {}: phase {} category {} at ({}, {}), {} blocks from the controller, heading {}", s.kind.id(), s.id,
+                    s.phase, s.category(), (int) s.x, (int) s.z, (int) Math.hypot(s.x - controller.getX(), s.z - controller.getZ()),
+                    String.format("%.2f", Math.atan2(s.vz, s.vx)));
+            }
+            level.getServer().getCommands().performPrefixedCommand(level.getServer().createCommandSourceStack(), "storms clear");
+        }), AutoTest::atController)))));
 
         // Lightning in a Bottle from a charged creeper; an enderman struck by lightning becomes charged.
         STEPS.add(new Step("storms_20_charged_creeper", 80, m -> {

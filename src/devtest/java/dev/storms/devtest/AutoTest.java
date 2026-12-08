@@ -123,6 +123,14 @@ public final class AutoTest {
     private static double hurricaneFrequency;
     private static int plantsBefore;
     private static double hurricanePeak;
+    /** Earthquake and flood tests: where they happen, and counts taken before them. */
+    private static volatile BlockPos quakeSpot;
+    private static volatile BlockPos house;
+    private static volatile double[] quakeView = new double[6];
+    private static volatile dev.storms.sim.Earthquake bigQuake;
+    private static int houseBefore;
+    private static int waterBefore;
+    private static double earthquakeFrequency;
     /** The tornado siren beside the first tornado's path. */
     private static BlockPos siren;
     /** Cows set in the tornado's path to be carried up the funnel. */
@@ -358,7 +366,7 @@ public final class AutoTest {
             if (stepTick == at) {
                 action.accept(m);
             }
-            return rig.place(m);
+            return rig == null ? null : rig.place(m);
         };
     }
 
@@ -503,6 +511,248 @@ public final class AutoTest {
     }
 
     /** How many of the points a natural hurricane's coast check samples round (x, z) are ocean, as "n/37". */
+    /** Water above sea level within {@code r} of a point: what a flood leaves behind, if anything. */
+    private static int waterAbove(ServerLevel level, BlockPos c, int r) {
+        int n = 0;
+        int sea = level.getSeaLevel();
+        BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+        for (int x = c.getX() - r; x <= c.getX() + r; x++) {
+            for (int z = c.getZ() - r; z <= c.getZ() + r; z++) {
+                if (!level.hasChunk(x >> 4, z >> 4)) {
+                    continue;
+                }
+                for (int y = sea; y < sea + 40; y++) {
+                    pos.set(x, y, z);
+                    if (level.getFluidState(pos).is(net.minecraft.tags.FluidTags.WATER)) {
+                        n++;
+                    }
+                }
+            }
+        }
+        return n;
+    }
+
+    /** Server tick times over the last 100 ticks: mean and worst, ms. */
+    private static String tickMs(ServerLevel level) {
+        long[] times = level.getServer().getTickTimesNanos();
+        long max = 0;
+        long sum = 0;
+        for (long t : times) {
+            max = Math.max(max, t);
+            sum += t;
+        }
+        return String.format("mean %.1f ms, worst %.1f ms", sum / 1e6 / times.length, max / 1e6);
+    }
+
+    private static double quakeDirection;
+    private static double farAlong;
+
+    /**
+     * A small wooden house with glass windows and a stone brick footbridge beside it, to see what
+     * an earthquake shakes down.
+     */
+    private static void buildHouse(ServerLevel level, BlockPos at) {
+        BlockState planks = Blocks.OAK_PLANKS.defaultBlockState();
+        BlockState glass = Blocks.GLASS.defaultBlockState();
+        BlockState bricks = Blocks.STONE_BRICKS.defaultBlockState();
+        for (int dx = 0; dx < 7; dx++) {
+            for (int dz = 0; dz < 7; dz++) {
+                for (int dy = 0; dy < 6; dy++) {
+                    BlockPos p = at.offset(dx, dy, dz);
+                    boolean wall = dx == 0 || dx == 6 || dz == 0 || dz == 6;
+                    BlockState state = Blocks.AIR.defaultBlockState();
+                    if (dy == 0 || dy == 5) {
+                        state = planks;
+                    } else if (wall) {
+                        boolean window = dy == 2 && (dx == 3 || dz == 3);
+                        boolean door = dy <= 2 && dx == 3 && dz == 0;
+                        state = door ? Blocks.AIR.defaultBlockState() : window ? glass : planks;
+                    }
+                    level.setBlock(p, state, Block.UPDATE_CLIENTS);
+                }
+            }
+        }
+        // Two brick pillars and a span between them, with air underneath.
+        for (int dy = 0; dy < 5; dy++) {
+            level.setBlock(at.offset(9, dy, 0), bricks, Block.UPDATE_CLIENTS);
+            level.setBlock(at.offset(9, dy, 6), bricks, Block.UPDATE_CLIENTS);
+            for (int dz = 1; dz < 6; dz++) {
+                level.setBlock(at.offset(9, dy, dz), dy == 4 ? bricks : Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
+            }
+        }
+    }
+
+    private static int countHouse(ServerLevel level, BlockPos at) {
+        int n = 0;
+        for (int dx = 0; dx < 10; dx++) {
+            for (int dz = 0; dz < 7; dz++) {
+                for (int dy = 1; dy < 6; dy++) {
+                    BlockState state = level.getBlockState(at.offset(dx, dy, dz));
+                    if (state.is(Blocks.OAK_PLANKS) || state.is(Blocks.GLASS) || state.is(Blocks.STONE_BRICKS)) {
+                        n++;
+                    }
+                }
+            }
+        }
+        return n;
+    }
+
+    /** How deep a column has been cut: air from the surface down, and whether it reaches the bottom of the world. */
+    private static String chasmColumn(ServerLevel level, double x, double z) {
+        int bx = (int) Math.floor(x);
+        int bz = (int) Math.floor(z);
+        level.getChunk(bx >> 4, bz >> 4);
+        int top = level.getHeight(Heightmap.Types.WORLD_SURFACE, bx, bz);
+        int y = level.getMaxY();
+        BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos(bx, y, bz);
+        while (y > level.getMinY() && level.getBlockState(pos.setY(y)).isAir()) {
+            y--;
+        }
+        boolean bottomless = y <= level.getMinY() && level.getBlockState(pos.setY(level.getMinY())).isAir();
+        return String.format("(%d, %d): surface heightmap %d, first block from the top at %d%s", bx, bz, top, y,
+            bottomless ? " - bottomless" : "");
+    }
+
+    /** Where the quake tests stand: on land, some way in from the coast (or by the controller). */
+    private static BlockPos inland(ServerLevel level, double fromCoast) {
+        BlockPos c = coast != null ? coast : controller;
+        double sx = Math.cos(coastSeaward);
+        double sz = Math.sin(coastSeaward);
+        int x = (int) Math.floor(c.getX() - sx * fromCoast);
+        int z = (int) Math.floor(c.getZ() - sz * fromCoast);
+        level.getChunk(x >> 4, z >> 4);
+        return new BlockPos(x, level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z), z);
+    }
+
+    /** Whether a column is dry land above the sea. */
+    private static boolean dry(ServerLevel level, double x, double z) {
+        int bx = (int) Math.floor(x);
+        int bz = (int) Math.floor(z);
+        level.getChunk(bx >> 4, bz >> 4);
+        int top = level.getHeight(Heightmap.Types.WORLD_SURFACE, bx, bz) - 1;
+        return top > level.getSeaLevel() && level.getFluidState(new BlockPos(bx, top, bz)).isEmpty();
+    }
+
+    /**
+     * The direction from {@code from} to put a fault {@code out} blocks away, running across that
+     * direction, so that as much of its middle {@code span} blocks as possible is on dry land.
+     */
+    private static double dryDirection(ServerLevel level, BlockPos from, double out, double span) {
+        double best = 0;
+        int bestDry = -1;
+        for (int i = 0; i < 16; i++) {
+            double ang = i * Math.PI / 8.0;
+            int n = 0;
+            for (double s = -span / 2; s <= span / 2; s += 8.0) {
+                double x = from.getX() + Math.cos(ang) * out - Math.sin(ang) * s;
+                double z = from.getZ() + Math.sin(ang) * out + Math.cos(ang) * s;
+                if (dry(level, x, z)) {
+                    n++;
+                }
+            }
+            // The ground between here and the fault, where the house goes.
+            for (double d = 8; d < out; d += 8.0) {
+                if (dry(level, from.getX() + Math.cos(ang) * d, from.getZ() + Math.sin(ang) * d)) {
+                    n++;
+                }
+            }
+            if (n > bestDry) {
+                bestDry = n;
+                best = ang;
+            }
+        }
+        LOG.info("[autotest] fault direction {} from {}: {} dry samples", String.format("%.2f", best), from.toShortString(), bestDry);
+        return best;
+    }
+
+    /**
+     * Water above sea level near {@code c}: sources, flowing and waterlogged, and whether any of it
+     * is still counted as flood water, with a few examples.
+     */
+    private static String waterReport(ServerLevel level, BlockPos c, int r) {
+        int sources = 0;
+        int flowing = 0;
+        int logged = 0;
+        int flood = 0;
+        java.util.Map<Integer, Integer> byY = new java.util.TreeMap<>();
+        StringBuilder examples = new StringBuilder();
+        int sea = level.getSeaLevel();
+        BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+        for (int x = c.getX() - r; x <= c.getX() + r; x++) {
+            for (int z = c.getZ() - r; z <= c.getZ() + r; z++) {
+                if (!level.hasChunk(x >> 4, z >> 4)) {
+                    continue;
+                }
+                for (int y = sea; y < sea + 40; y++) {
+                    pos.set(x, y, z);
+                    net.minecraft.world.level.material.FluidState f = level.getFluidState(pos);
+                    if (!f.is(net.minecraft.tags.FluidTags.WATER)) {
+                        continue;
+                    }
+                    BlockState st = level.getBlockState(pos);
+                    if (!st.is(Blocks.WATER)) {
+                        logged++;
+                        if (examples.length() < 600) {
+                            examples.append(String.format(" (%d,%d,%d %s)", x, y, z, st));
+                        }
+                    } else if (f.isSource()) {
+                        sources++;
+                        if (examples.length() < 400) {
+                            examples.append(String.format(" (%d,%d,%d below=%s)", x, y, z,
+                                net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(level.getBlockState(pos.below()).getBlock()).getPath()));
+                        }
+                    } else {
+                        flowing++;
+                        if (flowing <= 4) {
+                            examples.append(String.format(" (%d,%d,%d flowing %d)", x, y, z, f.getAmount()));
+                        }
+                    }
+                    if (dev.storms.server.FloodManager.isFloodWater(level, pos)) {
+                        flood++;
+                    }
+                    byY.merge(y, 1, Integer::sum);
+                }
+            }
+        }
+        return String.format("sources %d, flowing %d, waterlogged %d, still flood water %d, by height %s, e.g.%s",
+            sources, flowing, logged, flood, byY, examples);
+    }
+
+    private static void moveTo(ServerLevel level, BlockPos at) {
+        for (ServerPlayer sp : level.players()) {
+            sp.teleportTo(at.getX() + 0.5, at.getY() + 1, at.getZ() + 0.5);
+        }
+    }
+
+    private static void logQuakes(ServerLevel level, String when) {
+        dev.storms.server.QuakeManager quakes = dev.storms.server.QuakeManager.get(level);
+        ServerPlayer sp = level.players().isEmpty() ? null : level.players().get(0);
+        for (dev.storms.sim.Earthquake q : quakes.quakes()) {
+            LOG.info("[autotest] {}: quake {} magnitude {} age {} rupture {}/{} intensity at the player {}", when, q.id,
+                String.format("%.1f", q.magnitude), q.age, (int) q.ruptureFront, (int) (0.5 * q.faultLength()),
+                sp == null ? "?" : String.format("%.1f", q.intensityAt(sp.getX(), sp.getZ())));
+        }
+        for (dev.storms.sim.Tsunami t : quakes.tsunamis()) {
+            LOG.info("[autotest] {}: tsunami {} height {} at ({}, {}), front {} blocks out, {} from the player", when, t.id,
+                String.format("%.1f", t.height), (int) t.x, (int) t.z, (int) t.frontDistance(),
+                sp == null ? "?" : (int) Math.hypot(sp.getX() - t.x, sp.getZ() - t.z));
+        }
+        int falling = level.getEntities(EntityType.FALLING_BLOCK, e -> true).size();
+        LOG.info("[autotest] {}: falling blocks {}, flood water {}, client shake {}, server ticks {}", when, falling,
+            dev.storms.server.FloodManager.get(level).floodedBlocks(), String.format("%.2f", dev.storms.client.ClientQuakes.cameraShake()),
+            tickMs(level));
+    }
+
+    /** Looks from a quake's side at its fault, {@code away} blocks off and {@code up} blocks up. */
+    private static double[] quakeCamera(dev.storms.sim.Earthquake q, double along, double away, double up, double lookDown) {
+        double[] p = new double[2];
+        q.tracePoint(along, away, p);
+        double[] t = new double[2];
+        q.tracePoint(along, 0, t);
+        double gy = quakeSpot == null ? 70 : quakeSpot.getY();
+        return new double[]{p[0], gy + up, p[1], t[0], gy + up - lookDown, t[1]};
+    }
+
     private static String seaShare(ServerLevel level, double x, double z) {
         int[] rings = {96, 240, 480};
         int[] counts = {8, 12, 16};
@@ -1575,6 +1825,255 @@ public final class AutoTest {
                 }
             }
         }), null));
+        // Storm surge: a category 5 hurricane held just off the coast, its onshore wind piling the sea up.
+        STEPS.add(new Step("storms_19q_surge", 420, m -> {
+            command(m, "storms clear");
+            onServer(m, level -> {
+                if (coast == null) {
+                    return;
+                }
+                waterBefore = waterAbove(level, coast, 64);
+                double sx = Math.cos(coastSeaward);
+                double sz = Math.sin(coastSeaward);
+                StormManager storms = StormManager.get(level);
+                StormState h = storms.createHurricane(coast.getX(), coast.getZ(), 0.0, 5);
+                h.phase = dev.storms.sim.StormPhase.MATURE;
+                h.phaseDuration = 1_000_000;
+                h.intensity = 1.0;
+                // Its centre along the coast, so its wind at the shore blows straight onshore, with
+                // the shore inside the eye: the sea is just as high there, and the sky clear enough
+                // to see it.
+                h.x = coast.getX() - sz * 0.5 * h.eyewallRadius();
+                h.z = coast.getZ() + sx * 0.5 * h.eyewallRadius();
+                h.vx = 0.0;
+                h.vz = 0.0;
+                moveTo(level, coast);
+                LOG.info("[autotest] surge: water above sea level round the coast before {}, surge at the shore {} blocks", waterBefore,
+                    String.format("%.1f", dev.storms.sim.StormSurge.at(h, coast.getX(), coast.getZ(), sx, sz)));
+            });
+        }, atTick(410, m -> onServer(m, level -> {
+            if (coast != null) {
+                LOG.info("[autotest] surge: flood water placed {}, sea raised {} blocks at the shore, water above sea level {} (was {}), server ticks {}",
+                    dev.storms.server.FloodManager.get(level).floodedBlocks(),
+                    String.format("%.1f", dev.storms.server.FloodManager.get(level).riseAt(coast.getX(), coast.getZ())),
+                    waterAbove(level, coast, 64), waterBefore, tickMs(level));
+            }
+        }), m -> {
+            BlockPos c = coast;
+            if (c == null) {
+                return null;
+            }
+            // Above the water, looking inland across the flooded shore.
+            double sx = Math.cos(coastSeaward);
+            double sz = Math.sin(coastSeaward);
+            double cx = c.getX() + 0.5 + sx * 24.0;
+            double cz = c.getZ() + 0.5 + sz * 24.0;
+            return new double[]{cx, 63 + 18.0, cz, c.getX() - sx * 50.0, 63.0, c.getZ() - sz * 50.0};
+        })));
+        STEPS.add(new Step("storms_19q_surge_drain", 300, m -> command(m, "storms clear"), atTick(295, m -> onServer(m, level -> {
+            if (coast != null) {
+                LOG.info("[autotest] surge drained: flood water left {}, water above sea level {} (before the surge {})",
+                    dev.storms.server.FloodManager.get(level).floodedBlocks(), waterAbove(level, coast, 64), waterBefore);
+                LOG.info("[autotest] surge drained: {}", waterReport(level, coast, 64));
+            }
+        }), m -> {
+            BlockPos c = coast;
+            if (c == null) {
+                return null;
+            }
+            double sx = Math.cos(coastSeaward);
+            double sz = Math.sin(coastSeaward);
+            double cx = c.getX() + 0.5 + sx * 24.0;
+            double cz = c.getZ() + 0.5 + sz * 24.0;
+            return new double[]{cx, 63 + 18.0, cz, c.getX() - sx * 50.0, 63.0, c.getZ() - sz * 50.0};
+        })));
+
+        // A tsunami 10 blocks high, from 220 blocks out to sea: its front racing in, and coming ashore.
+        STEPS.add(new Step("storms_19q_tsunami_coming", 300, m -> onServer(m, level -> {
+            if (coast == null) {
+                return;
+            }
+            waterBefore = waterAbove(level, coast, 64);
+            moveTo(level, coast);
+            dev.storms.server.QuakeManager.get(level).startTsunami(coast.getX() + Math.cos(coastSeaward) * 220.0,
+                coast.getZ() + Math.sin(coastSeaward) * 220.0, 10.0);
+        }), atTick(295, m -> onServer(m, level -> logQuakes(level, "tsunami coming")), m -> {
+            BlockPos c = coast;
+            if (c == null) {
+                return null;
+            }
+            // On the shore, looking out to sea.
+            double cx = c.getX() + 0.5;
+            double cz = c.getZ() + 0.5;
+            double cy = Math.max(ground(m, cx, cz), 63) + 8.0;
+            return new double[]{cx, cy, cz, cx + Math.cos(coastSeaward) * 100.0, 63.0, cz + Math.sin(coastSeaward) * 100.0};
+        })));
+        STEPS.add(new Step("storms_19q_tsunami_ashore", 240, null, atTick(235, m -> onServer(m, level -> {
+            logQuakes(level, "tsunami ashore");
+            if (coast != null) {
+                LOG.info("[autotest] tsunami ashore: sea raised {} blocks at the shore, water above sea level {} (was {})",
+                    String.format("%.1f", dev.storms.server.FloodManager.get(level).riseAt(coast.getX(), coast.getZ())),
+                    waterAbove(level, coast, 64), waterBefore);
+            }
+        }), m -> {
+            BlockPos c = coast;
+            if (c == null) {
+                return null;
+            }
+            // Up above the shore, looking along the coast at the water pouring inland.
+            double sx = Math.cos(coastSeaward);
+            double sz = Math.sin(coastSeaward);
+            double cx = c.getX() + 0.5 - sx * 30.0 + sz * 40.0;
+            double cz = c.getZ() + 0.5 - sz * 30.0 - sx * 40.0;
+            return new double[]{cx, 63 + 34.0, cz, c.getX() - sx * 10.0 - sz * 30.0, 63.0, c.getZ() - sz * 10.0 + sx * 30.0};
+        })));
+        STEPS.add(new Step("storms_19q_tsunami_drain", 400, m -> command(m, "storms clear"), atTick(150, m -> onServer(m, level -> {
+            if (coast != null) {
+                LOG.info("[autotest] tsunami draining: flood water left {}, water above sea level {}",
+                    dev.storms.server.FloodManager.get(level).floodedBlocks(), waterReport(level, coast, 64));
+            }
+        }), atTick(395, m -> onServer(m, level -> {
+            if (coast != null) {
+                LOG.info("[autotest] tsunami drained: flood water left {}, water above sea level {} (before {})",
+                    dev.storms.server.FloodManager.get(level).floodedBlocks(), waterAbove(level, coast, 64), waterBefore);
+                LOG.info("[autotest] tsunami drained: {}", waterReport(level, coast, 64));
+            }
+        }), m -> {
+            BlockPos c = coast;
+            if (c == null) {
+                return null;
+            }
+            double sx = Math.cos(coastSeaward);
+            double sz = Math.sin(coastSeaward);
+            double cx = c.getX() + 0.5 - sx * 30.0 + sz * 40.0;
+            double cz = c.getZ() + 0.5 - sz * 30.0 - sx * 40.0;
+            return new double[]{cx, 63 + 34.0, cz, c.getX() - sx * 10.0 - sz * 30.0, 63.0, c.getZ() - sz * 10.0 + sx * 30.0};
+        }))));
+
+        // Earthquakes: a 5 that is only felt, an 8 that splits the ground, and a 10 that opens an abyss.
+        STEPS.add(new Step("storms_19r_quake_m5", 160, m -> onServer(m, level -> {
+            quakeSpot = inland(level, 160.0);
+            moveTo(level, quakeSpot);
+            quakeDirection = dryDirection(level, quakeSpot, 44.0, 120.0);
+            int hx = quakeSpot.getX() + (int) Math.round(Math.cos(quakeDirection) * 14.0);
+            int hz = quakeSpot.getZ() + (int) Math.round(Math.sin(quakeDirection) * 14.0);
+            house = new BlockPos(hx, level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, hx, hz), hz);
+            buildHouse(level, house);
+            houseBefore = countHouse(level, house);
+            dev.storms.server.QuakeManager.get(level).startEarthquake(quakeSpot.getX() + 30.0, quakeSpot.getZ() + 30.0, 5.0, 0.4, false);
+        }), atTick(60, m -> onServer(m, level -> logQuakes(level, "magnitude 5")), m -> {
+            BlockPos q = quakeSpot;
+            BlockPos h = house;
+            if (q == null || h == null) {
+                return null;
+            }
+            return new double[]{q.getX() + 0.5, q.getY() + 3.0, q.getZ() + 0.5, h.getX() + 4.0, h.getY() + 2.0, h.getZ() + 3.0};
+        })));
+        STEPS.add(new Step("storms_19r_quake_m8_opening", 24, m -> onServer(m, level -> {
+            LOG.info("[autotest] magnitude 5: house {} -> {} blocks", houseBefore, countHouse(level, house));
+            houseBefore = countHouse(level, house);
+            // The fault 30 blocks out, running across the view; the house 30 blocks from it.
+            double ang = quakeDirection;
+            double ex = quakeSpot.getX() + Math.cos(ang) * 44.0;
+            double ez = quakeSpot.getZ() + Math.sin(ang) * 44.0;
+            bigQuake = dev.storms.server.QuakeManager.get(level).startEarthquake(ex, ez, 8.0, ang + Math.PI / 2.0, false);
+            dev.storms.sim.Earthquake q = bigQuake;
+            quakeView = quakeCamera(q, 0, 36.0, 26.0, 26.0);
+        }), atTick(22, m -> onServer(m, level -> logQuakes(level, "magnitude 8 opening")), m -> quakeView)));
+        STEPS.add(new Step("storms_19r_quake_m8_chasm", 240, null, atTick(235, m -> onServer(m, level -> {
+            logQuakes(level, "magnitude 8 after");
+            dev.storms.sim.Earthquake q = bigQuake;
+            double[] p = new double[2];
+            q.tracePoint(0, 0, p);
+            LOG.info("[autotest] magnitude 8 chasm at the epicentre {}", chasmColumn(level, p[0], p[1]));
+            q.tracePoint(0.5 * q.faultLength() * 0.8, 0, p);
+            LOG.info("[autotest] magnitude 8 chasm toward its end {}", chasmColumn(level, p[0], p[1]));
+            LOG.info("[autotest] magnitude 8: house {} -> {} blocks", houseBefore, countHouse(level, house));
+        }), m -> {
+            dev.storms.sim.Earthquake q = bigQuake;
+            if (q == null) {
+                return null;
+            }
+            // Over the chasm, looking down along it past the epicentre; near enough the house for
+            // the shaking round the player to reach it.
+            double[] from = new double[2];
+            double[] to = new double[2];
+            q.tracePoint(22.0, 0, from);
+            q.tracePoint(-12.0, 0, to);
+            double gy = quakeSpot == null ? 70 : quakeSpot.getY();
+            return new double[]{from[0], gy + 14.0, from[1], to[0], gy - 8.0, to[1]};
+        })));
+        STEPS.add(new Step("storms_19r_quake_m10_before", 80, m -> {
+            quakeView = null;
+            onServer(m, level -> {
+                LOG.info("[autotest] magnitude 8: house {} -> {} blocks once the shaking was over", houseBefore, countHouse(level, house));
+                dev.storms.server.QuakeManager.get(level).clear();
+                // Further inland, on as much dry land as there is.
+                quakeSpot = inland(level, 420.0);
+                moveTo(level, quakeSpot);
+                double ang = dryDirection(level, quakeSpot, 70.0, 300.0);
+                // Not started yet: where it will strike, for the camera.
+                bigQuake = new dev.storms.sim.Earthquake(0, 0, quakeSpot.getX() + Math.cos(ang) * 70.0,
+                    quakeSpot.getZ() + Math.sin(ang) * 70.0, 10.0, ang + Math.PI / 2.0);
+                quakeView = quakeCamera(bigQuake, 0, 60.0, 40.0, 40.0);
+            });
+        }, m -> quakeView));
+        STEPS.add(new Step("storms_19r_quake_m10_opening", 40, m -> onServer(m, level -> {
+            dev.storms.sim.Earthquake planned = bigQuake;
+            bigQuake = dev.storms.server.QuakeManager.get(level).startEarthquake(planned.x, planned.z, 10.0, planned.strike, false);
+            quakeView = quakeCamera(bigQuake, 0, 60.0, 40.0, 40.0);
+        }), atTick(38, m -> onServer(m, level -> logQuakes(level, "magnitude 10 opening")), m -> quakeView)));
+        STEPS.add(new Step("storms_19r_quake_m10_abyss", 300, null, atTick(295, m -> onServer(m, level -> {
+            logQuakes(level, "magnitude 10 after");
+            dev.storms.sim.Earthquake q = bigQuake;
+            double[] p = new double[2];
+            q.tracePoint(0, 0, p);
+            LOG.info("[autotest] magnitude 10 abyss at the epicentre {}", chasmColumn(level, p[0], p[1]));
+            q.tracePoint(40, 0, p);
+            LOG.info("[autotest] magnitude 10 abyss 40 blocks along {}", chasmColumn(level, p[0], p[1]));
+        }), m -> {
+            dev.storms.sim.Earthquake q = bigQuake;
+            return q == null ? null : quakeCamera(q, 0, 22.0, 30.0, 60.0);
+        })));
+        STEPS.add(new Step("storms_19r_quake_m10_far", 140, m -> onServer(m, level -> {
+            // Far along the fault, on land, in chunks that weren't loaded when the rupture went by.
+            double[] p = new double[2];
+            farAlong = 600.0;
+            for (double a = 500.0; a <= 1100.0; a += 25.0) {
+                bigQuake.tracePoint(a, 0, p);
+                if (dry(level, p[0], p[1])) {
+                    farAlong = a;
+                    break;
+                }
+            }
+            LOG.info("[autotest] magnitude 10 far: {} blocks along, rupture front at {}", (int) farAlong, (int) bigQuake.ruptureFront);
+            bigQuake.tracePoint(farAlong, 30, p);
+            BlockPos at = BlockPos.containing(p[0], 0, p[1]);
+            level.getChunk(at.getX() >> 4, at.getZ() >> 4);
+            moveTo(level, at.atY(level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, at.getX(), at.getZ())));
+            quakeView = quakeCamera(bigQuake, farAlong, 30.0, 30.0, 40.0);
+        }), atTick(135, m -> onServer(m, level -> {
+            double[] p = new double[2];
+            bigQuake.tracePoint(farAlong, 0, p);
+            LOG.info("[autotest] magnitude 10 abyss {} blocks along, cut when its chunks loaded {}", (int) farAlong, chasmColumn(level, p[0], p[1]));
+            logQuakes(level, "magnitude 10 far");
+        }), m -> quakeView)));
+        STEPS.add(new Step("storms_19r_quake_natural", 620, m -> {
+            command(m, "storms clear");
+            onServer(m, level -> {
+                earthquakeFrequency = StormsConfig.SERVER.earthquakeFrequency.get();
+                StormsConfig.SERVER.earthquakeFrequency.set(100.0);
+                moveTo(level, inland(level, 160.0));
+            });
+        }, atTick(615, m -> onServer(m, level -> {
+            StormsConfig.SERVER.earthquakeFrequency.set(earthquakeFrequency);
+            logQuakes(level, "natural");
+            level.getServer().getCommands().performPrefixedCommand(level.getServer().createCommandSourceStack(), "storms earthquake 4.2");
+            level.getServer().getCommands().performPrefixedCommand(level.getServer().createCommandSourceStack(), "storms list");
+            logQuakes(level, "commanded");
+        }), null)));
+        STEPS.add(new Step("storms_19r_quake_done", 20, m -> command(m, "storms clear"), null));
+
         STEPS.add(new Step("storms_19z_back", 60, m -> {
             command(m, "storms clear");
             command(m, "gamemode spectator @a");

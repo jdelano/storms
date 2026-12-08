@@ -86,7 +86,7 @@ public final class SnowDrifts {
 
     /** Adds one layer of snow on top of a column, if it is open to the sky and below {@code maxLayers}. */
     private static void snowOn(ServerLevel level, int x, int z, int maxLayers) {
-        if (!level.hasChunk(x >> 4, z >> 4)) {
+        if (!LoadedChunks.has(level, x >> 4, z >> 4)) {
             return;
         }
         BlockPos top = level.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING, new BlockPos(x, 0, z));

@@ -52,6 +52,9 @@ public final class QuakeManager {
     private static final int MAX_FALLING = 300;
     /** Ticks a block dropping into a chasm is kept for: by then it has fallen out of sight. */
     private static final int FALLING_LIFETIME = 50;
+    /** At most this many blocks shaken down falling at once. */
+    private static final int MAX_SHAKEN = 200;
+    private static final int SHAKEN_LIFETIME = 200;
     /** How deep the rupture cuts at once as it passes; the rest of the chasm opens after. */
     private static final int FRONT_DEPTH = 20;
     /** Blocks cut from one column at a time while a chasm deepens. */
@@ -59,9 +62,11 @@ public final class QuakeManager {
     /** How far from a player shaking brings blocks down. */
     private static final int SHAKE_RADIUS = 48;
     /** Positions examined around each player per tick in the strongest shaking. */
-    private static final int SHAKE_SAMPLES = 1600;
+    private static final int SHAKE_SAMPLES = 700;
+    /** How far down from the top of a column shaking looks for something with nothing under it. */
+    private static final int SURFACE_SEARCH = 12;
     /** Blocks shaken down per tick, at most. */
-    private static final int MAX_COLLAPSES = 40;
+    private static final int MAX_COLLAPSES = 30;
 
     private final ServerLevel level;
     private final QuakeSavedData data;
@@ -71,6 +76,8 @@ public final class QuakeManager {
     private final LongArrayFIFOQueue pendingChunks = new LongArrayFIFOQueue();
     private final LongOpenHashSet pendingSet = new LongOpenHashSet();
     private final List<Falling> falling = new ArrayList<>();
+    /** Blocks shaken down, still falling. */
+    private final List<Falling> shaken = new ArrayList<>();
     private final double[] point = new double[2];
     private int lastSynced = -1;
 
@@ -111,10 +118,8 @@ public final class QuakeManager {
         data.quakes.clear();
         data.aftershocks.clear();
         data.tsunamis.clear();
-        for (QuakeSavedData.Fault f : data.faults) {
-            f.quake.ruptureFront = 0.5 * f.quake.faultLength();
-            f.opened = null;
-        }
+        // A rupture still running stops where it is; finished chasms stay.
+        data.faults.removeIf(f -> !f.complete());
         deepening.clear();
         data.setDirty();
         sync(true);
@@ -135,6 +140,7 @@ public final class QuakeManager {
         if (q.ruptures() && cfg.faultRupture.get()) {
             QuakeSavedData.Fault fault = new QuakeSavedData.Fault(q);
             fault.footprint = footprint(q);
+            fault.opened = new LongOpenHashSet();
             data.faults.add(fault);
             while (data.faults.size() > QuakeSavedData.MAX_FAULTS) {
                 data.faults.removeFirst();
@@ -177,9 +183,18 @@ public final class QuakeManager {
             if (Double.isNaN(bearing)) {
                 return;
             }
-            // The fault runs on out under the sea; the wave starts where it does.
-            sx += Math.cos(bearing) * 300.0;
-            sz += Math.sin(bearing) * 300.0;
+            // The fault runs on out under the sea: the wave starts a way out from the shore.
+            double cs = Math.cos(bearing);
+            double sn = Math.sin(bearing);
+            double out = 600.0;
+            for (double d = 16.0; d <= 600.0; d += 16.0) {
+                if (storms.isOpenSea(q.x + cs * d, q.z + sn * d)) {
+                    out = d;
+                    break;
+                }
+            }
+            sx += cs * (out + 250.0);
+            sz += sn * (out + 250.0);
         }
         startTsunami(sx, sz, Tsunami.heightFor(q.magnitude));
     }
@@ -246,6 +261,9 @@ public final class QuakeManager {
                 data.setDirty();
             }
         }
+        if (now % 10 == 0) {
+            checkSkipped();
+        }
         deepen(cfg.quakeBlocksPerTick.get());
         carvePendingChunks();
         tickFalling();
@@ -299,6 +317,7 @@ public final class QuakeManager {
         double wide = q.maxHalfWidth();
         if (fault.opened == null) {
             fault.opened = new LongOpenHashSet();
+            fault.resumed = true;
         }
         for (double along = from; along < to; along += 0.5) {
             for (int side = -1; side <= 1; side += 2) {
@@ -310,6 +329,11 @@ public final class QuakeManager {
                     q.tracePoint(s, across, point);
                     int x = (int) Math.floor(point[0]);
                     int z = (int) Math.floor(point[1]);
+                    // A column in a chunk that isn't loaded is cut when it loads.
+                    if (!LoadedChunks.has(level, x >> 4, z >> 4)) {
+                        fault.skipped.add(ChunkPos.pack(x >> 4, z >> 4));
+                        continue;
+                    }
                     if (!fault.opened.add(BlockPos.asLong(x, 0, z))) {
                         continue;
                     }
@@ -322,10 +346,9 @@ public final class QuakeManager {
         }
         q.ruptureFront = to;
         if (to >= half) {
-            fault.opened = null;
             // Chunks that loaded after the front went by still need cutting.
             for (long chunk : fault.footprint) {
-                if (!fault.carvedChunks.contains(chunk) && level.hasChunk(ChunkPos.getX(chunk), ChunkPos.getZ(chunk))) {
+                if (LoadedChunks.has(level, ChunkPos.getX(chunk), ChunkPos.getZ(chunk))) {
                     queueChunk(chunk);
                 }
             }
@@ -339,7 +362,7 @@ public final class QuakeManager {
      * left for {@link #deepen}.
      */
     private void openColumn(Earthquake q, QuakeSavedData.Fault fault, int x, int z, double depth, boolean dramatic) {
-        if (!level.hasChunk(x >> 4, z >> 4)) {
+        if (!LoadedChunks.has(level, x >> 4, z >> 4)) {
             return;
         }
         fault.carvedChunks.add(ChunkPos.pack(x >> 4, z >> 4));
@@ -352,13 +375,17 @@ public final class QuakeManager {
         int ground = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z) - 1;
         int bottom = Math.max(level.getMinY(), ground - (int) Math.ceil(depth) + 1);
         boolean abyss = bottom <= level.getMinY();
-        boolean edge = isEdge(q, x, z);
+        // Block updates only where the blocks beside it are loaded (see LoadedChunks).
+        boolean safe = LoadedChunks.around(level, x, z);
+        boolean edge = safe && isEdge(q, x, z);
         RandomSource random = level.getRandom();
-        int drop = dramatic && falling.size() < MAX_FALLING && nearPlayer(x, z, 96.0) ? 1 + random.nextInt(2) : 0;
-        int frontBottom = Math.max(bottom, top - FRONT_DEPTH);
+        int drop = dramatic && safe && falling.size() < MAX_FALLING && nearPlayer(x, z, 96.0) ? 1 + random.nextInt(2) : 0;
+        // As the rupture tears through, the top of the chasm opens at once; cut later, a few blocks,
+        // and the rest bit by bit.
+        int frontBottom = Math.max(bottom, top - (dramatic ? FRONT_DEPTH : 4));
         for (int y = top - drop; y >= frontBottom; y--) {
             pos.setY(y);
-            cut(pos, edge || y == bottom, abyss);
+            cut(pos, edge || safe && y == bottom, abyss);
         }
         for (int y = top - drop + 1; y <= top; y++) {
             pos.setY(y);
@@ -368,7 +395,7 @@ public final class QuakeManager {
             }
             if (state.hasBlockEntity() || state.getDestroySpeed(level, pos) < 0 || !state.getFluidState().isEmpty()
                 || state.getCollisionShape(level, pos).isEmpty()) {
-                cut(pos, true, abyss);
+                cut(pos, safe, abyss);
                 continue;
             }
             FallingBlockEntity block = FallingBlockEntity.fall(level, pos.immutable(), state);
@@ -377,7 +404,7 @@ public final class QuakeManager {
             falling.add(new Falling(block, level.getGameTime()));
         }
         if (frontBottom > bottom) {
-            deepening.add(new Column(x, z, frontBottom - 1, bottom, edge, abyss));
+            deepening.add(new Column(x, z, frontBottom - 1, bottom, edge, abyss, safe));
         }
     }
 
@@ -401,8 +428,11 @@ public final class QuakeManager {
             return;
         }
         if (state.hasBlockEntity()) {
-            level.destroyBlock(pos, true);
-            return;
+            if (update) {
+                level.destroyBlock(pos, true);
+                return;
+            }
+            Block.dropResources(state, level, pos, level.getBlockEntity(pos));
         }
         level.setBlock(pos, Blocks.AIR.defaultBlockState(), update ? Block.UPDATE_ALL : Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
     }
@@ -412,22 +442,22 @@ public final class QuakeManager {
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
         while (budget > 0 && !deepening.isEmpty()) {
             Column c = deepening.poll();
-            if (!level.hasChunk(c.x >> 4, c.z >> 4)) {
+            if (!LoadedChunks.has(level, c.x >> 4, c.z >> 4)) {
                 continue;
             }
             int stop = Math.max(c.bottom, c.next - DEEPEN_STEP + 1);
             for (int y = c.next; y >= stop; y--) {
                 pos.set(c.x, y, c.z);
-                cut(pos, c.edge || y == c.bottom, c.abyss);
+                cut(pos, c.edge || c.safe && y == c.bottom, c.abyss);
                 budget--;
             }
             if (stop > c.bottom) {
-                deepening.add(new Column(c.x, c.z, stop - 1, c.bottom, c.edge, c.abyss));
+                deepening.add(new Column(c.x, c.z, stop - 1, c.bottom, c.edge, c.abyss, c.safe));
             }
         }
     }
 
-    private record Column(int x, int z, int next, int bottom, boolean edge, boolean abyss) {
+    private record Column(int x, int z, int next, int bottom, boolean edge, boolean abyss, boolean safe) {
     }
 
     private record Falling(FallingBlockEntity entity, long spawned) {
@@ -435,11 +465,17 @@ public final class QuakeManager {
 
     private void tickFalling() {
         long now = level.getGameTime();
-        falling.removeIf(f -> {
+        expire(falling, now, FALLING_LIFETIME);
+        // Anything shaken down that's still falling after this long is falling into an abyss.
+        expire(shaken, now, SHAKEN_LIFETIME);
+    }
+
+    private static void expire(List<Falling> list, long now, int lifetime) {
+        list.removeIf(f -> {
             if (f.entity().isRemoved()) {
                 return true;
             }
-            if (now - f.spawned() > FALLING_LIFETIME) {
+            if (now - f.spawned() > lifetime) {
                 f.entity().discard();
                 return true;
             }
@@ -462,16 +498,37 @@ public final class QuakeManager {
         return chunks;
     }
 
-    /** A chunk has loaded: if a finished fault's chasm runs through it and isn't cut yet, cut it. */
+    /**
+     * A chunk has loaded: if a chasm runs through it where the rupture has already been, and it
+     * isn't cut yet, cut it.
+     */
     public void onChunkLoad(LevelChunk chunk) {
         if (data.faults.isEmpty()) {
             return;
         }
         long key = ChunkPos.pack(chunk.getPos().x(), chunk.getPos().z());
         for (QuakeSavedData.Fault f : data.faults) {
-            if (f.complete() && f.footprint != null && f.footprint.contains(key) && !f.carvedChunks.contains(key)) {
+            if (f.footprint != null && f.footprint.contains(key)
+                && (f.byColumn() || f.complete() && !f.carvedChunks.contains(key))) {
                 queueChunk(key);
                 return;
+            }
+        }
+    }
+
+    /** Chunks the rupture skipped that are loaded now: they're cut. */
+    private void checkSkipped() {
+        for (QuakeSavedData.Fault f : data.faults) {
+            if (f.skipped.isEmpty()) {
+                continue;
+            }
+            var it = f.skipped.iterator();
+            while (it.hasNext()) {
+                long chunk = it.nextLong();
+                if (LoadedChunks.has(level, ChunkPos.getX(chunk), ChunkPos.getZ(chunk))) {
+                    queueChunk(chunk);
+                    it.remove();
+                }
             }
         }
     }
@@ -483,26 +540,40 @@ public final class QuakeManager {
     }
 
     private void carvePendingChunks() {
-        for (int n = 0; n < 2 && !pendingChunks.isEmpty() && deepening.size() < 20000; n++) {
+        for (int n = 0; n < 1 && !pendingChunks.isEmpty() && deepening.size() < 20000; n++) {
             long key = pendingChunks.dequeueLong();
             pendingSet.remove(key);
             int cx = ChunkPos.getX(key);
             int cz = ChunkPos.getZ(key);
-            if (!level.hasChunk(cx, cz)) {
+            if (!LoadedChunks.has(level, cx, cz)) {
                 continue;
             }
             for (QuakeSavedData.Fault f : data.faults) {
-                if (!f.complete() || f.footprint == null || !f.footprint.contains(key) || !f.carvedChunks.add(key)) {
+                if (f.footprint == null || !f.footprint.contains(key)) {
                     continue;
                 }
+                // Column by column if we know which are cut; otherwise the whole chunk, once.
+                boolean byColumn = f.byColumn();
+                if (!byColumn && (!f.complete() || !f.carvedChunks.add(key))) {
+                    continue;
+                }
+                Earthquake q = f.quake;
                 for (int dx = 0; dx < 16; dx++) {
                     for (int dz = 0; dz < 16; dz++) {
                         int x = (cx << 4) + dx;
                         int z = (cz << 4) + dz;
-                        double depth = f.quake.chasmDepthAt(x + 0.5, z + 0.5);
-                        if (depth > 0) {
-                            openColumn(f.quake, f, x, z, depth, false);
+                        double depth = q.chasmDepthAt(x + 0.5, z + 0.5);
+                        if (depth <= 0) {
+                            continue;
                         }
+                        if (byColumn) {
+                            // Ahead of the rupture: it opens these itself when it gets there.
+                            if (Math.abs(q.alongOf(x + 0.5, z + 0.5)) > q.ruptureFront
+                                || !f.opened.add(BlockPos.asLong(x, 0, z))) {
+                                continue;
+                            }
+                        }
+                        openColumn(q, f, x, z, depth, false);
                     }
                 }
                 data.setDirty();
@@ -519,6 +590,7 @@ public final class QuakeManager {
      * cave roofs) falls, and windows break. Returns how many blocks came down.
      */
     private int shakeDown(Earthquake q, int allowed) {
+        allowed = Math.min(allowed, MAX_SHAKEN - shaken.size());
         if (allowed <= 0) {
             return 0;
         }
@@ -538,20 +610,30 @@ public final class QuakeManager {
             for (int i = 0; i < samples && done < allowed; i++) {
                 int x = (int) Math.floor(player.getX()) + random.nextInt(2 * SHAKE_RADIUS + 1) - SHAKE_RADIUS;
                 int z = (int) Math.floor(player.getZ()) + random.nextInt(2 * SHAKE_RADIUS + 1) - SHAKE_RADIUS;
-                if (!level.hasChunk(x >> 4, z >> 4)) {
+                if (!LoadedChunks.has(level, x >> 4, z >> 4)) {
                     continue;
                 }
-                int y;
                 if (random.nextInt(4) != 0) {
-                    // Most of what can come down is near the surface: buildings, bridges, cliffs.
-                    y = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z) - 1 - random.nextInt(24);
+                    // Most of what can come down is near the surface: roofs, bridges, overhangs.
+                    // The first block down from the top with nothing under it.
+                    int top = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z) - 1;
+                    for (int d = 0; d < SURFACE_SEARCH; d++) {
+                        pos.set(x, top - d - 1, z);
+                        BlockState under = level.getBlockState(pos);
+                        if (under.isAir() || under.canBeReplaced()) {
+                            pos.setY(top - d);
+                            if (shakeLoose(pos, now, random)) {
+                                done++;
+                            }
+                            break;
+                        }
+                    }
                 } else {
                     // Under the player: cave and mine roofs.
-                    y = (int) Math.floor(player.getY()) + random.nextInt(33) - 16;
-                }
-                pos.set(x, y, z);
-                if (shakeLoose(pos, now, random)) {
-                    done++;
+                    pos.set(x, (int) Math.floor(player.getY()) + random.nextInt(33) - 16, z);
+                    if (shakeLoose(pos, now, random)) {
+                        done++;
+                    }
                 }
             }
         }
@@ -559,6 +641,9 @@ public final class QuakeManager {
     }
 
     private boolean shakeLoose(BlockPos.MutableBlockPos pos, double intensity, RandomSource random) {
+        if (!LoadedChunks.around(level, pos.getX(), pos.getZ())) {
+            return false;
+        }
         BlockState state = level.getBlockState(pos);
         if (state.isAir() || !state.getFluidState().isEmpty() || state.hasBlockEntity()) {
             return false;
@@ -598,6 +683,7 @@ public final class QuakeManager {
         }
         FallingBlockEntity block = FallingBlockEntity.fall(level, pos.immutable(), state);
         block.setHurtsEntities(1.0F, 20);
+        shaken.add(new Falling(block, level.getGameTime()));
         return true;
     }
 

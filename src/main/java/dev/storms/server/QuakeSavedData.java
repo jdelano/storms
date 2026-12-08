@@ -45,11 +45,27 @@ public final class QuakeSavedData extends SavedData {
         final LongOpenHashSet carvedChunks = new LongOpenHashSet();
         /** Chunks the chasm runs through (worked out from the geometry, not saved). */
         LongOpenHashSet footprint;
-        /** Columns opened while the rupture runs (not saved). */
-        LongOpenHashSet opened = new LongOpenHashSet();
+        /**
+         * Columns cut so far, for a fault that broke since the level loaded (not saved). With it a
+         * chunk the rupture only partly reached can be finished column by column; without it,
+         * after a reload, chunks are cut whole or not at all.
+         */
+        LongOpenHashSet opened;
+        /** Whether the rupture was still running when the level loaded, so {@link #opened} is incomplete. */
+        boolean resumed;
+        /**
+         * Chunks the rupture went through while they weren't loaded (not saved). A chunk can come
+         * back without loading afresh, so they are checked rather than waiting for it to load.
+         */
+        final LongOpenHashSet skipped = new LongOpenHashSet();
 
         Fault(Earthquake quake) {
             this.quake = quake;
+        }
+
+        /** Whether chunks along it can be cut column by column, knowing which columns are done. */
+        boolean byColumn() {
+            return opened != null && !resumed;
         }
 
         boolean complete() {
@@ -70,7 +86,15 @@ public final class QuakeSavedData extends SavedData {
         ListTag faults = tag.getListOrEmpty("faults");
         for (int i = 0; i < faults.size(); i++) {
             CompoundTag f = faults.getCompoundOrEmpty(i);
-            Fault fault = new Fault(readQuake(f));
+            Earthquake q = readQuake(f);
+            // The same quake as in the list above if it is still shaking, so the rupture carries on.
+            for (Earthquake live : data.quakes) {
+                if (live.id == q.id) {
+                    q = live;
+                    break;
+                }
+            }
+            Fault fault = new Fault(q);
             for (long c : f.getLongArray("carved").orElse(new long[0])) {
                 fault.carvedChunks.add(c);
             }

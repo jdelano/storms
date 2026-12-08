@@ -99,7 +99,7 @@ public final class StormManager {
         public double groundHeight(double x, double z) {
             int bx = (int) Math.floor(x);
             int bz = (int) Math.floor(z);
-            if (level.hasChunk(bx >> 4, bz >> 4)) {
+            if (LoadedChunks.has(level, bx >> 4, bz >> 4)) {
                 return level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, bx, bz);
             }
             return level.getSeaLevel() + 1;
@@ -352,7 +352,7 @@ public final class StormManager {
         }
         int x = (int) Math.floor(p[0]);
         int z = (int) Math.floor(p[1]);
-        if (!level.hasChunk(x >> 4, z >> 4)) {
+        if (!LoadedChunks.has(level, x >> 4, z >> 4)) {
             return;
         }
         BlockPos pos = level.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING, new BlockPos(x, 0, z));
@@ -390,7 +390,7 @@ public final class StormManager {
                 for (int i = 0; i < count; i++) {
                     int x = (int) Math.floor(player.getX() + (random.nextDouble() - 0.5) * 24.0);
                     int z = (int) Math.floor(player.getZ() + (random.nextDouble() - 0.5) * 24.0);
-                    if (level.hasChunk(x >> 4, z >> 4) && random.nextDouble() < hailAt(x, z) / hail
+                    if (LoadedChunks.has(level, x >> 4, z >> 4) && random.nextDouble() < hailAt(x, z) / hail
                         && !ChunkWeather.isShielded(level, new BlockPos(x, 0, z))) {
                         Remnants.dropHailstone(level, x, z, random);
                     }

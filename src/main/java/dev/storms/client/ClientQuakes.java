@@ -27,6 +27,8 @@ import net.minecraft.world.phys.Vec3;
 public final class ClientQuakes {
     private static final float[] DUST = {0.55F, 0.5F, 0.44F};
     private static final float[] FOAM = {0.93F, 0.96F, 1.0F};
+    /** The face of the wave: churned-up sea water. */
+    private static final float[] FACE = {0.2F, 0.38F, 0.45F};
     private static List<Earthquake> quakes = List.of();
     private static List<Tsunami> tsunamis = List.of();
     private static double shake;
@@ -249,7 +251,7 @@ public final class ClientQuakes {
         double bearing = Math.atan2(cam.z - t.z, cam.x - t.x);
         double arc = Math.min(Math.PI, 360.0 / front);
         int sea = level.getSeaLevel();
-        int n = (int) (36.0 * amount * Noise.clamp(height / 6.0, 0.4, 1.5) + random.nextDouble());
+        int n = (int) (48.0 * amount * Noise.clamp(height / 6.0, 0.4, 1.5) + random.nextDouble());
         double speed = Tsunami.SPEED;
         for (int i = 0; i < n; i++) {
             double ang = bearing + (random.nextDouble() * 2.0 - 1.0) * arc;
@@ -269,12 +271,20 @@ public final class ClientQuakes {
             if (ground > sea + height) {
                 continue;
             }
-            double crest = sea + height * (0.55 + 0.45 * random.nextDouble());
-            float size = (float) (2.0 + random.nextDouble() * (1.5 + 0.25 * height));
+            // A wall of water from the sea surface up: green-grey sea in its face, white where it
+            // breaks along the top.
+            double up = Math.pow(random.nextDouble(), 0.8);
+            double y = sea - 0.5 + up * height;
+            float foam = (float) Noise.smoothstep(0.45, 0.85, up);
+            float[] color = {
+                FACE[0] + (FOAM[0] - FACE[0]) * foam,
+                FACE[1] + (FOAM[1] - FACE[1]) * foam,
+                FACE[2] + (FOAM[2] - FACE[2]) * foam};
+            float size = (float) (1.5 + random.nextDouble() * (1.0 + 0.2 * height));
             double vx = Math.cos(ang) * speed;
             double vz = Math.sin(ang) * speed;
-            mc.particleEngine.add(new PuffParticle(level, x, crest, z, vx, 0.04 + random.nextDouble() * 0.1, vz,
-                FOAM, 0.7F, size, size * 1.8F, 20 + random.nextInt(25), StormSprites.cloud(random)).keepPace());
+            mc.particleEngine.add(new PuffParticle(level, x, y, z, vx, 0.02 + foam * random.nextDouble() * 0.12, vz,
+                color, 0.75F + 0.15F * (1.0F - foam), size, size * 1.6F, 20 + random.nextInt(25), StormSprites.cloud(random)).keepPace());
         }
     }
 }

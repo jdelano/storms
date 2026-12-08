@@ -18,6 +18,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.WeakHashMap;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.BiomeTags;
@@ -28,6 +29,7 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.LiquidBlockContainer;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.material.FluidState;
 import net.minecraft.tags.FluidTags;
 import net.neoforged.neoforge.common.Tags;
@@ -80,6 +82,17 @@ public final class FloodManager {
 
     // Draining.
     private long[] drainList = new long[0];
+    /** Running water left by a flood, still to be mopped up. */
+    private final LongArrayFIFOQueue mop = new LongArrayFIFOQueue();
+    private final LongOpenHashSet mopQueued = new LongOpenHashSet();
+    /**
+     * Columns drained since the flood went down, with the highest block drained in each: once it
+     * has all gone they are looked over for running water that got away from {@link #mopAround}.
+     */
+    private final Long2IntOpenHashMap drained = new Long2IntOpenHashMap();
+    private long[] lookOver = new long[0];
+    private int lookOverCursor;
+    private long lastDrained;
     private int drainCursor;
     private int budget;
     private int radius;
@@ -144,7 +157,7 @@ public final class FloodManager {
         QuakeManager quakes = QuakeManager.existing(level);
         tsunamis = quakes == null ? List.of() : quakes.tsunamis();
         boolean active = !hurricanes.isEmpty() || !tsunamis.isEmpty();
-        if (!active && data.placed.isEmpty()) {
+        if (!active && data.placed.isEmpty() && mop.isEmpty() && drained.isEmpty()) {
             sweeping = false;
             return;
         }
@@ -163,6 +176,10 @@ public final class FloodManager {
             inlandNext.clear();
         }
         drain(active);
+        if (!active && data.placed.isEmpty()) {
+            lookOver();
+        }
+        mop();
         if (changed && level.getGameTime() % 100 == 0) {
             data.setDirty();
             changed = false;
@@ -306,7 +323,7 @@ public final class FloodManager {
                     }
                     int x = ax + dx;
                     int z = az + dz;
-                    if (!level.hasChunk(x >> 4, z >> 4) || !isSeaSurface(x, z, pos)) {
+                    if (!LoadedChunks.has(level, x >> 4, z >> 4) || !isSeaSurface(x, z, pos)) {
                         continue;
                     }
                     var biome = level.getBiome(pos);
@@ -354,7 +371,8 @@ public final class FloodManager {
     private boolean visit(long c, int d, BlockPos.MutableBlockPos pos) {
         int x = columnX(c);
         int z = columnZ(c);
-        if (!level.hasChunk(x >> 4, z >> 4)) {
+        // Placing water updates the blocks beside it: they must be loaded too.
+        if (!LoadedChunks.around(level, x, z)) {
             return true;
         }
         boolean sea = isSeaSurface(x, z, pos);
@@ -487,7 +505,7 @@ public final class FloodManager {
         return state.is(BlockTags.DIRT) || state.is(BlockTags.SAND) || state.is(BlockTags.BASE_STONE_OVERWORLD)
             || state.is(Tags.Blocks.GRAVELS) || state.is(BlockTags.TERRACOTTA) || state.is(Tags.Blocks.SANDSTONE_BLOCKS)
             || state.is(Tags.Blocks.ORES) || state.is(Tags.Blocks.STONES) || state.is(Blocks.CLAY) || state.is(BlockTags.ICE)
-            || state.is(Blocks.SNOW_BLOCK);
+            || state.is(Blocks.SNOW_BLOCK) || state.is(Blocks.DIRT_PATH) || state.is(Blocks.FARMLAND);
     }
 
     // ------------------------------------------------------------------------------------------
@@ -517,7 +535,7 @@ public final class FloodManager {
             int x = BlockPos.getX(key);
             int y = BlockPos.getY(key);
             int z = BlockPos.getZ(key);
-            if (!level.hasChunk(x >> 4, z >> 4)) {
+            if (!LoadedChunks.has(level, x >> 4, z >> 4)) {
                 continue;
             }
             if (active && y <= keepTop(x, z)) {
@@ -551,9 +569,110 @@ public final class FloodManager {
     private void remove(BlockPos pos) {
         data.placed.remove(pos.asLong());
         changed = true;
-        if (level.getBlockState(pos).is(Blocks.WATER)) {
-            level.setBlock(pos, Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
+        BlockState state = level.getBlockState(pos);
+        if (state.is(Blocks.WATER)) {
+            // Without telling the water round it, or the flood water still there would pour into
+            // the gap as running water and take a long time to dry up.
+            level.setBlock(pos, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
             budget--;
+        } else if (state.hasProperty(BlockStateProperties.WATERLOGGED) && state.getValue(BlockStateProperties.WATERLOGGED)) {
+            // Something came to rest in the flood water and filled with it, a block falling into
+            // it say: the water goes with the flood, or it would run out of the block for ever.
+            level.setBlock(pos, state.setValue(BlockStateProperties.WATERLOGGED, false), Block.UPDATE_CLIENTS);
+            budget--;
+        } else if (state.getFluidState().isSource() && state.getFluidState().is(FluidTags.WATER)) {
+            // Kelp that grew up into the flood water, or a bubble column that rose into it: it
+            // can't stand out of the water, and would keep water running out of it for ever.
+            Block.dropResources(state, level, pos);
+            level.setBlock(pos, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
+            budget--;
+        }
+        long c = column(pos.getX(), pos.getZ());
+        drained.put(c, Math.max(drained.getOrDefault(c, Integer.MIN_VALUE), pos.getY()));
+        lastDrained = level.getGameTime();
+        mopAround(pos);
+    }
+
+    /**
+     * A second before the last of a flood has drained, looks over every column it drained for
+     * running water still there, and mops it up.
+     */
+    private void lookOver() {
+        if (drained.isEmpty() || level.getGameTime() - lastDrained < 20) {
+            return;
+        }
+        if (lookOverCursor >= lookOver.length) {
+            lookOver = drained.keySet().toLongArray();
+            lookOverCursor = 0;
+        }
+        int floor = seaLevel - 1 - HOLLOW_DEPTH;
+        BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+        for (int n = 0; n < COLUMNS_PER_TICK && lookOverCursor < lookOver.length; n++) {
+            long c = lookOver[lookOverCursor++];
+            int top = drained.remove(c);
+            int x = columnX(c);
+            int z = columnZ(c);
+            if (!LoadedChunks.has(level, x >> 4, z >> 4)) {
+                continue;
+            }
+            for (int y = top + 1; y >= floor; y--) {
+                pos.set(x, y, z);
+                BlockState state = level.getBlockState(pos);
+                if (state.is(Blocks.WATER) && !state.getFluidState().isSource() && mopQueued.add(pos.asLong())) {
+                    mop.enqueue(pos.asLong());
+                }
+            }
+        }
+    }
+
+    /**
+     * Running water beside a block the flood has drained from: water that ran out of the flood,
+     * which is mopped up too. Water above sea level that was there before (a lake or a spring) is
+     * told to flow back into the gap; the sea and rivers are left alone, as they were.
+     */
+    private void mopAround(BlockPos pos) {
+        if (!LoadedChunks.around(level, pos.getX(), pos.getZ())) {
+            return;
+        }
+        BlockPos.MutableBlockPos n = new BlockPos.MutableBlockPos();
+        int floor = seaLevel - 1 - HOLLOW_DEPTH;
+        for (Direction d : Direction.values()) {
+            n.setWithOffset(pos, d);
+            long key = n.asLong();
+            if (n.getY() < floor || data.placed.contains(key)) {
+                continue;
+            }
+            BlockState state = level.getBlockState(n);
+            FluidState fluid = state.getFluidState();
+            if (!fluid.is(FluidTags.WATER)) {
+                continue;
+            }
+            if (!fluid.isSource() && state.is(Blocks.WATER)) {
+                if (mopQueued.add(key)) {
+                    mop.enqueue(key);
+                }
+            } else if (n.getY() >= seaLevel) {
+                level.scheduleTick(n.immutable(), fluid.getType(), fluid.getType().getTickDelay(level));
+            }
+        }
+    }
+
+    /** Mops up running water left by a flood, up to this tick's budget. */
+    private void mop() {
+        BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+        while (budget > 0 && !mop.isEmpty()) {
+            long key = mop.dequeueLong();
+            mopQueued.remove(key);
+            pos.set(key);
+            if (!LoadedChunks.has(level, pos.getX() >> 4, pos.getZ() >> 4) || data.placed.contains(key)) {
+                continue;
+            }
+            BlockState state = level.getBlockState(pos);
+            if (state.is(Blocks.WATER) && !state.getFluidState().isSource()) {
+                level.setBlock(pos, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
+                budget--;
+                mopAround(pos);
+            }
         }
     }
 }

@@ -20,8 +20,9 @@ class EarthquakeTest {
         assertEquals(6.0, Earthquake.chasmDepth(7.0), 1e-9);
         assertTrue(Earthquake.chasmDepth(9.0) > 50.0);
         assertTrue(Earthquake.chasmHalfWidth(10.0) > 6.0);
-        // Deep enough at 10 to reach the bottom of the world from the surface (y 70 down to -64).
-        assertTrue(Earthquake.chasmDepth(10.0) * 0.9 > 134.0);
+        // At 10 deeper than the whole world is tall: no bottom.
+        assertTrue(Earthquake.chasmDepth(10.0) > 384.0);
+        assertTrue(Earthquake.chasmDepth(9.5) > Earthquake.chasmDepth(9.0) * 2.0);
         // Shaking lasts seconds for a small one, a minute for a 10.
         assertEquals(4.0, Earthquake.durationSeconds(4.0), 1e-9);
         assertTrue(Earthquake.durationSeconds(10.0) > 60.0);

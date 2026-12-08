@@ -2,7 +2,8 @@
 
 Realistic supercell thunderstorms and tornadoes for **Minecraft 26.1.2** with **NeoForge**, along
 with ordinary rain storms, blizzards in snowy places, sand storms in the desert and hurricanes on
-the coast.
+the coast. The ground isn't safe either: earthquakes up to magnitude 10 split it open, and
+tsunamis and storm surge flood the coast.
 
 Storms roll in across the landscape with a dark base, a slowly rotating wall cloud, rain curtains and
 a towering updraft. Some of them put down tornadoes. A tornado's funnel, wind field and damage all
@@ -69,6 +70,29 @@ swirling dust cloud.
     off from the warm sea, a hurricane loses about half its strength every four minutes and breaks
     up. Its wind strips the leaves off trees, flattens tall grass and flowers and breaks glass, but
     leaves crops and buildings alone.
+- **Earthquakes** on the moment magnitude scale (the modern Richter scale), from 1.0 to 10.0.
+  - Small ones rattle the camera. Big ones shake the land for up to a minute.
+  - Strong shaking brings down whatever has nothing underneath it: ceilings, roofs, bridges,
+    overhangs and cave roofs. Wood gives way at intensity VIII and stone at IX. Glass breaks, and
+    mobs and items are thrown about.
+  - From magnitude 6.5 the fault breaks the surface and tears open across the land, faster than
+    you can run, with the blocks along it dropping in. At 7 it is a crack, at 8 a chasm, at 9 a
+    gorge 50 blocks deep, and at 10 an abyss a dozen blocks across and 2.5 kilometres long that
+    goes right through the bottom of the world.
+  - Aftershocks follow.
+  - Natural earthquakes are rare and mostly small, as in the real world.
+- **Tsunamis.** An earthquake of 6.5 or more in or near the sea sends a tsunami ashore, with a
+  warning of when it will arrive and how high it will be.
+  - Its front races in across the sea as a line of white water, with a roar.
+  - Then the sea rises, a couple of blocks for a 7 and twenty or more for a 9. It pours inland
+    through doorways and under trees and up rivers, holds for a while, and drains back out to sea,
+    carrying anything caught in it. A second, smaller wave follows.
+  - It tears away leaves, plants, glass, fences, doors and, if it's big enough, whole houses.
+- **Storm surge.** A hurricane coming ashore piles the sea up over low-lying coasts: a couple of
+  blocks for a Category 1, six or seven for a Category 5, highest on the storm's right-hand side
+  where its wind blows onshore.
+  - Flood water is real water. It is all remembered and drains away afterwards, so it never leaves
+    new lakes behind.
 - **Effects.**
   - Volumetric clouds, funnel and debris cloud are drawn with depth-sorted, soft-edged sprites, so
     a tornado stays visible on the horizon past your render distance.
@@ -273,11 +297,13 @@ The mod has to be installed on both the client and the server.
 | `/storms blizzard [x y z]` | Starts a blizzard just upwind, heading your way. |
 | `/storms sandstorm [x y z]` | Starts a sand storm whose wall rolls toward you from 400 blocks away. |
 | `/storms hurricane [1..5\|random] [x y z]` | Starts a hurricane of that category, already at full strength, 520 blocks away out to sea (or to the south-east, if there's no sea nearby) and heading your way. Over land it weakens. |
-| `/storms list` | Lists the storms in this dimension. |
+| `/storms earthquake <magnitude> [x y z]` | An earthquake of magnitude 1.0 to 10.0. By default its epicentre is just in front of you, with the fault running across your view, so you can watch the ground split open without falling in. |
+| `/storms tsunami [height] [x y z]` | Sends a tsunami ashore from 400 blocks out to sea: 8 blocks high by default, up to 30. |
+| `/storms list` | Lists the storms, earthquakes and tsunamis in this dimension, and any flood water still to drain. |
 | `/storms info` | Reports the nearest tornado's rating, peak wind, width, distance, motion, life stage, central pressure drop and number of suction vortices. |
 | `/storms wind` | Reports the wind speed where you stand. |
 | `/storms dissipate` | Makes every tornado rope out. |
-| `/storms clear` | Removes all storms immediately. |
+| `/storms clear` | Removes all storms, earthquakes and tsunamis immediately. Flood water drains away. |
 
 The spawning, `dissipate` and `clear` subcommands need operator permission.
 
@@ -340,14 +366,35 @@ Server settings live in `serverconfig/storms-server.toml` (per world). Client se
 - `radarWarningRange` is how close, in blocks, a tornado must come for a radar to warn of it.
 - `sirenRange` is how close a tornado must come for a siren to wail.
 
+**Earthquakes**
+- `naturalEarthquakes` turns natural earthquakes on or off.
+- `earthquakeFrequency` is how many earthquakes of magnitude 3 or more strike near each player in
+  an average Minecraft day (1 by default). Bigger ones are rarer: each step up in magnitude is about
+  eight times rarer.
+- `maxNaturalMagnitude` is the biggest earthquake that strikes naturally (7.0 by default).
+- `faultRupture` lets earthquakes of 6.5 and up tear the ground open.
+- `earthquakeDamage` lets strong shaking bring down unsupported blocks and break glass. Blocks
+  with block entities, such as chests, are never shaken down.
+- `aftershocks` turns aftershocks on or off.
+- `quakeBlocksPerTick` caps how many blocks an opening chasm removes each tick.
+
+**Tsunamis and storm surge**
+- `tsunamis` and `tsunamiMinMagnitude` (6.5 by default) control which earthquakes make tsunamis.
+- `tsunamiDamage` lets a tsunami tear weak blocks out of its way.
+- `stormSurge` lets hurricanes flood the coast.
+- `floodRadius` is how far around each player the land floods (80 blocks by default).
+- `floodBlocksPerTick` caps how many water blocks flooding places or drains each tick.
+
 **Client**
 - `funnelDetail` and `cloudDetail` set particle density. Lower them on slower computers.
 - `debrisParticles` shows or hides small debris chunks.
 - `localWeather` controls the rain, snow, dust and darkening near storms.
-- `cameraShake` turns camera shake on or off.
+- `cameraShake` turns camera shake on or off, for storms and earthquakes alike.
 - `renderDistance` sets how far away tornado effects are drawn.
 
-Blocks in the `storms:tornado_proof` block tag are never damaged. Tearing away a block in
+Blocks in the `storms:tornado_proof` block tag are never damaged by storms, and blocks in
+`storms:quake_proof` (portals, command blocks and the like) are never shaken down, cut through or
+washed away. Tearing away a block in
 `storms:wood_frame` can twist its neighbours: those in `storms:twists_into_log` become twisted
 logs, and those in `storms:twists_into_timber` become twisted timber. Entities in
 `storms:wind_immune` are never moved by the wind; this covers bosses, ghasts and armor stands by
@@ -380,6 +427,23 @@ default.
   on the right of the track. The category comes from the peak sustained wind on the Saffir–Simpson
   scale (Category 1 from 33 m/s, 5 from 70 m/s). The rain bands are logarithmic spirals that turn
   slowly with the storm, and the clouds turn faster the nearer they are to the eye.
+- **Earthquakes.** The magnitude sets everything else, as it does in the real world:
+  - The fault that slips is 10<sup>0.5M − 1.6</sup> blocks long: 80 at magnitude 7, 2.5 km at 10.
+  - The shaking lasts 4·1.6<sup>M − 4</sup> seconds.
+  - Its intensity, on the Modified Mercalli scale, is 1.5M − 1 beside the fault and falls off as
+    2.8·log<sub>10</sub>(1 + R/25) with distance R from the fault, not from the epicentre.
+  - The P wave arrives first at 210 blocks a second, as a light jolt. The S wave follows at 120, with
+    the strong shaking.
+  - The chasm widens 1.85 times and deepens 3 times with each step in magnitude, and from 9 it
+    deepens 9 times a step, so a 10 has no bottom. It pinches out toward the ends of the fault and
+    its walls slope in with depth.
+  - Natural earthquakes follow the Gutenberg–Richter law, and the largest aftershock is about 1.2
+    below the main shock (Båth's law).
+- **Tsunamis** travel at 12 blocks a second and spread in a ring, losing height as 1/√distance.
+  Their height is 2·10<sup>0.5(M − 7)</sup> blocks. On land the water loses a block of height
+  every 20 blocks it runs inland.
+- **Storm surge** is 0.0012·v² blocks for an onshore wind of v m/s, falling to a third of that when
+  the wind blows along the coast or out to sea.
 - **Damage.** Each block's failure speed comes from:
   - indicators like those used in Enhanced Fujita surveys, for common materials;
   - its hardness and blast resistance, for everything else;
@@ -393,8 +457,8 @@ You need a JDK 25.
 ./gradlew build
 ```
 
-The jar ends up in `build/libs/`. Unit tests for the vortex, drag and storm life-cycle physics run
-as part of the build.
+The jar ends up in `build/libs/`. Unit tests for the vortex, drag, storm life-cycle, earthquake,
+tsunami and storm surge physics run as part of the build.
 
 ```bash
 ./gradlew runClient
@@ -430,10 +494,16 @@ That runs an automated in-game check:
    eyewall, its eye and the radar, logging the rain, fog and wind in each and the plants its wind
    flattened. Then it finds the nearest coast, lets storms form there, and logs whether a
    hurricane formed out at sea and is heading for the shore.
-10. It bottles a charged creeper's lightning, strikes an enderman with lightning, and kills the
+10. At the coast it holds a Category 5 hurricane offshore and sends a 10-block tsunami in. It
+    photographs the storm surge, the tsunami's front and the flood, and checks that all the water
+    drains away afterwards. Inland it builds a wooden house and a stone footbridge and sets off
+    earthquakes of magnitude 5, 8 and 10. It photographs the ground splitting open and the abyss,
+    and logs what was shaken down, how deep the chasm goes, the server's tick times, and whether
+    the chasm carries on into chunks loaded later. It also lets an earthquake strike naturally.
+11. It bottles a charged creeper's lightning, strikes an enderman with lightning, and kills the
     charged enderman to check its drops. It also checks that charged endermen can spawn in a
     thunderstorm chunk at night, but not in clear weather.
-11. It logs the simulation state and the frame rate, then quits.
+12. It logs the simulation state and the frame rate, then quits.
 
 Set `STORMS_AUTOTEST_QUICK=1` to skip the tornado photo shoot and test only the controller and the
 creatures. Set `STORMS_AUTOTEST_ONLY` to a comma-separated list of step name prefixes (such as

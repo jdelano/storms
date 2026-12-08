@@ -162,7 +162,7 @@ public final class TornadoDamage {
             double rr = reach * Math.sqrt(random.nextDouble());
             int x = (int) Math.floor(cx + Math.cos(ang) * rr);
             int z = (int) Math.floor(cz + Math.sin(ang) * rr);
-            if (!level.hasChunk(x >> 4, z >> 4)) {
+            if (!LoadedChunks.has(level, x >> 4, z >> 4)) {
                 continue;
             }
             int top = level.getHeight(Heightmap.Types.MOTION_BLOCKING, x, z);

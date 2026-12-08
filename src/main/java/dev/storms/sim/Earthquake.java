@@ -97,12 +97,16 @@ public final class Earthquake {
         return Math.pow(1.85, magnitude - 7.0);
     }
 
-    /** Depth of the chasm in the middle of the fault, blocks (0 below 6.5). */
+    /**
+     * Depth of the chasm in the middle of the fault, blocks (0 below 6.5): 6 at magnitude 7, three
+     * times deeper each step to 54 at 9, then nine times deeper each step, so that from about 9.7
+     * there's no bottom.
+     */
     public static double chasmDepth(double magnitude) {
         if (magnitude < RUPTURE_MAGNITUDE) {
             return 0.0;
         }
-        return 6.0 * Math.pow(3.0, magnitude - 7.0);
+        return 6.0 * Math.pow(3.0, magnitude - 7.0 + Math.max(0.0, magnitude - 9.0));
     }
 
     /** How long the strong shaking lasts, seconds. */

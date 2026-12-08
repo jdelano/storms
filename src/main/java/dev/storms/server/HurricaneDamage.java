@@ -57,7 +57,7 @@ final class HurricaneDamage {
             for (int i = 0; i < SAMPLES; i++) {
                 int x = (int) Math.floor(player.getX() + (random.nextDouble() * 2.0 - 1.0) * REACH);
                 int z = (int) Math.floor(player.getZ() + (random.nextDouble() * 2.0 - 1.0) * REACH);
-                if (!level.hasChunk(x >> 4, z >> 4)) {
+                if (!LoadedChunks.has(level, x >> 4, z >> 4)) {
                     continue;
                 }
                 // Leaves and windows can be well below the top of the column: try a few heights.

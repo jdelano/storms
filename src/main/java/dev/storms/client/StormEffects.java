@@ -373,7 +373,7 @@ public final class StormEffects {
                 rr += height * 0.25;
                 float size = (float) (26 + random.nextDouble() * 18);
                 CloudParticle p = new CloudParticle(level, s, CloudParticle.Kind.EYEWALL, Math.cos(ang) * rr, Math.sin(ang) * rr,
-                    height - 10.0, size, 0.6F + random.nextFloat() * 0.12F, 0.9F + random.nextFloat() * 0.1F,
+                    height - 10.0, size, 0.66F + random.nextFloat() * 0.12F, 0.9F + random.nextFloat() * 0.1F,
                     500 + random.nextInt(400), StormSprites.cloud(random));
                 mc.particleEngine.add(p.countIn(tower));
             }

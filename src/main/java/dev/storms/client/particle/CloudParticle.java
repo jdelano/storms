@@ -190,8 +190,8 @@ public final class CloudParticle extends StormParticle {
             g = 0.8F;
             b = 0.6F;
         } else if (kind == Kind.EYEWALL) {
-            // Grey low down in the rain, bright white near the top.
-            sh *= (float) Noise.clamp(0.72 + dy / 220.0, 0.65, 1.25);
+            // Grey low down in the rain, bright white higher up, where the sun reaches it.
+            sh *= (float) Noise.clamp(0.75 + dy / 150.0, 0.7, 1.45);
         } else if (kind == Kind.TOWER || kind == Kind.ANVIL) {
             sh *= (float) Noise.clamp(0.75 + dy / 300.0, 0.7, 1.2);
         }

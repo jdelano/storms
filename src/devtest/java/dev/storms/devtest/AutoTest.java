@@ -502,6 +502,23 @@ public final class AutoTest {
             dry.isAlive(), String.format("%.2f", dry.getPos().y), (int) ground(m, dx, dz));
     }
 
+    /** How many of the points a natural hurricane's coast check samples round (x, z) are ocean, as "n/37". */
+    private static String seaShare(ServerLevel level, double x, double z) {
+        int[] rings = {96, 240, 480};
+        int[] counts = {8, 12, 16};
+        int sea = level.getBiome(BlockPos.containing(x, level.getSeaLevel(), z)).is(net.minecraft.tags.BiomeTags.IS_OCEAN) ? 1 : 0;
+        for (int ring = 0; ring < rings.length; ring++) {
+            for (int i = 0; i < counts[ring]; i++) {
+                double ang = (i + 0.5 * ring) * Math.PI * 2.0 / counts[ring];
+                if (level.getBiome(BlockPos.containing(x + Math.cos(ang) * rings[ring], level.getSeaLevel(), z + Math.sin(ang) * rings[ring]))
+                    .is(net.minecraft.tags.BiomeTags.IS_OCEAN)) {
+                    sea++;
+                }
+            }
+        }
+        return sea + "/37";
+    }
+
     /** Plants a hurricane's wind can flatten, and trees' leaves, on the surface within 40 blocks of the controller. */
     private static int countPlants(ServerLevel level) {
         int n = 0;
@@ -1389,6 +1406,9 @@ public final class AutoTest {
             if (h != null) {
                 h.x = controller.getX() - 1.05 * h.eyewallRadius();
                 h.z = controller.getZ();
+                // Held still for the photographs, or its eye would cross the controller in a few seconds.
+                h.vx = 0.0;
+                h.vz = 0.0;
             }
         }), atTick(20, m -> onServer(m, level -> {
             for (ServerPlayer sp : level.players()) {
@@ -1443,13 +1463,15 @@ public final class AutoTest {
             double cy = ground(m, cx, cz) + 2.0;
             return new double[]{cx, cy, cz, h.x - h.eyewallRadius(), cy + 60, h.z - 0.4 * h.eyewallRadius()};
         })));
-        STEPS.add(new Step("storms_19y_hurricane_radar", 50, m -> {
+        STEPS.add(new Step("storms_19y_hurricane_radar", 100, m -> {
             onServer(m, level -> {
                 StormState h = StormManager.get(level).storms().stream().findFirst().orElse(null);
                 if (h != null) {
                     // The eye 300 blocks south-west of the radar, so the whole storm is on the screen.
                     h.x = radar.getX() - 210.0;
                     h.z = radar.getZ() + 210.0;
+                    // Moving again, so the radar can show its track.
+                    h.vx = 6.5;
                 }
                 BlockPos at = groundNear(level, 0, 0);
                 LOG.info("[autotest] hurricane ashore: peak {} m/s -> {} m/s, category {}; at the controller precipitationAt={} stormy={} hail={} thundery={}",
@@ -1468,9 +1490,12 @@ public final class AutoTest {
             command(m, "gamemode creative @a");
             coast = null;
             onServer(m, level -> {
-                LOG.info("[autotest] sea near the controller: bearing {}", StormManager.get(level).seawardBearing(controller.getX(), controller.getZ()));
-                var found = level.findClosestBiome3d(b -> b.is(net.minecraft.tags.BiomeTags.IS_OCEAN)
-                    && b.value().getPrecipitationAt(controller, level.getSeaLevel()) == net.minecraft.world.level.biome.Biome.Precipitation.RAIN,
+                LOG.info("[autotest] sea near the controller: share {} bearing {}", seaShare(level, controller.getX(), controller.getZ()),
+                    StormManager.get(level).seawardBearing(controller.getX(), controller.getZ()));
+                // Deep ocean is only ever found in a big ocean, so its shore is a real coast.
+                var found = level.findClosestBiome3d(b -> b.is(net.minecraft.tags.BiomeTags.IS_DEEP_OCEAN)
+                    && b.value().getPrecipitationAt(controller.atY(level.getSeaLevel()), level.getSeaLevel())
+                        == net.minecraft.world.level.biome.Biome.Precipitation.RAIN,
                     controller, 6400, 32, 64);
                 if (found == null) {
                     LOG.warn("[autotest] no ocean within 6400 blocks");
@@ -1499,9 +1524,10 @@ public final class AutoTest {
                     sp.teleportTo(c.getX() + 0.5, y + 1, c.getZ() + 0.5);
                 }
                 coast = c;
-                LOG.info("[autotest] ocean found at {} ({} blocks away); shore at {} biome={} sea bearing {} (from the walk {})", sea,
-                    (int) len, c, level.getBiome(c).unwrapKey().map(k -> k.identifier().toString()).orElse("?"),
-                    StormManager.get(level).seawardBearing(c.getX(), c.getZ()), String.format("%.2f", coastSeaward));
+                LOG.info("[autotest] deep ocean found at {} ({} blocks away); shore at {} biome={} sea share {} bearing {} (from the walk {})",
+                    sea, (int) len, c, level.getBiome(c).unwrapKey().map(k -> k.identifier().toString()).orElse("?"),
+                    seaShare(level, c.getX(), c.getZ()), StormManager.get(level).seawardBearing(c.getX(), c.getZ()),
+                    String.format("%.2f", coastSeaward));
             });
         }, null));
         STEPS.add(new Step("storms_19z_natural_hurricane", 640, m -> onServer(m, level -> {

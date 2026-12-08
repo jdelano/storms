@@ -1,6 +1,7 @@
 # Storms
 
-Realistic supercell thunderstorms and tornadoes for **Minecraft 26.1.2** with **NeoForge**.
+Realistic supercell thunderstorms and tornadoes for **Minecraft 26.1.2** with **NeoForge**, along
+with ordinary rain storms, blizzards in snowy places and sand storms in the desert.
 
 Storms roll in across the landscape with a dark base, a slowly rotating wall cloud, rain curtains and
 a towering updraft. Some of them put down tornadoes. A tornado's funnel, wind field and damage all
@@ -26,6 +27,10 @@ swirling dust cloud.
     and the area they present to the wind.
   - Light things are lifted easily. A cow takes an EF3. Crouching players present less area.
   - Fall damage matches the speed you hit the ground at, and mobs slammed into walls get hurt.
+  - Caught in a strong tornado's core, you're carried up the funnel, circling it, and thrown out of
+    its top. The fall is deadly without an elytra, slow falling or water to land in.
+  - Walls and a roof shelter you. Indoors you stay put until the tornado tears your shelter away,
+    instead of being dragged through the walls.
 - **Structural damage.**
   - Every block fails at a wind speed set by what it's made of: leaves and glass first, then wood,
     then masonry.
@@ -34,6 +39,9 @@ swirling dust cloud.
   - Violent tornadoes strip the turf off the ground.
   - Torn-off blocks become tumbling debris that flies with the wind and injures whatever it hits
     (damage depends on its kinetic energy), then lands to leave a debris field.
+  - Tornadoes leave at most 50 dropped items lying around at once, and those despawn after two
+    minutes, so a big tornado doesn't flood the world with items and make it lag. What spills out
+    of a chest is never thrown away.
 - **Supercell weather.**
   - Rain, thunder and a darkened sky come only near a storm, so you can watch one approach from
     under a clear sky.
@@ -42,6 +50,15 @@ swirling dust cloud.
   - Rain curtains wrap around the back of the circulation.
   - The vanilla cloud layer fades away while a storm is in view, because supercells grow in mostly
     clear air.
+- **More kinds of storm.**
+  - **Rain storms** are the everyday kind: a wide, grey deck with rain falling in heavier cells,
+    gusty wind, and thunder and lightning in about two out of three. They never make hail or
+    tornadoes. They form on top of the supercells, so tornadoes come just as often as before.
+  - **Blizzards** form where it snows. Heavy, wind-driven snow closes the view in to a few blocks,
+    and drifts pile up several layers deep. Under a roof the view clears.
+  - **Sand storms** form over deserts and badlands: a wall of dust 500 to 700 blocks long and 55
+    to 80 high, moving fast. It brings no rain, but a gale hits as the wall arrives, and inside it
+    the air turns brown and you can see only about 16 blocks.
 - **Effects.**
   - Volumetric clouds, funnel and debris cloud are drawn with depth-sorted, soft-edged sprites, so
     a tornado stays visible on the horizon past your render distance.
@@ -53,8 +70,9 @@ swirling dust cloud.
 - **Tornado warnings** in chat when one touches down nearby, with its distance, direction and
   speed.
 - **A weather radar.** A block that shows the storms around it the way a weather service does,
-  with rain and hail, Doppler winds, hook echoes and tornado markers. It sounds an alert and gives
-  off a redstone signal when a tornado comes near.
+  with rain and hail, snow, dust, Doppler winds, hook echoes and tornado markers. It sounds an
+  alert and gives off a redstone signal when a tornado comes near.
+- **A tornado siren.** A block that wails across the land whenever a tornado is near.
 - **Storm remnants and a weather controller.** Storms leave things behind that you can't get any
   other way. Collect them to build a weather controller, a block that sets the weather in its chunk.
 - **Charged Endermen.** Lightning turns an enderman into a tougher, crackling charged enderman,
@@ -65,7 +83,7 @@ swirling dust cloud.
 | Item | How to get it |
 |---|---|
 | **Twisted Logs and Twisted Timber** | Blocks left standing where a tornado tore through wood (see below). Look through what's left of a house or a wood after a tornado. |
-| **Hailstone** | Falls around you while you stand in a storm's hail core, the band of big hail just ahead of the updraft. Hailstones melt after a minute on the ground, so pick them up quickly (and wear a helmet: big hail hurts). |
+| **Hailstone** | Falls around you while you stand in a supercell's hail core, the band of big hail just ahead of the updraft. Hailstones melt after a minute on the ground, so pick them up quickly (and wear a helmet: big hail hurts). Hail that falls into water sinks. |
 | **Bottled Rain** | Stand out in a storm's rain and use an empty glass bottle on the rain, the way you'd collect dragon's breath. Ordinary rain doesn't count: it has to be a supercell's rain core, a thunderstorm, or a chunk whose weather controller is set to thunderstorm. Using the bottle on water still fills it with water. |
 | **Lightning in a Bottle** | Use an empty glass bottle on a charged creeper (one that's been struck by lightning). The bottle takes its charge, and the creeper, now an ordinary creeper, comes after you. Get away before it blows up! |
 | **Charged Ender Pearl** | Dropped by a charged enderman when a player kills it (see below). |
@@ -135,7 +153,7 @@ Crafting it takes two steps.
 | Charged Ender Pearl | Storm Core | Charged Ender Pearl |
 | Netherite Ingot | Heart of the Sea | Netherite Ingot |
 
-Place it anywhere in a chunk and use it to open its controls. Click one of the four weather cards
+Place it anywhere in a chunk and use it to open its controls. Click one of the five weather cards
 to choose the chunk's weather. The setting in use has a gold outline, and pointing at a card
 explains what it does.
 - **Natural:** the controller is off and the chunk has the world's weather.
@@ -147,6 +165,8 @@ explains what it does.
 - **Thunderstorm:** rain plus a lightning strike somewhere in the chunk every 12 seconds or so.
   Lightning starts fires, so put up a lightning rod to catch it. Rods in or near the chunk attract
   the strikes. A thunderstorm chunk also counts as storm rain for bottling.
+- **Snowstorm:** heavy snow in the chunk, even in a warm biome. It drifts deep, still water
+  freezes, and you can barely see a few blocks.
 
 **Calling a tornado.** The bottom of the controls calls a tornado to watch, of any strength you
 like. First pick its rating from the row of coloured chips, EF0 (blue, the weakest) to EF5
@@ -183,6 +203,8 @@ The buttons on the right switch between two views and three ranges (256, 512 or 
 the edge):
 - **Rain** shows how hard it rains, in the colours weather services use. Blue is drizzle, green is
   rain, yellow and orange are heavy rain, red is a downpour, and pink, purple and white are hail.
+  Snow has a scale of its own in pale to deep blue, and blowing dust one in tan to brown: a sand
+  storm shows as a long brown arc, sharpest along its leading edge.
   A supercell's rain curls round its spinning updraft into a hook, the "hook echo", with a clear
   notch beside it where warm air flows in. A strong tornado lofts so much debris that it shows as a
   small, bright "debris ball" at the hook's tip. The colours are measured in dBZ: how strongly the
@@ -204,6 +226,19 @@ signal. The signal starts at 1 at the edge of the warning range and rises to 15 
 closes in, so it can drive lamps, a note-block siren, or a door to the storm cellar. If its screen
 is open, a warning flashes across the top and it beeps.
 
+## The tornado siren
+
+| | | |
+|---|---|---|
+| Iron Ingot | Note Block | Iron Ingot |
+| Note Block | Weather Radar | Note Block |
+| Iron Ingot | Redstone Dust | Iron Ingot |
+
+A yellow siren on a pole. When a tornado comes within 320 blocks, it winds up and wails, rising and
+falling, over and over until the tornado has gone, and its lamp turns. Players within about 190
+blocks hear it, and those nearby get a "Take shelter!" warning on screen. A redstone signal sets it
+off too, so you can sound it by hand or test it. Use it to silence it, and again to arm it.
+
 All textures, sounds and the logo are generated procedurally by `tools/generate_assets.py`.
 
 ## Installing
@@ -222,6 +257,9 @@ The mod has to be installed on both the client and the server.
 |---|---|
 | `/storms tornado [EF0..EF5\|random] [x y z]` | Touches down a tornado. By default it appears 140 blocks in front of you and heads your way. |
 | `/storms supercell [x y z]` | Starts a developing supercell, which may later produce tornadoes on its own. |
+| `/storms rainstorm [x y z]` | Starts an ordinary rain storm just upwind, heading your way. |
+| `/storms blizzard [x y z]` | Starts a blizzard just upwind, heading your way. |
+| `/storms sandstorm [x y z]` | Starts a sand storm whose wall rolls toward you from 400 blocks away. |
 | `/storms list` | Lists the storms in this dimension. |
 | `/storms info` | Reports the nearest tornado's rating, peak wind, width, distance, motion, life stage, central pressure drop and number of suction vortices. |
 | `/storms wind` | Reports the wind speed where you stand. |
@@ -246,6 +284,12 @@ Server settings live in `serverconfig/storms-server.toml` (per world). Client se
 - `efWeights` and `maxEF` control how strong natural tornadoes are. The defaults favour exciting
   tornadoes. Set `efWeights` to `[55, 30, 10, 3.5, 1, 0.1]` for real-world odds.
 - `tornadoWarnings` turns the chat warnings on or off.
+- `naturalRainstorms` and `rainstormFrequency` control ordinary rain storms. They form at
+  `rainstormFrequency` (3 by default) times the supercells' chances, and don't count toward
+  `maxStormsPerDimension`'s cap on the others.
+- `naturalBlizzards` and `naturalSandstorms` let blizzards form in snowy places and sand storms in
+  deserts and badlands, in place of supercells.
+- `blizzardSnowDepth` is how many layers of snow a blizzard piles up (8 make a full block).
 
 **Damage**
 - `blockDamage` turns block damage on or off.
@@ -253,6 +297,7 @@ Server settings live in `serverconfig/storms-server.toml` (per world). Client se
 - `damageBlockEntities` is off by default, so chests, furnaces, beds and signs are safe.
 - `maxDebrisEntities` caps the number of flying debris blocks.
 - `debrisPlaceChance` and `debrisDropChance` control what happens to debris when it lands.
+- `maxTornadoDrops` caps the dropped items tornadoes may leave lying around (50 by default).
 - `twistChance` is the chance that each log or planks block attached to a wooden block a tornado
   tears away is twisted where it stands.
 
@@ -272,13 +317,14 @@ Server settings live in `serverconfig/storms-server.toml` (per world). Client se
 - `controllerMaxEF` is the strongest tornado a controller can call, from 0 (EF0) to 5 (EF5,
   the default).
 
-**Weather radar**
+**Weather radars and tornado sirens**
 - `radarWarningRange` is how close, in blocks, a tornado must come for a radar to warn of it.
+- `sirenRange` is how close a tornado must come for a siren to wail.
 
 **Client**
 - `funnelDetail` and `cloudDetail` set particle density. Lower them on slower computers.
 - `debrisParticles` shows or hides small debris chunks.
-- `localWeather` controls the rain and darkening near storms.
+- `localWeather` controls the rain, snow, dust and darkening near storms.
 - `cameraShake` turns camera shake on or off.
 - `renderDistance` sets how far away tornado effects are drawn.
 
@@ -304,6 +350,11 @@ default.
   - This is integrated implicitly, so even very light objects stay stable.
   - It is scaled to Minecraft's gravity, so terminal velocities match real ones.
   - It replaces vanilla's air friction while an entity is airborne.
+- **Lift.** Drag alone can't carry a person up a tornado: the spin far outstrips the updraft, so it
+  would only whirl them round and fling them out sideways. What lifts things in a real tornado is
+  the inflow converging into the core and turning upward. A body in a strong tornado's core is
+  steered up a slow helix round the axis, at about a third of the core's updraft, and the outflow
+  near the top of the funnel throws it clear.
 - **Damage.** Each block's failure speed comes from:
   - indicators like those used in Enhanced Fujita surveys, for common materials;
   - its hardness and blast resistance, for everything else;
@@ -343,16 +394,21 @@ That runs an automated in-game check:
 6. It opens the controller's screen and clicks it the way a player would. It picks a weather
    setting and EF5, and checks that one click on the tornado button does nothing and the second
    calls a tornado. It logs the called tornado's rating and how far away it touched down.
-7. It places a weather radar with a redstone lamp beside it, and checks that the called tornado
-   sets off the radar's warning and lights the lamp. Then it photographs the radar's screen in
-   both views.
-8. It bottles a charged creeper's lightning, strikes an enderman with lightning, and kills the
+7. It places a weather radar with a redstone lamp beside it, and a tornado siren, and checks that
+   the called tornado sets off the radar's warning, lights the lamp and sounds the siren. Then it
+   photographs the radar's screen in both views.
+8. It grows a blizzard, a rain storm and a sand storm over the controller, and photographs each
+   from inside, from outside and on the radar. It lets storms form naturally, over its own land and
+   over a patch turned to desert, and logs which kinds formed. It also drops hail into a pool to
+   check it sinks.
+9. It bottles a charged creeper's lightning, strikes an enderman with lightning, and kills the
    charged enderman to check its drops. It also checks that charged endermen can spawn in a
    thunderstorm chunk at night, but not in clear weather.
-9. It logs the simulation state and the frame rate, then quits.
+10. It logs the simulation state and the frame rate, then quits.
 
 Set `STORMS_AUTOTEST_QUICK=1` to skip the tornado photo shoot and test only the controller and the
-creatures.
+creatures. Set `STORMS_AUTOTEST_ONLY` to a comma-separated list of step name prefixes (such as
+`storms_19p,storms_19w`) to run just those steps and the ones that set them up.
 
 The harness lives in `src/devtest` and is never packaged into the mod jar.
 

@@ -25,6 +25,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.tags.BiomeTags;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LightningBolt;
@@ -34,6 +35,7 @@ import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.common.Tags;
 import net.neoforged.neoforge.network.PacketDistributor;
 import org.jspecify.annotations.Nullable;
 
@@ -137,6 +139,13 @@ public final class StormManager {
 
     public StormState createRainstorm(double x, double z, double heading) {
         StormState s = StormLifecycle.createRainstorm(data.nextId(), level.getRandom().nextLong(), x, z, heading, environment);
+        data.storms.add(s);
+        data.setDirty();
+        return s;
+    }
+
+    public StormState createSandstorm(double x, double z, double heading) {
+        StormState s = StormLifecycle.createSandstorm(data.nextId(), level.getRandom().nextLong(), x, z, heading, environment);
         data.storms.add(s);
         data.setDirty();
         return s;
@@ -457,6 +466,12 @@ public final class StormManager {
             }
             return;
         }
+        if (desertClimate(target.blockPosition())) {
+            if (cfg.naturalSandstorms.get()) {
+                spawnSandstormNear(target);
+            }
+            return;
+        }
         if (!suitableClimate(target.blockPosition())) {
             return;
         }
@@ -505,6 +520,29 @@ public final class StormManager {
         double z = target.getZ() - fz * dist - fx * offset;
         StormState s = createRainstorm(x, z, heading);
         Storms.LOGGER.debug("Rain storm {} forming at {}, {} in {}", s.id, (int) x, (int) z, level.dimension().identifier());
+    }
+
+    /**
+     * A sand storm rolls in from any direction, far enough off that its wall can be seen coming
+     * across the desert before it arrives.
+     */
+    private void spawnSandstormNear(ServerPlayer target) {
+        var random = level.getRandom();
+        double heading = random.nextDouble() * Math.PI * 2.0;
+        double dist = 480.0 + random.nextDouble() * 160.0;
+        double offset = (random.nextDouble() - 0.5) * 240.0;
+        double fx = Math.cos(heading);
+        double fz = Math.sin(heading);
+        double x = target.getX() - fx * dist + fz * offset;
+        double z = target.getZ() - fz * dist - fx * offset;
+        StormState s = createSandstorm(x, z, heading);
+        Storms.LOGGER.debug("Sand storm {} forming at {}, {} in {}", s.id, (int) x, (int) z, level.dimension().identifier());
+    }
+
+    /** Deserts and badlands. */
+    private boolean desertClimate(BlockPos pos) {
+        var biome = level.getBiome(pos);
+        return biome.is(Tags.Biomes.IS_DESERT) || biome.is(BiomeTags.IS_BADLANDS);
     }
 
     /** Wherever the biome's weather falls as rain, at any temperature. */

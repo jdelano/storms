@@ -39,6 +39,7 @@ public final class StormsConfig {
         public final ModConfigSpec.BooleanValue tornadoWarnings;
         public final ModConfigSpec.BooleanValue naturalBlizzards;
         public final ModConfigSpec.BooleanValue naturalRainstorms;
+        public final ModConfigSpec.BooleanValue naturalSandstorms;
         public final ModConfigSpec.DoubleValue rainstormFrequency;
         public final ModConfigSpec.IntValue blizzardSnowDepth;
 
@@ -99,6 +100,9 @@ public final class StormsConfig {
             naturalBlizzards = b.comment("Whether blizzards form naturally near players in snowy places. They use the same spawn chances",
                     "as supercells, which form in warmer places instead.")
                 .define("naturalBlizzards", true);
+            naturalSandstorms = b.comment("Whether sand storms form naturally near players in deserts and badlands. They use the same spawn",
+                    "chances as supercells, which form in greener places instead.")
+                .define("naturalSandstorms", true);
             naturalRainstorms = b.comment("Whether ordinary rain storms form naturally near players: rain, some thunder and lightning, gusty",
                     "wind, but no hail or tornadoes. They form on top of the supercells and don't count toward their maximum, so",
                     "tornadoes come just as often either way.")

@@ -41,6 +41,10 @@ import org.jspecify.annotations.Nullable;
  * closes the fog in to a few blocks: a whiteout. A chunk held in a snowstorm does the same while
  * the camera is in or near it. Under a roof, out of the wind, the view clears.
  *
+ * <p>A sand storm brings no rain, but inside its wall of dust the fog closes in and turns brown,
+ * dark at the wall and lighter further back: a brownout. Fine dust gets in everywhere, so a roof
+ * only thins it.
+ *
  * <p>The flat vanilla cloud layer fades out while a storm is in view. Supercells grow in air that
  * is mostly clear, and the layer would otherwise cut through the storm's tower, whose soft
  * sprites can't hide clouds that are drawn after them.
@@ -80,6 +84,12 @@ public final class LocalWeather {
     private static double whiteout;
     /** How far you can see in the thickest whiteout, in blocks. */
     private static final float WHITEOUT_VIEW = 14.0F;
+    /** 0..1 dust from a sand storm at the camera, before shelter. */
+    private static double sandDust;
+    /** 0..1 how much blowing sand and dust hides the view. */
+    private static double brownout;
+    /** How far you can see in the thickest dust, in blocks. */
+    private static final float BROWNOUT_VIEW = 16.0F;
     /** Brown-grey of a debris cloud seen from inside. */
     private static final float[] DUST_COLOR = {0.4F, 0.35F, 0.3F};
 
@@ -90,7 +100,6 @@ public final class LocalWeather {
         return windSpeed;
     }
 
-    /** How far the vanilla cloud layer is faded out, from 0 (not at all) to 1 (gone). */
     /** The wind at the camera from nearby storms, m/s (x, y, z). Don't modify it. */
     public static double[] wind() {
         return WIND;
@@ -106,6 +115,17 @@ public final class LocalWeather {
         return Math.max(blizzardSnow, controlledSnow) * exposure;
     }
 
+    /** 0..1 how much blowing sand hides the view at the camera. */
+    public static double brownout() {
+        return brownout;
+    }
+
+    /** 0..1 sand storm dust at the camera, out in the open. */
+    public static double sandDust() {
+        return sandDust;
+    }
+
+    /** How far the vanilla cloud layer is faded out, from 0 (not at all) to 1 (gone). */
     public static double cloudFade() {
         return cloudFade;
     }
@@ -144,6 +164,8 @@ public final class LocalWeather {
             controlledSnow = 0;
             blizzardSnow = 0;
             whiteout = 0;
+            sandDust = 0;
+            brownout = 0;
             clear = 0;
             ambientRain = 0;
             if (level != null) {
@@ -161,11 +183,18 @@ public final class LocalWeather {
         double nearestRumble = 0;
         double targetCloudFade = 0;
         double targetSnow = 0;
+        double targetSand = 0;
         double range = StormsConfig.CLIENT.renderDistance.get();
         for (StormState s : ClientStormManager.storms()) {
             double ds = Math.hypot(s.x - cam.x, s.z - cam.z) - s.radius;
             double grown = Noise.smoothstep(0.05, 0.35, s.intensity);
             targetCloudFade = Math.max(targetCloudFade, grown * (1.0 - Noise.smoothstep(range, range + 500.0, ds)));
+            if (s.isSandstorm()) {
+                // Dust, not rain: it thins out toward the top of the wall.
+                double low = 1.0 - Noise.smoothstep(s.cloudBaseY - 35.0, s.cloudBaseY + 5.0, cam.y);
+                targetSand = Math.max(targetSand, s.dustAt(cam.x, cam.z) * low);
+                continue;
+            }
             double coverage = s.coverageAt(cam.x, cam.z);
             double precipitation = s.rainAt(cam.x, cam.z);
             targetRain = Math.max(targetRain, Math.max(precipitation, 0.22 * coverage));
@@ -200,6 +229,8 @@ public final class LocalWeather {
         rain += (float) ((targetRain - rain) * 0.03);
         thunder += (float) ((targetThunder - thunder) * 0.02);
         blizzardSnow += (float) ((targetSnow - blizzardSnow) * 0.03);
+        // The wall arrives all at once: the dust thickens fast and clears slowly.
+        sandDust += (targetSand - sandDust) * (targetSand > sandDust ? 0.08 : 0.03);
         tickControllers(level, cam);
         tickWhiteout(level, cam);
         dust += (nearestDust - dust) * 0.15;
@@ -280,6 +311,9 @@ public final class LocalWeather {
         double snow = Math.max(Noise.smoothstep(0.1, 0.8, blizzardSnow), 0.9 * controlledSnow) * (1.0F - clear);
         double target = snow * exposure;
         whiteout += (target - whiteout) * 0.05;
+        // Dust drifts indoors too, so a roof only thins it.
+        double sand = Noise.smoothstep(0.05, 0.75, sandDust) * (1.0F - clear) * (0.4 + 0.6 * exposure);
+        brownout += (sand - brownout) * 0.06;
     }
 
     /**
@@ -358,6 +392,14 @@ public final class LocalWeather {
             fog.skyEnd = closeIn(fog.skyEnd, WHITEOUT_VIEW * 1.5F, w);
             fog.cloudEnd = closeIn(fog.cloudEnd, WHITEOUT_VIEW * 2.0F, w);
         }
+        if (brownout >= 0.01) {
+            float b = (float) brownout;
+            FogData fog = event.getFogData();
+            event.setFarPlaneDistance(closeIn(event.getFarPlaneDistance(), BROWNOUT_VIEW, b));
+            event.setNearPlaneDistance(Math.min(event.getNearPlaneDistance(), Noise.lerpF(event.getNearPlaneDistance(), -4.0F, b)));
+            fog.skyEnd = closeIn(fog.skyEnd, BROWNOUT_VIEW * 1.5F, b);
+            fog.cloudEnd = closeIn(fog.cloudEnd, BROWNOUT_VIEW * 2.0F, b);
+        }
         if (dust < 0.01) {
             return;
         }
@@ -389,6 +431,20 @@ public final class LocalWeather {
             event.setRed(Noise.lerpF(event.getRed(), grey * 0.95F, w));
             event.setGreen(Noise.lerpF(event.getGreen(), grey * 0.97F, w));
             event.setBlue(Noise.lerpF(event.getBlue(), grey, w));
+        }
+        if (brownout >= 0.01) {
+            // Sunlight through dust: tan at the edges, a deep orange-brown inside the wall, and
+            // only as bright as the day allows.
+            float brightest = Math.max(event.getRed(), Math.max(event.getGreen(), event.getBlue()));
+            float light = Math.min(1.0F, brightest * 1.25F + 0.06F);
+            float b = (float) Math.min(1.0, brownout * 1.3);
+            float thick = (float) Noise.smoothstep(0.3, 0.95, sandDust);
+            float red = Noise.lerpF(0.82F, 0.58F, thick) * light;
+            float green = Noise.lerpF(0.64F, 0.37F, thick) * light;
+            float blue = Noise.lerpF(0.42F, 0.19F, thick) * light;
+            event.setRed(Noise.lerpF(event.getRed(), red, b));
+            event.setGreen(Noise.lerpF(event.getGreen(), green, b));
+            event.setBlue(Noise.lerpF(event.getBlue(), blue, b));
         }
         if (dust < 0.01) {
             return;

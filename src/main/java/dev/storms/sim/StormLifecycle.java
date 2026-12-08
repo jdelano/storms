@@ -129,6 +129,38 @@ public final class StormLifecycle {
         return s;
     }
 
+    /**
+     * Creates a developing sand storm: a wall of dust 500 to 700 blocks long, moving fast, that
+     * rises 55 to 80 blocks above the ground.
+     *
+     * @param heading direction of motion in radians (0 = +x east, π/2 = +z south)
+     */
+    public static StormState createSandstorm(int id, long seed, double x, double z, double heading, Environment env) {
+        RandomGenerator r = env.random();
+        Settings cfg = env.settings();
+        StormState s = new StormState();
+        s.kind = StormKind.SANDSTORM;
+        s.id = id;
+        s.seed = seed;
+        s.x = x;
+        s.z = z;
+        double speed = (9.0 + 6.0 * r.nextDouble()) * cfg.speedMultiplier();
+        s.vx = Math.cos(heading) * speed;
+        s.vz = Math.sin(heading) * speed;
+        s.cloudBaseY = sandstormTop(env.groundHeight(x, z), r.nextDouble());
+        s.radius = (240.0 + 110.0 * r.nextDouble()) * Math.sqrt(cfg.sizeMultiplier());
+        s.precipitation = 1.0;
+        s.phase = StormPhase.DEVELOPING;
+        s.phaseDuration = scaled(300 + r.nextInt(300), cfg.lifetimeMultiplier());
+        s.intensity = 0.05;
+        return s;
+    }
+
+    /** The top of a sand storm's wall of dust (kept as its cloud base): 55 to 80 blocks up. */
+    static double sandstormTop(double ground, double rnd) {
+        return Noise.clamp(Math.max(ground, 63.0) + 55.0 + 25.0 * rnd, 100.0, 280.0);
+    }
+
     /** A rain storm's base is lower than a supercell's: 48 to 62 blocks up. */
     static double rainstormCloudBase(double ground, double rnd) {
         return Noise.clamp(Math.max(ground, 63.0) + 48.0 + 14.0 * rnd, 95.0, 260.0);
@@ -271,6 +303,7 @@ public final class StormLifecycle {
             double target = switch (s.kind) {
                 case BLIZZARD -> blizzardCloudBase(ground, rnd);
                 case RAINSTORM -> rainstormCloudBase(ground, rnd);
+                case SANDSTORM -> sandstormTop(ground, rnd);
                 default -> targetCloudBase(ground, rnd);
             };
             s.cloudBaseY += (target - s.cloudBaseY) * 0.05;
@@ -287,6 +320,7 @@ public final class StormLifecycle {
                     s.phaseDuration = switch (s.kind) {
                         case BLIZZARD -> scaled(9000 + r.nextInt(12000), cfg.lifetimeMultiplier());
                         case RAINSTORM -> scaled(3000 + r.nextInt(5000), cfg.lifetimeMultiplier());
+                        case SANDSTORM -> scaled(2400 + r.nextInt(3600), cfg.lifetimeMultiplier());
                         default -> scaled(4200 + r.nextInt(6000), cfg.lifetimeMultiplier());
                     };
                 }
@@ -297,6 +331,8 @@ public final class StormLifecycle {
                     case BLIZZARD -> Noise.clamp(0.82 + 0.18 * Noise.smooth(s.seed + 11, s.age / 300.0), 0.0, 1.0);
                     // A rain storm waxes and wanes as its cells grow and rain themselves out.
                     case RAINSTORM -> Noise.clamp(0.78 + 0.2 * Noise.smooth(s.seed + 11, s.age / 300.0), 0.0, 1.0);
+                    // A sand storm gusts harder and eases as its outflow surges.
+                    case SANDSTORM -> Noise.clamp(0.85 + 0.15 * Noise.smooth(s.seed + 11, s.age / 200.0), 0.0, 1.0);
                     default -> Noise.clamp(0.9 + 0.1 * Noise.smooth(s.seed + 11, s.age / 400.0), 0.0, 1.0);
                 };
                 if (s.kind.rotates() && s.tornado == null && s.tornadoCooldown <= 0 && cfg.tornadoChance() > 0) {

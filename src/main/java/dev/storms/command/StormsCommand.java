@@ -27,6 +27,7 @@ import net.minecraft.world.phys.Vec3;
  * /storms supercell [location]                    start a developing supercell that may produce tornadoes
  * /storms blizzard [location]                     start a blizzard (default: just upwind, heading your way)
  * /storms rainstorm [location]                    start an ordinary rain storm (default: just upwind, heading your way)
+ * /storms sandstorm [location]                    start a sand storm (default: a few hundred blocks off, heading your way)
  * /storms list                                    list storms in this dimension
  * /storms info                                    details of the nearest tornado
  * /storms wind                                    wind speed where you stand
@@ -70,6 +71,11 @@ public final class StormsCommand {
                 .executes(c -> rainstorm(c, null))
                 .then(Commands.argument("location", Vec3Argument.vec3())
                     .executes(c -> rainstorm(c, Vec3Argument.getVec3(c, "location")))))
+            .then(Commands.literal("sandstorm")
+                .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+                .executes(c -> sandstorm(c, null))
+                .then(Commands.argument("location", Vec3Argument.vec3())
+                    .executes(c -> sandstorm(c, Vec3Argument.getVec3(c, "location")))))
             .then(Commands.literal("dissipate")
                 .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
                 .executes(StormsCommand::dissipate))
@@ -172,6 +178,22 @@ public final class StormsCommand {
         StormState s = manager.createRainstorm(at.x, at.z, heading);
         final Vec3 where = at;
         source.sendSuccess(() -> Component.translatable("storms.command.rainstorm", s.id, (int) where.x, (int) where.z), true);
+        return 1;
+    }
+
+    private static int sandstorm(CommandContext<CommandSourceStack> c, Vec3 location) throws CommandSyntaxException {
+        CommandSourceStack source = c.getSource();
+        StormManager manager = manager(source);
+        Vec3 origin = source.getPosition();
+        // From the south-west, far enough off to watch its wall come in.
+        double heading = -Math.PI / 4.0;
+        Vec3 at = location;
+        if (at == null) {
+            at = origin.add(-Math.cos(heading) * 420.0, 0, -Math.sin(heading) * 420.0);
+        }
+        StormState s = manager.createSandstorm(at.x, at.z, heading);
+        final Vec3 where = at;
+        source.sendSuccess(() -> Component.translatable("storms.command.sandstorm", s.id, (int) where.x, (int) where.z), true);
         return 1;
     }
 

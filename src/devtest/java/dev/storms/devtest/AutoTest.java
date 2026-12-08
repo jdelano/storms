@@ -115,6 +115,8 @@ public final class AutoTest {
     private static Vec3 cowOutsideStart;
     private static int stormsBeforeCall;
     private static double naturalChance;
+    private static BlockPos hailPool;
+    private static String controllerBiome;
     /** The tornado siren beside the first tornado's path. */
     private static BlockPos siren;
     /** Cows set in the tornado's path to be carried up the funnel. */
@@ -447,6 +449,47 @@ public final class AutoTest {
         LOG.info("[autotest] {}: block={} chunkMode={} serverStorms={}", what,
             level.getBlockState(controller).getValue(WeatherControllerBlock.MODE), ChunkWeather.modeAt(level, controller),
             StormManager.get(level).storms().size());
+    }
+
+    /** On the ground at the controller, looking east. */
+    private static double[] atController(Minecraft m) {
+        if (controller == null) {
+            return null;
+        }
+        double cx = controller.getX() + 0.5;
+        double cz = controller.getZ() + 0.5;
+        double cy = ground(m, cx, cz) + 1.6;
+        return new double[]{cx, cy, cz, cx + 30, cy + 10, cz};
+    }
+
+    /** Drops a hailstone into the test pool and another onto dry ground beside it, and logs what becomes of each. */
+    private static void dropHail(Minecraft m) {
+        net.minecraft.client.multiplayer.ClientLevel cl = m.level;
+        double wx = hailPool.getX() + 0.5;
+        double wz = hailPool.getZ() + 0.5;
+        double dx = hailPool.getX() + 3.5;
+        double dz = hailPool.getZ() + 0.5;
+        var wet = new dev.storms.client.particle.HailParticle(cl, wx, ground(m, wx, wz) + 4.0, wz, 0.0, -1.2, 0.0,
+            dev.storms.client.particle.StormSprites.hail(cl.getRandom()));
+        var dry = new dev.storms.client.particle.HailParticle(cl, dx, ground(m, dx, dz) + 4.0, dz, 0.0, -1.2, 0.0,
+            dev.storms.client.particle.StormSprites.hail(cl.getRandom()));
+        int sank = -1;
+        double lowestWet = Double.MAX_VALUE;
+        for (int i = 0; i < 25; i++) {
+            if (wet.isAlive()) {
+                wet.tick();
+                lowestWet = Math.min(lowestWet, wet.getPos().y);
+                if (!wet.isAlive() && sank < 0) {
+                    sank = i;
+                }
+            }
+            if (dry.isAlive()) {
+                dry.tick();
+            }
+        }
+        LOG.info("[autotest] hail over water: water at the pool={} sank at tick {} (lowest y {}, surface {}); over dry ground alive={} at y {} (ground {})",
+            cl.getFluidState(hailPool.below()).getType(), sank, String.format("%.2f", lowestWet), hailPool.getY(),
+            dry.isAlive(), String.format("%.2f", dry.getPos().y), (int) ground(m, dx, dz));
     }
 
     private static BlockPos groundNear(ServerLevel level, int dx, int dz) {
@@ -1119,6 +1162,145 @@ public final class AutoTest {
                     StormsConfig.SERVER.maxStormsPerDimension.get());
             });
         }, null));
+
+        // A sand storm: its wall coming in, seen side on, from inside it, and on the radar.
+        STEPS.add(new Step("storms_19p_sandstorm_coming", 120, m -> {
+            command(m, "storms clear");
+            onServer(m, level -> {
+                setControllerMode(level, WeatherMode.OFF);
+                // Moving east, its wall 230 blocks west of the controller.
+                StormState d = StormManager.get(level).createSandstorm(controller.getX(), controller.getZ(), 0.0);
+                d.x -= d.dustFront(0) + 230.0;
+                d.phase = dev.storms.sim.StormPhase.MATURE;
+                d.phaseDuration = 1_000_000;
+                d.intensity = 0.95;
+                LOG.info("[autotest] sand storm {} at ({}, {}) radius={} top={} speed={} wall {} blocks west of the controller", d.id,
+                    (int) d.x, (int) d.z, (int) d.radius, (int) d.cloudBaseY, String.format("%.1f", d.speed()),
+                    (int) (controller.getX() - d.x - d.dustFront(0)));
+            });
+        }, m -> {
+            StormState d = storm();
+            if (controller == null || d == null) {
+                return null;
+            }
+            // Up above the land east of the controller, looking west at the wall rolling in.
+            double cx = controller.getX() + 20.5;
+            double cz = controller.getZ() + 0.5;
+            double cy = ground(m, cx, cz) + 30;
+            return new double[]{cx, cy, cz, d.x + d.dustFront(0), cy - 4, cz};
+        }));
+        STEPS.add(new Step("storms_19q_sandstorm_side", 60, null, m -> {
+            StormState d = storm();
+            if (controller == null || d == null) {
+                return null;
+            }
+            // From the same place, looking along the wall's face as it sweeps back into the distance.
+            double cx = controller.getX() + 20.5;
+            double cz = controller.getZ() + 0.5;
+            double cy = ground(m, cx, cz) + 30;
+            d.stormPoint(d.dustFront(0.45 * d.radius), 0.45 * d.radius, AXIS);
+            return new double[]{cx, cy, cz, AXIS[0], d.cloudBaseY - 40, AXIS[1]};
+        }));
+        STEPS.add(new Step("storms_19r_sandstorm_inside", 200, m -> onServer(m, level -> {
+            // The wall has passed over the controller and is 60 blocks beyond it.
+            StormState d = StormManager.get(level).storms().stream().findFirst().orElse(null);
+            if (d != null) {
+                d.x = controller.getX() + 60.0 - d.dustFront(0);
+                d.z = controller.getZ();
+            }
+        }), atTick(190, m -> {
+            double[] w = dev.storms.client.LocalWeather.wind();
+            LOG.info("[autotest] inside the sand storm: sandDust={} brownout={} wind={} m/s rain={} thunder={} particles={}",
+                String.format("%.2f", dev.storms.client.LocalWeather.sandDust()), String.format("%.2f", dev.storms.client.LocalWeather.brownout()),
+                String.format("%.1f", Math.hypot(w[0], w[2])), String.format("%.2f", m.level.getRainLevel(1.0F)),
+                String.format("%.2f", m.level.getThunderLevel(1.0F)), m.particleEngine.countParticles());
+        }, m -> {
+            if (controller == null) {
+                return null;
+            }
+            double cx = controller.getX() + 6.5;
+            double cz = controller.getZ() - 4.5;
+            double cy = ground(m, cx, cz) + 1.6;
+            return new double[]{cx, cy, cz, cx + 30, cy + 3, cz + 8};
+        })));
+        STEPS.add(new Step("storms_19s_sandstorm_radar", 50, m -> {
+            onServer(m, level -> {
+                BlockPos at = groundNear(level, 9, -6);
+                StormState d = StormManager.get(level).storms().stream().findFirst().orElse(null);
+                LOG.info("[autotest] under the sand storm: precipitationAt={} stormy={} hail={} tornado={} kind={} thundery={}",
+                    level.precipitationAt(at), dev.storms.weather.LocalPrecipitation.isStormyAt(level, at),
+                    String.format("%.2f", StormManager.get(level).hailAt(at.getX(), at.getZ())), d == null ? null : d.tornado,
+                    d == null ? null : d.kind, d == null ? null : d.thundery());
+            });
+            WeatherRadarScreen screen = new WeatherRadarScreen(radar);
+            m.setScreen(screen);
+            screen.setView(false, 1);
+        }, radarCloseUp()));
+        STEPS.add(new Step("storms_19t_sandstorm_behind", 120, m -> m.setScreen(null), m -> {
+            StormState d = storm();
+            if (d == null) {
+                return null;
+            }
+            // Behind the storm, where the dust has thinned, looking after the wall as it goes.
+            double[] p = new double[2];
+            d.stormPoint(d.dustFront(0) - 1.5 * d.radius, 0.3 * d.radius, p);
+            double cy = ground(m, p[0], p[1]) + 12;
+            d.stormPoint(d.dustFront(0), 0.0, AXIS);
+            return new double[]{p[0], cy, p[1], AXIS[0], cy + 10, AXIS[1]};
+        }));
+        // Sand storms form on their own over a desert.
+        STEPS.add(new Step("storms_19u_desert", 40, m -> {
+            command(m, "storms clear");
+            command(m, "gamemode creative @a");
+        }, atTick(30, m -> onServer(m, level -> {
+            // Once the player is back at the controller and the land around it is loaded.
+            BlockPos c = controller;
+            controllerBiome = level.getBiome(c).unwrapKey().map(k -> k.identifier().toString()).orElse("minecraft:plains");
+            int y = groundNear(level, 0, 0).getY();
+            var server = level.getServer();
+            server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), String.format(
+                "fillbiome %d %d %d %d %d %d minecraft:desert", c.getX() - 12, y - 8, c.getZ() - 12, c.getX() + 12, y + 30, c.getZ() + 12));
+            LOG.info("[autotest] biome at the controller {} -> {}", controllerBiome,
+                level.getBiome(c.atY(y + 2)).unwrapKey().map(k -> k.identifier().toString()).orElse("?"));
+        }), AutoTest::atController)));
+        STEPS.add(new Step("storms_19u_natural_sandstorm", 640, m -> onServer(m, level -> {
+            naturalChance = StormsConfig.SERVER.spawnChanceClear.get();
+            StormsConfig.SERVER.spawnChanceClear.set(1.0);
+        }), AutoTest::atController));
+        STEPS.add(new Step("storms_19v_natural_sandstorm_check", 1, m -> {
+            command(m, "gamemode spectator @a");
+            onServer(m, level -> {
+                StormsConfig.SERVER.spawnChanceClear.set(naturalChance);
+                java.util.Map<String, Integer> kinds = new java.util.TreeMap<>();
+                for (StormState s : StormManager.get(level).storms()) {
+                    kinds.merge(s.kind.id(), 1, Integer::sum);
+                }
+                LOG.info("[autotest] natural storms over the desert after 32 seconds at full chance: {}", kinds);
+                BlockPos c = controller;
+                int y = groundNear(level, 0, 0).getY();
+                var server = level.getServer();
+                server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), String.format(
+                    "fillbiome %d %d %d %d %d %d %s", c.getX() - 12, y - 8, c.getZ() - 12, c.getX() + 12, y + 30, c.getZ() + 12, controllerBiome));
+            });
+            command(m, "storms clear");
+        }, null));
+        // Hail plunges into water instead of bouncing off it.
+        STEPS.add(new Step("storms_19w_hail_into_water", 30, m -> onServer(m, level -> {
+            hailPool = groundNear(level, -14, 10);
+            for (int dx = -1; dx <= 1; dx++) {
+                for (int dz = -1; dz <= 1; dz++) {
+                    level.setBlockAndUpdate(hailPool.offset(dx, -1, dz), Blocks.WATER.defaultBlockState());
+                }
+            }
+        }), atTick(20, AutoTest::dropHail, m -> {
+            if (hailPool == null) {
+                return null;
+            }
+            double cx = hailPool.getX() + 4.5;
+            double cy = hailPool.getY() + 2.5;
+            double cz = hailPool.getZ() + 4.5;
+            return new double[]{cx, cy, cz, hailPool.getX() + 0.5, hailPool.getY(), hailPool.getZ() + 0.5};
+        })));
 
         // Lightning in a Bottle from a charged creeper; an enderman struck by lightning becomes charged.
         STEPS.add(new Step("storms_20_charged_creeper", 80, m -> {

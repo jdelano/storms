@@ -8,9 +8,10 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.levelgen.Heightmap;
 
 /**
- * A flake of snow driven by a blizzard's wind. Blizzard snow falls slowly (about 1 m/s) but is
- * blown sideways many times faster, so near the ground it streams past almost level, swirling in
- * the gusts. It vanishes where it lands or meets a wall.
+ * A flake of snow driven by a blizzard's wind, or a grain of sand driven by a sand storm's.
+ * Blizzard snow falls slowly (about 1 m/s) but is blown sideways many times faster, so near the
+ * ground it streams past almost level, swirling in the gusts. It vanishes where it lands or meets
+ * a wall.
  */
 public final class BlowingSnowParticle extends SingleQuadParticle {
     /** Fall speed in still air, blocks per tick. */
@@ -40,6 +41,14 @@ public final class BlowingSnowParticle extends SingleQuadParticle {
         setSize(0.05F, 0.05F);
         float s = 0.93F + random.nextFloat() * 0.07F;
         setColor(s, s, Math.min(1.0F, s * 1.03F));
+    }
+
+    /** Makes this a grain of sand: smaller, and the colour of the desert. */
+    public BlowingSnowParticle sand() {
+        this.quadSize = 0.02F + random.nextFloat() * 0.03F;
+        float s = 0.75F + random.nextFloat() * 0.2F;
+        setColor(s, s * 0.8F, s * 0.56F);
+        return this;
     }
 
     @Override

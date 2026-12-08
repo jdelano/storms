@@ -16,7 +16,13 @@ public enum StormKind {
      * deck of cloud with heavier cells of rain moving through it and gusty wind under them. Most
      * bring some thunder and lightning; none bring hail big enough to hurt or tornadoes.
      */
-    RAINSTORM;
+    RAINSTORM,
+    /**
+     * A desert sand storm, a haboob: a wall of dust and sand dozens of blocks high, driven ahead of
+     * a storm's outflow, rolls across the land. Inside it the gale fills the air with blowing sand
+     * and you can barely see. No rain, lightning, hail or tornadoes.
+     */
+    SANDSTORM;
 
     /** Whether this kind has a mesocyclone: a wall cloud, a towering updraft, hail and tornadoes. */
     public boolean rotates() {

@@ -24,6 +24,7 @@ public final class Radar {
 
     private final double[] rel = new double[2];
     private double snowShare;
+    private double dustShare;
     private final double[] wind = new double[3];
     private final WindField field = new WindField();
 
@@ -40,7 +41,8 @@ public final class Radar {
 
     /**
      * Reflectivity at a ground position, as {@link #reflectivity(Iterable, double, double, double, double, double)}.
-     * Afterwards {@link #snowShare()} tells how much of it is snow.
+     * Afterwards {@link #snowShare()} tells how much of it is snow, and {@link #dustShare()} how
+     * much is blowing dust.
      *
      * @param worldSnow whether the world's ordinary precipitation falls as snow here
      */
@@ -48,6 +50,7 @@ public final class Radar {
                                boolean worldSnow, double time) {
         double zSum = 0.0;
         double zSnow = 0.0;
+        double zDust = 0.0;
         for (StormState s : storms) {
             double dx = x - s.x;
             double dz = z - s.z;
@@ -61,6 +64,10 @@ public final class Radar {
                 zSnow += echo;
             } else if (s.isRainstorm()) {
                 zSum += showerEcho(s, x, z);
+            } else if (s.isSandstorm()) {
+                double echo = dustEcho(s, x, z);
+                zSum += echo;
+                zDust += echo;
             } else {
                 zSum += stormEcho(s, x, z);
             }
@@ -75,12 +82,18 @@ public final class Radar {
             zSum += echo;
         }
         snowShare = zSum <= 0.0 ? 0.0 : zSnow / zSum;
+        dustShare = zSum <= 0.0 ? 0.0 : zDust / zSum;
         return zSum <= 0.0 ? Double.NEGATIVE_INFINITY : 10.0 * Math.log10(zSum);
     }
 
     /** 0..1 how much of the echo measured last is snow. */
     public double snowShare() {
         return snowShare;
+    }
+
+    /** 0..1 how much of the echo measured last is blowing dust. */
+    public double dustShare() {
+        return dustShare;
     }
 
     /**
@@ -102,7 +115,21 @@ public final class Radar {
         return total;
     }
 
-    /** Linear reflectivity Z (mm⁶/m³) of one storm at a ground position. */
+    /**
+     * Linear reflectivity of a sand storm. Dust and sand grains are tiny and few beside raindrops,
+     * so even a thick haboob returns a weak echo, 10 to about 25 dBZ, but its wall shows clearly:
+     * a long arc, sharp along its leading edge, fading away behind.
+     */
+    private double dustEcho(StormState s, double x, double z) {
+        double dust = s.dustAt(x, z);
+        if (dust < 0.06) {
+            return 0.0;
+        }
+        double n = Noise.fractal2(s.seed + 9, x / 40.0, z / 40.0);
+        double dbz = 9.0 + 15.0 * Math.min(1.0, dust) + 2.5 * n;
+        return dbzToZ(dbz) * Noise.smoothstep(0.06, 0.2, dust);
+    }
+
     /** A rain storm's echo: its rain, ragged at the edges, with the faint echo of its deck around it. */
     private double showerEcho(StormState s, double x, double z) {
         double n = Noise.fractal2(s.seed, x / 34.0, z / 34.0);
@@ -119,6 +146,7 @@ public final class Radar {
         return total;
     }
 
+    /** Linear reflectivity Z (mm⁶/m³) of a supercell at a ground position. */
     private double stormEcho(StormState s, double x, double z) {
         double sc = s.radius / 220.0;
         s.relative(x, z, rel);
@@ -338,6 +366,27 @@ public final class Radar {
         0xFF2A63C6, // 30 heavy snow
         0xFF1A40A0, // 35 blizzard
         0xFFE6D2FF, // 40 heaviest bands
+    };
+
+    /** Reflectivity colour (ARGB) for blowing dust, in 5 dBZ steps from pale sand to deep brown; 0 below {@link #MIN_DBZ}. */
+    public static int dustColor(double dbz) {
+        if (!(dbz >= MIN_DBZ)) {
+            return 0;
+        }
+        int i = (int) Math.min(DUST.length - 1, Math.floor((dbz - MIN_DBZ) / 5.0));
+        return DUST[i];
+    }
+
+    public static int dustSteps() {
+        return DUST.length;
+    }
+
+    private static final int[] DUST = {
+        0xFFE8D7A8, // 10 haze
+        0xFFD9B878, // 15 blowing dust
+        0xFFC6934A, // 20 thick dust
+        0xFFA86A2C, // 25 the wall of a haboob
+        0xFF7E4519, // 30
     };
 
     /** Velocity colour (ARGB): greens blowing toward the radar, reds away, grey for calm. */

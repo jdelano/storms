@@ -21,8 +21,8 @@ public final class StormState {
     public int id;
     public long seed;
     /**
-     * A supercell (everything described above), a blizzard ({@link StormKind#BLIZZARD}) or an
-     * ordinary rain storm ({@link StormKind#RAINSTORM}).
+     * A supercell (everything described above), a blizzard ({@link StormKind#BLIZZARD}), an
+     * ordinary rain storm ({@link StormKind#RAINSTORM}) or a sand storm ({@link StormKind#SANDSTORM}).
      */
     public StormKind kind = StormKind.SUPERCELL;
     /** Mesocyclone (main updraft) position. */
@@ -58,6 +58,10 @@ public final class StormState {
         return kind == StormKind.RAINSTORM;
     }
 
+    public boolean isSandstorm() {
+        return kind == StormKind.SANDSTORM;
+    }
+
     /**
      * Whether this storm brings thunder and lightning. Every supercell does; about two rain storms
      * in three do, and the rest are just rain.
@@ -67,6 +71,7 @@ public final class StormState {
             case SUPERCELL -> true;
             case BLIZZARD -> false;
             case RAINSTORM -> ((seed >>> 20) & 0xFF) < 170;
+            case SANDSTORM -> false;
         };
     }
 
@@ -123,6 +128,9 @@ public final class StormState {
         if (isRainstorm()) {
             return showersAt(f, l);
         }
+        if (isSandstorm()) {
+            return 0.0;
+        }
         double s = radius / 220.0;
         // Forward-flank core: broad, heavy.
         double ffd = ellipse(f, l, 95 * s, 55 * s, 150 * s, 95 * s);
@@ -162,6 +170,52 @@ public final class StormState {
         return Noise.clamp(rain * intensity, 0.0, 1.0);
     }
 
+    /**
+     * Dust 0..1 in the air near the ground: only a sand storm raises it. Thickest just behind the
+     * wall at its leading edge, thinning toward the back of the storm, with billows rolling
+     * through it.
+     */
+    public double dustAt(double px, double pz) {
+        if (!isSandstorm()) {
+            return 0.0;
+        }
+        double[] rel = new double[2];
+        relative(px, pz, rel);
+        double f = rel[0];
+        double l = rel[1];
+        double lateral = dustSpan(l);
+        if (lateral < 0.02) {
+            return 0.0;
+        }
+        double behind = dustFront(l) - f;
+        if (behind < -12.0) {
+            return 0.0;
+        }
+        double billows = Noise.fractal2(seed + 9, f / 40.0 + age / 2400.0, l / 40.0);
+        double dust = Noise.smoothstep(-12.0, 10.0, behind) * lateral * dustTail(behind) * (0.85 + 0.3 * billows);
+        return Noise.clamp(dust * intensity * 1.15, 0.0, 1.0);
+    }
+
+    /**
+     * How far ahead of the storm's centre (blocks, along its motion) a sand storm's wall stands at
+     * {@code l} blocks to the left: an arc, furthest ahead in the middle and swept back at the ends.
+     */
+    public double dustFront(double l) {
+        double q = l / (0.85 * radius);
+        return radius * (0.55 - 0.3 * q * q);
+    }
+
+    /** 0..1 across a sand storm's width: flat in the middle, falling off at its ends. */
+    private double dustSpan(double l) {
+        double q = l / (0.85 * radius);
+        return Math.exp(-q * q * q * q);
+    }
+
+    /** 0..1 how much dust is left {@code behind} blocks behind a sand storm's wall. */
+    private double dustTail(double behind) {
+        return Math.exp(-Math.max(0.0, behind - 0.35 * radius) / (0.45 * radius));
+    }
+
     /** Hail intensity 0..1: large hail falls just ahead of the updraft, along the edge of the core. */
     public double hailAt(double px, double pz) {
         if (!kind.rotates()) {
@@ -178,6 +232,10 @@ public final class StormState {
     public double coverageAt(double px, double pz) {
         double[] rel = new double[2];
         relative(px, pz, rel);
+        if (isSandstorm()) {
+            // Dust overhead, not cloud.
+            return Noise.clamp(dustAt(px, pz) * 1.3, 0.0, 1.0);
+        }
         if (!kind.rotates()) {
             // One unbroken grey deck over the whole storm.
             double deck = ellipse(rel[0], rel[1], 0.1 * radius, 0.0, radius * 0.95, radius * 0.8);
@@ -217,6 +275,10 @@ public final class StormState {
         }
         if (isRainstorm()) {
             outflow(px, py, pz, out);
+            return;
+        }
+        if (isSandstorm()) {
+            haboobWind(px, py, pz, out);
             return;
         }
         if (r < 1e-3) {
@@ -278,6 +340,28 @@ public final class StormState {
         forward(f);
         out[0] = f[0] * gust;
         out[2] = f[1] * gust;
+    }
+
+    /**
+     * A sand storm's wind: a gale blowing the way the storm moves, hardest in the gust front just
+     * behind the wall, steadier further back, and calm ahead of the wall until it arrives.
+     */
+    private void haboobWind(double px, double py, double pz, double[] out) {
+        double[] rel = new double[2];
+        relative(px, pz, rel);
+        double lateral = dustSpan(rel[1]);
+        double behind = dustFront(rel[1]) - rel[0];
+        if (lateral < 0.02 || behind < -25.0) {
+            return;
+        }
+        double gustFront = Math.exp(-((behind - 20.0) / 45.0) * ((behind - 20.0) / 45.0));
+        double low = Noise.clamp(1.0 - (py - cloudBaseY + 20.0) / 80.0, 0.3, 1.0);
+        double speed = (11.0 + 13.0 * gustFront) * Noise.smoothstep(-25.0, 5.0, behind) * lateral
+            * Math.sqrt(dustTail(behind)) * intensity * low;
+        double[] f = new double[2];
+        forward(f);
+        out[0] = f[0] * speed;
+        out[2] = f[1] * speed;
     }
 
     /**

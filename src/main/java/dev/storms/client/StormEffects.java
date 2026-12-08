@@ -36,7 +36,7 @@ import net.minecraft.world.phys.Vec3;
  * Builds each storm's visible structure out of particles and keeps it populated: the dark base,
  * the lowered rotating wall cloud and the scud feeding it, the towering updraft, distant rain
  * curtains, and for a tornado its condensation funnel, debris cloud and flying debris. Near the
- * player it also drops hail.
+ * player it also drops hail. A sand storm is a wall of dust instead, rolling over the ground.
  */
 public final class StormEffects {
     private static final Map<Integer, Emitter> EMITTERS = new HashMap<>();
@@ -68,6 +68,38 @@ public final class StormEffects {
         EMITTERS.keySet().retainAll(alive);
         spawnHail(mc, level, cam);
         spawnBlowingSnow(mc, level, cam);
+        spawnBlowingSand(mc, level, cam);
+    }
+
+    /** Sand and grit streaming past on a sand storm's wind, in the brownout. */
+    private static void spawnBlowingSand(Minecraft mc, ClientLevel level, Vec3 cam) {
+        double sand = LocalWeather.sandDust();
+        if (sand < 0.05) {
+            return;
+        }
+        double amount = switch (mc.options.particles().get()) {
+            case ALL -> 1.0;
+            case DECREASED -> 0.45;
+            case MINIMAL -> 0.12;
+        };
+        RandomSource random = level.getRandom();
+        double[] wind = LocalWeather.wind();
+        // m/s to blocks per tick.
+        double wx = wind[0] * 0.05;
+        double wz = wind[2] * 0.05;
+        int n = (int) (sand * 70.0 * amount + random.nextDouble());
+        for (int i = 0; i < n; i++) {
+            double x = cam.x + (random.nextDouble() - 0.5) * 24.0 - wx * 16.0;
+            double z = cam.z + (random.nextDouble() - 0.5) * 24.0 - wz * 16.0;
+            // Most of the sand skims low over the ground.
+            double y = cam.y + (Math.pow(random.nextDouble(), 1.8) - 0.45) * 10.0;
+            int bx = (int) Math.floor(x);
+            int bz = (int) Math.floor(z);
+            if (!level.hasChunk(bx >> 4, bz >> 4) || y <= level.getHeight(Heightmap.Types.MOTION_BLOCKING, bx, bz)) {
+                continue;
+            }
+            mc.particleEngine.add(new BlowingSnowParticle(level, x, y, z, wx, wz, StormSprites.snowflake(random)).sand());
+        }
     }
 
     /**
@@ -168,7 +200,9 @@ public final class StormEffects {
             }
             RandomSource random = level.getRandom();
             double cloudDetail = StormsConfig.CLIENT.cloudDetail.get();
-            if (cloudDetail > 0.0) {
+            if (cloudDetail > 0.0 && s.isSandstorm()) {
+                spawnDustWall(mc, level, s, cam, range, cloudDetail, random);
+            } else if (cloudDetail > 0.0) {
                 spawnBase(mc, level, s, cam, range, cloudDetail, random);
                 if (s.isBlizzard()) {
                     spawnSnowVeils(mc, level, s, cam, range, cloudDetail, random);
@@ -261,6 +295,51 @@ public final class StormEffects {
                 }
                 mc.particleEngine.add(p.countIn(base));
                 baseLive.add(p);
+            }
+        }
+
+        /**
+         * A sand storm's wall of dust: a tall, billowing front along its leading edge, lit tan on
+         * top and darker near the ground, with lower, thinner dust trailing behind it.
+         */
+        private void spawnDustWall(Minecraft mc, ClientLevel level, StormState s, Vec3 cam, double range, double detail,
+                                   RandomSource random) {
+            double sc = scale(s);
+            int target = (int) (620 * detail * Noise.clamp(s.intensity * 1.3, 0.3, 1.0));
+            for (int n = 0; n < 14 && base.count < target; n++) {
+                double l = (random.nextDouble() * 2 - 1) * 1.1 * s.radius;
+                boolean head = random.nextDouble() < 0.7;
+                double behind = head ? Math.abs(random.nextGaussian()) * 0.1 * s.radius - 4.0 : (0.1 + 0.8 * random.nextDouble()) * s.radius;
+                s.stormPoint(s.dustFront(l) - behind, l, point);
+                double dust = s.dustAt(point[0], point[1]);
+                if (dust < 0.15 || random.nextDouble() > dust * 1.4) {
+                    continue;
+                }
+                if (Math.hypot(point[0] - cam.x, point[1] - cam.z) > range) {
+                    continue;
+                }
+                double ground = surface(level, point[0], point[1], s.cloudBaseY - 65.0);
+                // The head stands tallest; the dust behind it settles lower.
+                double height = Math.max(14.0, (s.cloudBaseY - ground) * (head ? 0.85 + 0.15 * random.nextDouble()
+                    : 0.35 + 0.3 * random.nextDouble()));
+                float alpha = head ? 0.86F + random.nextFloat() * 0.12F : 0.45F + random.nextFloat() * 0.2F;
+                CloudParticle p;
+                if (random.nextDouble() < 0.3) {
+                    // A dense skirt of dust hugging the ground, flat along its underside.
+                    float size = (float) ((26 + random.nextDouble() * 16) * Math.max(0.7, sc));
+                    float shade = (float) (0.56 + random.nextDouble() * 0.06);
+                    p = CloudParticle.dust(level, s, point[0] - s.x, point[1] - s.z, ground, size * 0.22 + random.nextDouble() * 3.0, size,
+                        shade, alpha, 400 + random.nextInt(400), StormSprites.slab(random)).level();
+                } else {
+                    // Billows heaped up above it, bigger and sunlit toward the top.
+                    double h = 0.15 + 0.85 * random.nextDouble();
+                    float size = (float) ((16 + 20 * h + random.nextDouble() * 10) * Math.max(0.7, sc) * (head ? 1.0 : 1.3));
+                    double y = size * 0.3 + h * Math.max(0.0, height - size * 0.6);
+                    float shade = (float) (0.56 + 0.26 * h + random.nextDouble() * 0.06);
+                    p = CloudParticle.dust(level, s, point[0] - s.x, point[1] - s.z, ground, y, size, shade, alpha,
+                        400 + random.nextInt(400), StormSprites.cloud(random));
+                }
+                mc.particleEngine.add(p.countIn(base));
             }
         }
 

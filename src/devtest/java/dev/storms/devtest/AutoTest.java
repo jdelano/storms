@@ -1561,6 +1561,18 @@ public final class AutoTest {
                     s.kind.id(), s.id, (int) s.x, (int) s.z, sp == null ? -1 : (int) Math.hypot(s.x - sp.getX(), s.z - sp.getZ()),
                     manager.environment().overWater(s.x, s.z), s.isHurricane() ? s.category() : -1,
                     String.format("%.2f", Math.atan2(s.vz, s.vx)), sp == null ? "?" : String.format("%.2f", Math.atan2(sp.getZ() - s.z, sp.getX() - s.x)));
+                if (s.isHurricane() && sp != null) {
+                    // What it is over, from behind where it formed to where the player is.
+                    StringBuilder path = new StringBuilder();
+                    for (double f = -0.4; f <= 1.001; f += 0.1) {
+                        double x = s.x + (sp.getX() - s.x) * f;
+                        double z = s.z + (sp.getZ() - s.z) * f;
+                        BlockPos at = BlockPos.containing(x, level.getSeaLevel(), z);
+                        path.append(String.format(" %.1f:%s%s", f, level.getBiome(at).unwrapKey().map(k -> k.identifier().getPath()).orElse("?"),
+                            manager.environment().overWater(x, z) ? "" : "(land)"));
+                    }
+                    LOG.info("[autotest]   under its track:{}", path);
+                }
             }
         }), null));
         STEPS.add(new Step("storms_19z_back", 60, m -> {

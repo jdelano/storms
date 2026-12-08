@@ -104,6 +104,13 @@ public final class AutoTest {
     private static BlockPos controller;
     private static BlockPos radar;
     private static BlockPos barn;
+    /** The obsidian hut of the shelter test, the cows in and beside it, and where they started. */
+    private static BlockPos hut;
+    private static final double[] hutSide = new double[2];
+    private static net.minecraft.world.entity.animal.cow.Cow cowInside;
+    private static net.minecraft.world.entity.animal.cow.Cow cowOutside;
+    private static Vec3 cowInsideStart;
+    private static Vec3 cowOutsideStart;
     private static int stormsBeforeCall;
     private static Creeper testCreeper;
     private static EnderMan testEnderman;
@@ -719,6 +726,18 @@ public final class AutoTest {
             return new double[]{cx, cy, cz, barn.getX() + 2.5, barn.getY() + 2, barn.getZ() + 0.5};
         })));
 
+        // Shelter: a cow in an obsidian hut on the tornado's path, and one out in the open beside it.
+        STEPS.add(new Step("storms_09c_shelter", 260, m -> onServer(m, level -> buildShelterTest(level)), m -> {
+            if (hut == null) {
+                return null;
+            }
+            double cx = hut.getX() + 0.5 + hutSide[0] * 34.0;
+            double cz = hut.getZ() + 0.5 + hutSide[1] * 34.0;
+            double cy = Math.max(ground(m, cx, cz), hut.getY()) + 14;
+            return new double[]{cx, cy, cz, hut.getX() + 0.5, hut.getY() + 1.5, hut.getZ() + 0.5};
+        }));
+        STEPS.add(new Step("storms_09d_shelter_check", 1, m -> onServer(m, level -> checkShelterTest(level)), null));
+
         // Weather controller: a rain chunk in a dry world, then a clear chunk in a world-wide storm.
         if (System.getenv("STORMS_AUTOTEST_QUICK") != null) {
             STEPS.removeIf(st -> !st.name().equals("storms_00_setup"));
@@ -1112,6 +1131,82 @@ public final class AutoTest {
         }
         int all = (2 * r + 1) * (2 * r + 1);
         return columns + "/" + all + " columns, " + layers + " layers, deepest " + deepest;
+    }
+
+    private static void buildShelterTest(ServerLevel level) {
+        TornadoState t = null;
+        for (StormState s : StormManager.get(level).storms()) {
+            if (s.tornado != null) {
+                t = s.tornado;
+            }
+        }
+        if (t == null) {
+            LOG.warn("[autotest] shelter test: no tornado");
+            return;
+        }
+        double sp = Math.max(1e-3, Math.hypot(t.vx, t.vz));
+        double fx = t.vx / sp;
+        double fz = t.vz / sp;
+        hutSide[0] = -fz;
+        hutSide[1] = fx;
+        // Far enough ahead that the tornado arrives a few seconds into the step.
+        BlockPos center = BlockPos.containing(t.x + fx * sp * 5.0, 0, t.z + fz * sp * 5.0);
+        level.getChunkAt(center);
+        int g = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, center.getX(), center.getZ());
+        hut = new BlockPos(center.getX(), g, center.getZ());
+        BlockState obsidian = Blocks.OBSIDIAN.defaultBlockState();
+        for (int dx = -2; dx <= 2; dx++) {
+            for (int dz = -2; dz <= 2; dz++) {
+                for (int dy = -1; dy <= 3; dy++) {
+                    boolean shell = dy == -1 || dy == 3 || Math.abs(dx) == 2 || Math.abs(dz) == 2;
+                    level.setBlock(hut.offset(dx, dy, dz), shell ? obsidian : Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
+                }
+            }
+        }
+        // Clear the open-air spot beside it too, so nothing else shelters the other cow.
+        BlockPos open = BlockPos.containing(hut.getX() + hutSide[0] * 7.0, 0, hut.getZ() + hutSide[1] * 7.0);
+        open = level.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, open);
+        cowInside = EntityType.COW.create(level, EntitySpawnReason.COMMAND);
+        cowOutside = EntityType.COW.create(level, EntitySpawnReason.COMMAND);
+        cowInside.snapTo(hut.getX() + 0.5, hut.getY(), hut.getZ() + 0.5);
+        cowOutside.snapTo(open.getX() + 0.5, open.getY(), open.getZ() + 0.5);
+        cowInside.setPersistenceRequired();
+        cowOutside.setPersistenceRequired();
+        level.addFreshEntity(cowInside);
+        level.addFreshEntity(cowOutside);
+        cowInsideStart = cowInside.position();
+        cowOutsideStart = cowOutside.position();
+        LOG.info("[autotest] shelter test: hut at {} on the tornado's path ({} blocks ahead), open-air cow at {}", hut,
+            (int) Math.hypot(hut.getX() - t.x, hut.getZ() - t.z), open);
+    }
+
+    private static void checkShelterTest(ServerLevel level) {
+        if (hut == null || cowInside == null) {
+            return;
+        }
+        int standing = 0;
+        for (int dx = -2; dx <= 2; dx++) {
+            for (int dz = -2; dz <= 2; dz++) {
+                for (int dy = -1; dy <= 3; dy++) {
+                    if (level.getBlockState(hut.offset(dx, dy, dz)).is(Blocks.OBSIDIAN)) {
+                        standing++;
+                    }
+                }
+            }
+        }
+        double nearest = Double.MAX_VALUE;
+        for (StormState s : StormManager.get(level).storms()) {
+            if (s.tornado != null) {
+                nearest = Math.min(nearest, Math.hypot(s.tornado.x - hut.getX(), s.tornado.z - hut.getZ()));
+            }
+        }
+        LOG.info("[autotest] shelter test: hut obsidian standing={}/{} tornado now {} blocks away", standing, 25 * 2 + 4 * 4 * 3,
+            (int) nearest);
+        LOG.info("[autotest] shelter test: cow inside alive={} moved={} still inside={}; cow outside alive={} moved={}",
+            cowInside.isAlive(), String.format("%.1f", cowInside.position().distanceTo(cowInsideStart)),
+            Math.abs(cowInside.getX() - hut.getX() - 0.5) < 1.6 && Math.abs(cowInside.getZ() - hut.getZ() - 0.5) < 1.6
+                && cowInside.getY() < hut.getY() + 3,
+            cowOutside.isAlive(), String.format("%.1f", cowOutside.position().distanceTo(cowOutsideStart)));
     }
 
     /** What the weather renderer draws falling on a column: vanilla's choice unless the mod decides. */

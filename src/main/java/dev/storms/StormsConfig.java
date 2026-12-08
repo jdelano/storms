@@ -118,7 +118,7 @@ public final class StormsConfig {
                     "break beyond that, and the torches, flowers and crops on them, leave nothing behind, so tornadoes can't",
                     "flood the world with items and make it lag. The items they do drop despawn after two minutes instead of five.",
                     "What spills out of a chest or other container a tornado destroys is never thrown away. 0 = no drops at all.")
-                .defineInRange("maxTornadoDrops", 64, 0, 2000);
+                .defineInRange("maxTornadoDrops", 50, 0, 2000);
             twistChance = b.comment("When a tornado tears away a wooden block, the chance that each log or planks block it was",
                     "attached to is twisted where it stands, into a twisted log or twisted timber.")
                 .defineInRange("twistChance", 0.3, 0.0, 1.0);

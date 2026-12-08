@@ -1,7 +1,8 @@
 # Storms
 
 Realistic supercell thunderstorms and tornadoes for **Minecraft 26.1.2** with **NeoForge**, along
-with ordinary rain storms, blizzards in snowy places and sand storms in the desert.
+with ordinary rain storms, blizzards in snowy places, sand storms in the desert and hurricanes on
+the coast.
 
 Storms roll in across the landscape with a dark base, a slowly rotating wall cloud, rain curtains and
 a towering updraft. Some of them put down tornadoes. A tornado's funnel, wind field and damage all
@@ -59,6 +60,15 @@ swirling dust cloud.
   - **Sand storms** form over deserts and badlands: a wall of dust 500 to 700 blocks long and 55
     to 80 high, moving fast. It brings no rain, but a gale hits as the wall arrives, and inside it
     the air turns brown and you can see only about 16 blocks.
+  - **Hurricanes** form only out over the open ocean and come ashore near players on coasts and
+    islands, or anywhere with a large body of open sea within about 500 blocks. A hurricane is a
+    spiral of cloud and rain 1400 to 1900 blocks across, rated from Category 1 to 5 by its wind.
+    In the middle is the eye: calm, with clear sky above and a towering wall of cloud all round.
+    Around it the eyewall has the heaviest rain and the strongest wind, and the fog closes in to a
+    few dozen blocks. Bands of rain spiral in toward it, with breaks between them. Once ashore, cut
+    off from the warm sea, a hurricane loses about half its strength every four minutes and breaks
+    up. Its wind strips the leaves off trees, flattens tall grass and flowers and breaks glass, but
+    leaves crops and buildings alone.
 - **Effects.**
   - Volumetric clouds, funnel and debris cloud are drawn with depth-sorted, soft-edged sprites, so
     a tornado stays visible on the horizon past your render distance.
@@ -70,7 +80,7 @@ swirling dust cloud.
 - **Tornado warnings** in chat when one touches down nearby, with its distance, direction and
   speed.
 - **A weather radar.** A block that shows the storms around it the way a weather service does,
-  with rain and hail, snow, dust, Doppler winds, hook echoes and tornado markers. It sounds an
+  with rain and hail, snow, dust, hurricanes, Doppler winds, hook echoes and tornado markers. It sounds an
   alert and gives off a redstone signal when a tornado comes near.
 - **A tornado siren.** A block that wails across the land whenever a tornado is near.
 - **Storm remnants and a weather controller.** Storms leave things behind that you can't get any
@@ -204,7 +214,9 @@ the edge):
 - **Rain** shows how hard it rains, in the colours weather services use. Blue is drizzle, green is
   rain, yellow and orange are heavy rain, red is a downpour, and pink, purple and white are hail.
   Snow has a scale of its own in pale to deep blue, and blowing dust one in tan to brown: a sand
-  storm shows as a long brown arc, sharpest along its leading edge.
+  storm shows as a long brown arc, sharpest along its leading edge. A hurricane shows as a ring of
+  red round an empty eye, with bands of green and yellow spiralling in toward it; the panel gives
+  its category and wind.
   A supercell's rain curls round its spinning updraft into a hook, the "hook echo", with a clear
   notch beside it where warm air flows in. A strong tornado lofts so much debris that it shows as a
   small, bright "debris ball" at the hook's tip. The colours are measured in dBZ: how strongly the
@@ -260,6 +272,7 @@ The mod has to be installed on both the client and the server.
 | `/storms rainstorm [x y z]` | Starts an ordinary rain storm just upwind, heading your way. |
 | `/storms blizzard [x y z]` | Starts a blizzard just upwind, heading your way. |
 | `/storms sandstorm [x y z]` | Starts a sand storm whose wall rolls toward you from 400 blocks away. |
+| `/storms hurricane [1..5\|random] [x y z]` | Starts a hurricane of that category, already at full strength, 520 blocks away out to sea (or to the south-east, if there's no sea nearby) and heading your way. Over land it weakens. |
 | `/storms list` | Lists the storms in this dimension. |
 | `/storms info` | Reports the nearest tornado's rating, peak wind, width, distance, motion, life stage, central pressure drop and number of suction vortices. |
 | `/storms wind` | Reports the wind speed where you stand. |
@@ -290,6 +303,9 @@ Server settings live in `serverconfig/storms-server.toml` (per world). Client se
 - `naturalBlizzards` and `naturalSandstorms` let blizzards form in snowy places and sand storms in
   deserts and badlands, in place of supercells.
 - `blizzardSnowDepth` is how many layers of snow a blizzard piles up (8 make a full block).
+- `naturalHurricanes` and `hurricaneFrequency` control hurricanes. They form at
+  `hurricaneFrequency` (0.25 by default) times the supercells' chances, only near the open sea,
+  one at a time, and don't count toward `maxStormsPerDimension`.
 
 **Damage**
 - `blockDamage` turns block damage on or off.
@@ -298,6 +314,9 @@ Server settings live in `serverconfig/storms-server.toml` (per world). Client se
 - `maxDebrisEntities` caps the number of flying debris blocks.
 - `debrisPlaceChance` and `debrisDropChance` control what happens to debris when it lands.
 - `maxTornadoDrops` caps the dropped items tornadoes may leave lying around (50 by default).
+- `hurricaneDamage` lets a hurricane's wind strip trees, flatten tall grass and flowers and break
+  glass around players. It never touches crops, saplings, leaves placed by players or anything
+  sturdier than glass.
 - `twistChance` is the chance that each log or planks block attached to a wooden block a tornado
   tears away is twisted where it stands.
 
@@ -355,6 +374,12 @@ default.
   the inflow converging into the core and turning upward. A body in a strong tornado's core is
   steered up a slow helix round the axis, at about a third of the core's updraft, and the outflow
   near the top of the funnel throws it clear.
+- **Hurricanes.** The wind rises from calm in the eye to its peak at the eyewall, then falls off
+  as r<sup>−0.6</sup> outward, a modified Rankine vortex. It circles counter-clockwise, as in the
+  northern hemisphere, and spirals in at about 20° near the surface; the storm's motion adds to it
+  on the right of the track. The category comes from the peak sustained wind on the Saffir–Simpson
+  scale (Category 1 from 33 m/s, 5 from 70 m/s). The rain bands are logarithmic spirals that turn
+  slowly with the storm, and the clouds turn faster the nearer they are to the eye.
 - **Damage.** Each block's failure speed comes from:
   - indicators like those used in Enhanced Fujita surveys, for common materials;
   - its hardness and blast resistance, for everything else;
@@ -401,10 +426,14 @@ That runs an automated in-game check:
    from inside, from outside and on the radar. It lets storms form naturally, over its own land and
    over a patch turned to desert, and logs which kinds formed. It also drops hail into a pool to
    check it sinks.
-9. It bottles a charged creeper's lightning, strikes an enderman with lightning, and kills the
-   charged enderman to check its drops. It also checks that charged endermen can spawn in a
-   thunderstorm chunk at night, but not in clear weather.
-10. It logs the simulation state and the frame rate, then quits.
+9. It brings a Category 4 hurricane in from the west and photographs its deck coming in, its
+   eyewall, its eye and the radar, logging the rain, fog and wind in each and the plants its wind
+   flattened. Then it finds the nearest coast, lets storms form there, and logs whether a
+   hurricane formed out at sea and is heading for the shore.
+10. It bottles a charged creeper's lightning, strikes an enderman with lightning, and kills the
+    charged enderman to check its drops. It also checks that charged endermen can spawn in a
+    thunderstorm chunk at night, but not in clear weather.
+11. It logs the simulation state and the frame rate, then quits.
 
 Set `STORMS_AUTOTEST_QUICK=1` to skip the tornado photo shoot and test only the controller and the
 creatures. Set `STORMS_AUTOTEST_ONLY` to a comma-separated list of step name prefixes (such as

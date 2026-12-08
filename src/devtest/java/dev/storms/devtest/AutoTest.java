@@ -117,6 +117,12 @@ public final class AutoTest {
     private static double naturalChance;
     private static volatile BlockPos hailPool;
     private static String controllerBiome;
+    /** A spot on the nearest coast, and the direction out to sea from it, for the natural hurricane. */
+    private static volatile BlockPos coast;
+    private static volatile double coastSeaward;
+    private static double hurricaneFrequency;
+    private static int plantsBefore;
+    private static double hurricanePeak;
     /** The tornado siren beside the first tornado's path. */
     private static BlockPos siren;
     /** Cows set in the tornado's path to be carried up the funnel. */
@@ -494,6 +500,26 @@ public final class AutoTest {
         LOG.info("[autotest] hail over water: water at the pool={} sank at tick {} (lowest y {}, surface {}); over dry ground alive={} at y {} (ground {})",
             cl.getFluidState(hailPool.below()).getType(), sank, String.format("%.2f", lowestWet), hailPool.getY(),
             dry.isAlive(), String.format("%.2f", dry.getPos().y), (int) ground(m, dx, dz));
+    }
+
+    /** Plants a hurricane's wind can flatten, and trees' leaves, on the surface within 40 blocks of the controller. */
+    private static int countPlants(ServerLevel level) {
+        int n = 0;
+        for (int dx = -40; dx <= 40; dx++) {
+            for (int dz = -40; dz <= 40; dz++) {
+                int x = controller.getX() + dx;
+                int z = controller.getZ() + dz;
+                int top = level.getHeight(Heightmap.Types.MOTION_BLOCKING, x, z);
+                for (int y = top - 6; y <= top; y++) {
+                    BlockState st = level.getBlockState(new BlockPos(x, y, z));
+                    if ((st.is(net.minecraft.tags.BlockTags.LEAVES) || st.is(net.minecraft.tags.BlockTags.FLOWERS)
+                        || st.is(net.minecraft.tags.BlockTags.REPLACEABLE_BY_TREES)) && st.getFluidState().isEmpty()) {
+                        n++;
+                    }
+                }
+            }
+        }
+        return n;
     }
 
     private static BlockPos groundNear(ServerLevel level, int dx, int dz) {
@@ -1330,6 +1356,196 @@ public final class AutoTest {
             double cz = hailPool.getZ() + 4.5;
             return new double[]{cx, cy, cz, hailPool.getX() + 0.5, hailPool.getY(), hailPool.getZ() + 0.5};
         }))));
+
+        // A hurricane: its deck coming in, the eyewall, the eye, the radar, and coming ashore.
+        STEPS.add(new Step("storms_19x_hurricane_coming", 160, m -> {
+            command(m, "storms clear");
+            onServer(m, level -> {
+                setControllerMode(level, WeatherMode.OFF);
+                // A category 4, its centre 900 blocks west of the controller, coming east.
+                StormState h = StormManager.get(level).createHurricane(controller.getX() - 900.0, controller.getZ(), 0.0, 4);
+                h.phase = dev.storms.sim.StormPhase.MATURE;
+                h.phaseDuration = 1_000_000;
+                h.intensity = 1.0;
+                hurricanePeak = h.maxWind;
+                LOG.info("[autotest] hurricane {} at ({}, {}) radius={} eyewall={} eye={} base={} speed={} peak={} m/s category={}",
+                    h.id, (int) h.x, (int) h.z, (int) h.radius, (int) h.eyewallRadius(), (int) h.eyeRadius(), (int) h.cloudBaseY,
+                    String.format("%.1f", h.speed()), String.format("%.1f", h.maxWind), h.category());
+            });
+        }, m -> {
+            StormState h = storm();
+            if (controller == null || h == null) {
+                return null;
+            }
+            // High above the land at the edge of the storm, looking in toward its centre.
+            double cx = controller.getX() + 0.5;
+            double cz = controller.getZ() + 0.5;
+            double cy = ground(m, cx, cz) + 30;
+            return new double[]{cx, cy, cz, cx - 200, cy + 22, cz + 40};
+        }));
+        STEPS.add(new Step("storms_19x_hurricane_eyewall", 220, m -> onServer(m, level -> {
+            // The controller just inside the eyewall, east of the eye.
+            StormState h = StormManager.get(level).storms().stream().findFirst().orElse(null);
+            if (h != null) {
+                h.x = controller.getX() - 1.05 * h.eyewallRadius();
+                h.z = controller.getZ();
+            }
+        }), atTick(20, m -> onServer(m, level -> {
+            for (ServerPlayer sp : level.players()) {
+                BlockPos at = groundNear(level, 0, 0);
+                sp.teleportTo(at.getX() + 0.5, at.getY(), at.getZ() + 0.5);
+            }
+            plantsBefore = countPlants(level);
+        }), atTick(210, m -> {
+            double[] w = dev.storms.client.LocalWeather.wind();
+            StormState h = storm();
+            LOG.info("[autotest] in the eyewall: rain={} deluge={} wind={} m/s rainLevel={} thunder={} particles={} category={}",
+                String.format("%.2f", h == null ? 0 : h.rainAt(m.gameRenderer.getMainCamera().position().x, m.gameRenderer.getMainCamera().position().z)),
+                String.format("%.2f", dev.storms.client.LocalWeather.deluge()), String.format("%.1f", Math.hypot(w[0], w[2])),
+                String.format("%.2f", m.level.getRainLevel(1.0F)), String.format("%.2f", m.level.getThunderLevel(1.0F)),
+                m.particleEngine.countParticles(), h == null ? -1 : h.category());
+            onServer(m, level -> LOG.info("[autotest] hurricane wind damage round the player: plants {} -> {}", plantsBefore,
+                countPlants(level)));
+        }, m -> {
+            StormState h = storm();
+            if (controller == null || h == null) {
+                return null;
+            }
+            // On the ground, looking along the wind (north, here) through the rain.
+            double cx = controller.getX() + 0.5;
+            double cz = controller.getZ() + 6.5;
+            double cy = ground(m, cx, cz) + 1.6;
+            return new double[]{cx, cy, cz, cx - 12, cy + 4, cz - 40};
+        }))));
+        STEPS.add(new Step("storms_19y_hurricane_eye", 240, m -> onServer(m, level -> {
+            StormState h = StormManager.get(level).storms().stream().findFirst().orElse(null);
+            if (h != null) {
+                h.x = controller.getX() + 0.5;
+                h.z = controller.getZ() + 0.5;
+            }
+        }), atTick(230, m -> {
+            double[] w = dev.storms.client.LocalWeather.wind();
+            StormState h = storm();
+            Vec3 cam = m.gameRenderer.getMainCamera().position();
+            LOG.info("[autotest] in the eye: rain={} cover={} deluge={} wind={} m/s rainLevel={} thunder={} particles={}",
+                String.format("%.2f", h == null ? 0 : h.rainAt(cam.x, cam.z)), String.format("%.2f", h == null ? 0 : h.coverageAt(cam.x, cam.z)),
+                String.format("%.2f", dev.storms.client.LocalWeather.deluge()), String.format("%.1f", Math.hypot(w[0], w[2])),
+                String.format("%.2f", m.level.getRainLevel(1.0F)), String.format("%.2f", m.level.getThunderLevel(1.0F)),
+                m.particleEngine.countParticles());
+        }, m -> {
+            StormState h = storm();
+            if (controller == null || h == null) {
+                return null;
+            }
+            // Standing in the eye, looking up at the eyewall towering all round.
+            double cx = h.x + 10.0;
+            double cz = h.z + 6.0;
+            double cy = ground(m, cx, cz) + 2.0;
+            return new double[]{cx, cy, cz, h.x - h.eyewallRadius(), cy + 60, h.z - 0.4 * h.eyewallRadius()};
+        })));
+        STEPS.add(new Step("storms_19y_hurricane_radar", 50, m -> {
+            onServer(m, level -> {
+                StormState h = StormManager.get(level).storms().stream().findFirst().orElse(null);
+                if (h != null) {
+                    // The eye 300 blocks south-west of the radar, so the whole storm is on the screen.
+                    h.x = radar.getX() - 210.0;
+                    h.z = radar.getZ() + 210.0;
+                }
+                BlockPos at = groundNear(level, 0, 0);
+                LOG.info("[autotest] hurricane ashore: peak {} m/s -> {} m/s, category {}; at the controller precipitationAt={} stormy={} hail={} thundery={}",
+                    String.format("%.1f", hurricanePeak), h == null ? 0 : String.format("%.1f", h.maxWind),
+                    h == null ? -1 : h.category(), level.precipitationAt(at), LocalPrecipitation.isStormyAt(level, at),
+                    String.format("%.2f", StormManager.get(level).hailAt(at.getX(), at.getZ())), h == null ? null : h.thundery());
+            });
+            WeatherRadarScreen screen = new WeatherRadarScreen(radar);
+            m.setScreen(screen);
+            screen.setView(false, 2);
+        }, radarCloseUp()));
+        // Hurricanes form on their own at sea near a coast, and come ashore.
+        STEPS.add(new Step("storms_19z_coast", 80, m -> {
+            m.setScreen(null);
+            command(m, "storms clear");
+            command(m, "gamemode creative @a");
+            coast = null;
+            onServer(m, level -> {
+                LOG.info("[autotest] sea near the controller: bearing {}", StormManager.get(level).seawardBearing(controller.getX(), controller.getZ()));
+                var found = level.findClosestBiome3d(b -> b.is(net.minecraft.tags.BiomeTags.IS_OCEAN)
+                    && b.value().getPrecipitationAt(controller, level.getSeaLevel()) == net.minecraft.world.level.biome.Biome.Precipitation.RAIN,
+                    controller, 6400, 32, 64);
+                if (found == null) {
+                    LOG.warn("[autotest] no ocean within 6400 blocks");
+                    return;
+                }
+                // Walk back from the sea toward the controller to the shore, then a little inland.
+                BlockPos sea = found.getFirst();
+                double dx = controller.getX() - sea.getX();
+                double dz = controller.getZ() - sea.getZ();
+                double len = Math.hypot(dx, dz);
+                dx /= len;
+                dz /= len;
+                double x = sea.getX();
+                double z = sea.getZ();
+                for (int i = 0; i < 400 && level.getBiome(BlockPos.containing(x, level.getSeaLevel(), z)).is(net.minecraft.tags.BiomeTags.IS_OCEAN); i++) {
+                    x += dx * 8.0;
+                    z += dz * 8.0;
+                }
+                x += dx * 24.0;
+                z += dz * 24.0;
+                level.getChunk((int) Math.floor(x) >> 4, (int) Math.floor(z) >> 4);
+                int y = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, (int) Math.floor(x), (int) Math.floor(z));
+                BlockPos c = BlockPos.containing(x, y, z);
+                coastSeaward = Math.atan2(-dz, -dx);
+                for (ServerPlayer sp : level.players()) {
+                    sp.teleportTo(c.getX() + 0.5, y + 1, c.getZ() + 0.5);
+                }
+                coast = c;
+                LOG.info("[autotest] ocean found at {} ({} blocks away); shore at {} biome={} sea bearing {} (from the walk {})", sea,
+                    (int) len, c, level.getBiome(c).unwrapKey().map(k -> k.identifier().toString()).orElse("?"),
+                    StormManager.get(level).seawardBearing(c.getX(), c.getZ()), String.format("%.2f", coastSeaward));
+            });
+        }, null));
+        STEPS.add(new Step("storms_19z_natural_hurricane", 640, m -> onServer(m, level -> {
+            naturalChance = StormsConfig.SERVER.spawnChanceClear.get();
+            hurricaneFrequency = StormsConfig.SERVER.hurricaneFrequency.get();
+            StormsConfig.SERVER.spawnChanceClear.set(1.0);
+            StormsConfig.SERVER.hurricaneFrequency.set(4.0);
+        }), m -> {
+            BlockPos c = coast;
+            if (c == null) {
+                return null;
+            }
+            // On the shore, looking out to sea.
+            double cx = c.getX() + 0.5;
+            double cz = c.getZ() + 0.5;
+            double cy = Math.max(ground(m, cx, cz), 63) + 12.0;
+            return new double[]{cx, cy, cz, cx + Math.cos(coastSeaward) * 100.0, cy + 6.0, cz + Math.sin(coastSeaward) * 100.0};
+        }));
+        STEPS.add(new Step("storms_19z_natural_hurricane_check", 1, m -> onServer(m, level -> {
+            StormsConfig.SERVER.spawnChanceClear.set(naturalChance);
+            StormsConfig.SERVER.hurricaneFrequency.set(hurricaneFrequency);
+            StormManager manager = StormManager.get(level);
+            java.util.Map<String, Integer> kinds = new java.util.TreeMap<>();
+            for (StormState s : manager.storms()) {
+                kinds.merge(s.kind.id(), 1, Integer::sum);
+            }
+            LOG.info("[autotest] natural storms on the coast after 32 seconds at full chance: {}", kinds);
+            for (StormState s : manager.storms()) {
+                ServerPlayer sp = level.players().isEmpty() ? null : level.players().get(0);
+                LOG.info("[autotest]   {} {} at ({}, {}) {} blocks from the player, over the sea={}, category={}, heading {} (player bearing {})",
+                    s.kind.id(), s.id, (int) s.x, (int) s.z, sp == null ? -1 : (int) Math.hypot(s.x - sp.getX(), s.z - sp.getZ()),
+                    manager.environment().overWater(s.x, s.z), s.isHurricane() ? s.category() : -1,
+                    String.format("%.2f", Math.atan2(s.vz, s.vx)), sp == null ? "?" : String.format("%.2f", Math.atan2(sp.getZ() - s.z, sp.getX() - s.x)));
+            }
+        }), null));
+        STEPS.add(new Step("storms_19z_back", 60, m -> {
+            command(m, "storms clear");
+            command(m, "gamemode spectator @a");
+        }, atTick(20, m -> onServer(m, level -> {
+            for (ServerPlayer sp : level.players()) {
+                BlockPos at = groundNear(level, 0, 0);
+                sp.teleportTo(at.getX() + 0.5, at.getY(), at.getZ() + 0.5);
+            }
+        }), AutoTest::atController)));
 
         // Lightning in a Bottle from a charged creeper; an enderman struck by lightning becomes charged.
         STEPS.add(new Step("storms_20_charged_creeper", 80, m -> {

@@ -115,7 +115,7 @@ public final class AutoTest {
     private static Vec3 cowOutsideStart;
     private static int stormsBeforeCall;
     private static double naturalChance;
-    private static BlockPos hailPool;
+    private static volatile BlockPos hailPool;
     private static String controllerBiome;
     /** The tornado siren beside the first tornado's path. */
     private static BlockPos siren;
@@ -464,6 +464,10 @@ public final class AutoTest {
 
     /** Drops a hailstone into the test pool and another onto dry ground beside it, and logs what becomes of each. */
     private static void dropHail(Minecraft m) {
+        if (hailPool == null) {
+            LOG.info("[autotest] hail over water: the pool was never made");
+            return;
+        }
         net.minecraft.client.multiplayer.ClientLevel cl = m.level;
         double wx = hailPool.getX() + 0.5;
         double wz = hailPool.getZ() + 0.5;
@@ -1299,27 +1303,33 @@ public final class AutoTest {
             command(m, "storms clear");
         }, null));
         // Hail plunges into water instead of bouncing off it.
-        STEPS.add(new Step("storms_19w_hail_into_water", 30, m -> onServer(m, level -> {
-            hailPool = groundNear(level, -14, 10);
+        STEPS.add(new Step("storms_19w_hail_into_water", 50, m -> hailPool = null, atTick(15, m -> onServer(m, level -> {
+            // Once the camera has brought the player back to the controller and its land is loaded.
+            for (ServerPlayer sp : level.players()) {
+                BlockPos at = groundNear(level, 0, 0);
+                sp.teleportTo(at.getX() + 0.5, at.getY(), at.getZ() + 0.5);
+            }
+            BlockPos pool = groundNear(level, -14, 10);
             for (int dx = -1; dx <= 1; dx++) {
                 for (int dz = -1; dz <= 1; dz++) {
-                    level.setBlockAndUpdate(hailPool.offset(dx, -1, dz), Blocks.WATER.defaultBlockState());
+                    level.setBlockAndUpdate(pool.offset(dx, -1, dz), Blocks.WATER.defaultBlockState());
                 }
             }
             // The stone dropped for comparison must land on something solid.
-            BlockPos dry = level.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING, hailPool.offset(3, 0, 0)).below();
+            BlockPos dry = level.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING, pool.offset(3, 0, 0)).below();
             if (!level.getFluidState(dry).isEmpty()) {
                 level.setBlockAndUpdate(dry, Blocks.SAND.defaultBlockState());
             }
-        }), atTick(20, AutoTest::dropHail, m -> {
+            hailPool = pool;
+        }), atTick(35, AutoTest::dropHail, m -> {
             if (hailPool == null) {
-                return null;
+                return atController(m);
             }
             double cx = hailPool.getX() + 4.5;
             double cy = hailPool.getY() + 2.5;
             double cz = hailPool.getZ() + 4.5;
             return new double[]{cx, cy, cz, hailPool.getX() + 0.5, hailPool.getY(), hailPool.getZ() + 0.5};
-        })));
+        }))));
 
         // Lightning in a Bottle from a charged creeper; an enderman struck by lightning becomes charged.
         STEPS.add(new Step("storms_20_charged_creeper", 80, m -> {

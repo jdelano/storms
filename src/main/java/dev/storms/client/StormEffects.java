@@ -202,6 +202,10 @@ public final class StormEffects {
             double cloudDetail = StormsConfig.CLIENT.cloudDetail.get();
             if (cloudDetail > 0.0 && s.isSandstorm()) {
                 spawnDustWall(mc, level, s, cam, range, cloudDetail, random);
+            } else if (cloudDetail > 0.0 && s.isHurricane()) {
+                spawnHurricaneDeck(mc, level, s, cam, range, cloudDetail, random);
+                spawnEyewall(mc, level, s, cam, range, cloudDetail, random);
+                spawnRainShafts(mc, level, s, cam, range, cloudDetail, random);
             } else if (cloudDetail > 0.0) {
                 spawnBase(mc, level, s, cam, range, cloudDetail, random);
                 if (s.isBlizzard()) {
@@ -295,6 +299,83 @@ public final class StormEffects {
                 }
                 mc.particleEngine.add(p.countIn(base));
                 baseLive.add(p);
+            }
+        }
+
+        /**
+         * A hurricane's deck of cloud, far too big to fill all at once: it is filled within the
+         * render distance of the camera, where it is thinnest first. Grey, lower and more ragged
+         * than a supercell's base, and darkest over the heaviest rain.
+         */
+        private void spawnHurricaneDeck(Minecraft mc, ClientLevel level, StormState s, Vec3 cam, double range, double detail,
+                                        RandomSource random) {
+            int target = (int) (900 * detail * Noise.clamp(s.intensity * 1.3, 0.3, 1.0));
+            if (base.count >= target) {
+                return;
+            }
+            baseLive.removeIf(p -> !p.isAlive());
+            for (int n = 0; n < 14 && base.count < target; n++) {
+                double bestX = 0.0;
+                double bestZ = 0.0;
+                double best = -1.0;
+                for (int c = 0; c < 6; c++) {
+                    double ang = random.nextDouble() * Math.PI * 2.0;
+                    double rr = range * Math.sqrt(random.nextDouble());
+                    double x = cam.x + Math.cos(ang) * rr;
+                    double z = cam.z + Math.sin(ang) * rr;
+                    double coverage = s.coverageAt(x, z);
+                    if (coverage < 0.15 || random.nextDouble() > coverage) {
+                        continue;
+                    }
+                    double gap = nearestBase(x, z);
+                    if (gap > best) {
+                        best = gap;
+                        bestX = x;
+                        bestZ = z;
+                    }
+                }
+                if (best < 0.0) {
+                    continue;
+                }
+                CloudParticle p;
+                if (random.nextDouble() < 0.8) {
+                    float size = (float) (40 + random.nextDouble() * 26);
+                    p = new CloudParticle(level, s, CloudParticle.Kind.BASE, bestX - s.x, bestZ - s.z,
+                        size * 0.28 + random.nextDouble() * 4.0, size, 0.4F + random.nextFloat() * 0.1F,
+                        0.9F + random.nextFloat() * 0.1F, 600 + random.nextInt(400), StormSprites.slab(random)).level();
+                } else {
+                    float size = (float) (22 + random.nextDouble() * 18);
+                    p = new CloudParticle(level, s, CloudParticle.Kind.BASE, bestX - s.x, bestZ - s.z,
+                        size * 0.8 + random.nextDouble() * 8.0, size, 0.46F + random.nextFloat() * 0.1F,
+                        0.88F + random.nextFloat() * 0.12F, 600 + random.nextInt(400), StormSprites.cloud(random));
+                }
+                mc.particleEngine.add(p.countIn(base));
+                baseLive.add(p);
+            }
+        }
+
+        /**
+         * The eyewall: a ring of towering cloud round the clear eye, grey and rain-soaked low down
+         * and brilliant white at the top, like the walls of a stadium seen from inside the eye.
+         */
+        private void spawnEyewall(Minecraft mc, ClientLevel level, StormState s, Vec3 cam, double range, double detail,
+                                  RandomSource random) {
+            if (Math.hypot(s.x - cam.x, s.z - cam.z) > range + s.eyewallRadius()) {
+                return;
+            }
+            int target = (int) (300 * detail * Noise.smoothstep(0.3, 0.8, s.intensity));
+            double wall = s.eyewallRadius();
+            for (int n = 0; n < 6 && tower.count < target; n++) {
+                double ang = random.nextDouble() * Math.PI * 2.0;
+                double rr = wall * (0.85 + 0.4 * random.nextDouble());
+                // Taller toward the inside: the wall slopes outward as it rises.
+                double height = 150.0 * Math.pow(random.nextDouble(), 0.8);
+                rr += height * 0.25;
+                float size = (float) (26 + random.nextDouble() * 18);
+                CloudParticle p = new CloudParticle(level, s, CloudParticle.Kind.EYEWALL, Math.cos(ang) * rr, Math.sin(ang) * rr,
+                    height - 10.0, size, 0.6F + random.nextFloat() * 0.12F, 0.9F + random.nextFloat() * 0.1F,
+                    500 + random.nextInt(400), StormSprites.cloud(random));
+                mc.particleEngine.add(p.countIn(tower));
             }
         }
 
@@ -445,15 +526,24 @@ public final class StormEffects {
         private void spawnRainShafts(Minecraft mc, ClientLevel level, StormState s, Vec3 cam, double range, double detail,
                                      RandomSource random) {
             double sc = scale(s);
-            int target = (int) (360 * detail * Noise.clamp(s.precipitation, 0.0, 1.5) * Noise.clamp(s.intensity * 1.4, 0.0, 1.0));
+            int target = (int) ((s.isHurricane() ? 480 : 360) * detail * Noise.clamp(s.precipitation, 0.0, 1.5)
+                * Noise.clamp(s.intensity * 1.4, 0.0, 1.0));
             if (rain.count >= target) {
                 return;
             }
             for (int tries = 0; tries < 6; tries++) {
-                // A supercell's rain falls ahead and left of its updraft; a rain storm's all over.
-                double f = s.isRainstorm() ? 0.05 * s.radius + random.nextGaussian() * 0.45 * s.radius : 80 * sc + random.nextGaussian() * 110 * sc;
-                double l = s.isRainstorm() ? random.nextGaussian() * 0.4 * s.radius : 40 * sc + random.nextGaussian() * 90 * sc;
-                s.stormPoint(f, l, point);
+                if (s.isHurricane()) {
+                    // A hurricane's rain is everywhere: look for it around the camera.
+                    double ang = random.nextDouble() * Math.PI * 2.0;
+                    double rr = 56.0 + (range - 56.0) * Math.sqrt(random.nextDouble());
+                    point[0] = cam.x + Math.cos(ang) * rr;
+                    point[1] = cam.z + Math.sin(ang) * rr;
+                } else {
+                    // A supercell's rain falls ahead and left of its updraft; a rain storm's all over.
+                    double f = s.isRainstorm() ? 0.05 * s.radius + random.nextGaussian() * 0.45 * s.radius : 80 * sc + random.nextGaussian() * 110 * sc;
+                    double l = s.isRainstorm() ? random.nextGaussian() * 0.4 * s.radius : 40 * sc + random.nextGaussian() * 90 * sc;
+                    s.stormPoint(f, l, point);
+                }
                 double intensity = s.rainAt(point[0], point[1]);
                 if (intensity < 0.3 || random.nextDouble() > intensity) {
                     continue;
@@ -462,7 +552,8 @@ public final class StormEffects {
                 if (dist < 56 || dist > range) {
                     continue;
                 }
-                double fallback = s.tornado != null ? s.tornado.groundY : s.cloudBaseY - 75.0;
+                double fallback = s.tornado != null ? s.tornado.groundY
+                    : s.isHurricane() ? Math.max(level.getSeaLevel(), s.cloudBaseY - 52.0) : s.cloudBaseY - 75.0;
                 double ground = surface(level, point[0], point[1], fallback);
                 double top = s.cloudBaseY + 4.0;
                 float half = (float) (14 + random.nextDouble() * 10);

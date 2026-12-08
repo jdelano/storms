@@ -11,6 +11,9 @@ import net.minecraft.world.level.levelgen.Heightmap;
  * A puff of the supercell's cloud structure. Puffs are attached to their storm, travel with it
  * and turn with the storm's rotation, so the whole structure moves and rotates as one.
  *
+ * <p>A hurricane's puffs turn faster the nearer they are to the eye, as its wind does: the
+ * eyewall whirls round while the outer bands crawl.
+ *
  * <p>A sand storm's wall of dust is made of puffs too, but they keep to the ground, rising and
  * falling with the land beneath them as the storm carries them along.
  */
@@ -29,7 +32,9 @@ public final class CloudParticle extends StormParticle {
         /** The flat top the updraft spreads into, streaming downwind. It doesn't turn with the storm. */
         ANVIL(0.0),
         /** Billowing dust in a sand storm's wall, held at a height above the ground. */
-        DUST(0.0);
+        DUST(0.0),
+        /** The towering wall of cloud round a hurricane's eye, lit from above where the eye is clear. */
+        EYEWALL(1.0);
 
         final double spin;
 
@@ -105,8 +110,10 @@ public final class CloudParticle extends StormParticle {
             fadeAway(80);
             return;
         }
-        // Cyclonic rotation about the updraft (counter-clockwise from above).
-        double a = -s.mesoAngularVelocity() * kind.spin * DT;
+        // Cyclonic rotation about the updraft (counter-clockwise from above); in a hurricane, about
+        // the eye, fastest near the eyewall.
+        double a = s.isHurricane() ? -s.hurricaneSpin(Math.sqrt(ox * ox + oz * oz)) * DT
+            : -s.mesoAngularVelocity() * kind.spin * DT;
         double cos = Math.cos(a);
         double sin = Math.sin(a);
         double nx = ox * cos - oz * sin;
@@ -132,7 +139,7 @@ public final class CloudParticle extends StormParticle {
         place(s, false);
         if (--checkTimer <= 0) {
             checkTimer = 40;
-            if (kind == Kind.BASE && s.coverageAt(x, z) < 0.12) {
+            if ((kind == Kind.BASE || kind == Kind.EYEWALL) && s.coverageAt(x, z) < 0.12) {
                 fadeAway(100);
             } else if (kind == Kind.DUST) {
                 if (s.dustAt(x, z) < 0.08 || y > s.cloudBaseY + quadSize * 0.3) {
@@ -182,6 +189,9 @@ public final class CloudParticle extends StormParticle {
             sh *= (float) (1.0 - 0.18 * dust);
             g = 0.8F;
             b = 0.6F;
+        } else if (kind == Kind.EYEWALL) {
+            // Grey low down in the rain, bright white near the top.
+            sh *= (float) Noise.clamp(0.72 + dy / 220.0, 0.65, 1.25);
         } else if (kind == Kind.TOWER || kind == Kind.ANVIL) {
             sh *= (float) Noise.clamp(0.75 + dy / 300.0, 0.7, 1.2);
         }

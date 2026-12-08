@@ -161,9 +161,8 @@ public final class StormManager {
      * 5, with a peak wind somewhere in that category's range.
      */
     public StormState createHurricane(double x, double z, double heading, int category) {
-        double[] winds = StormState.categoryWinds(category);
         var random = level.getRandom();
-        double peak = winds[0] + (winds[1] - winds[0]) * random.nextDouble();
+        double peak = StormLifecycle.peakWindFor(category, random.nextDouble());
         StormState s = StormLifecycle.createHurricane(data.nextId(), random.nextLong(), x, z, heading, peak, environment);
         data.storms.add(s);
         data.setDirty();

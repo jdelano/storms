@@ -189,6 +189,19 @@ public final class StormLifecycle {
         return s;
     }
 
+    /** The weakest a mature hurricane gets, as a fraction of its peak wind, as its eyewall is replaced. */
+    static final double MATURE_HURRICANE_LOW = 0.94;
+
+    /**
+     * A peak wind, m/s, for a hurricane of the given category, 1 to 5, given a uniform random
+     * number in [0, 1): one that keeps it in that category while it is mature and over the sea.
+     */
+    public static double peakWindFor(int category, double u) {
+        double[] range = StormState.categoryWinds(category);
+        double low = range[0] / MATURE_HURRICANE_LOW;
+        return low + (range[1] - low) * u;
+    }
+
     /**
      * A category from 1 to 5 for a hurricane, given a uniform random number in [0, 1): the stronger
      * ones are rarer, 30, 25, 22, 15 and 8 in a hundred.
@@ -408,7 +421,8 @@ public final class StormLifecycle {
                     // A sand storm gusts harder and eases as its outflow surges.
                     case SANDSTORM -> Noise.clamp(0.85 + 0.15 * Noise.smooth(s.seed + 11, s.age / 200.0), 0.0, 1.0);
                     // A hurricane's eyewall weakens a little and recovers as it is replaced.
-                    case HURRICANE -> Noise.clamp(0.93 + 0.07 * Noise.smooth(s.seed + 11, s.age / 900.0), 0.0, 1.0);
+                    case HURRICANE -> Noise.clamp(0.5 * (1.0 + MATURE_HURRICANE_LOW)
+                        + 0.5 * (1.0 - MATURE_HURRICANE_LOW) * Noise.smooth(s.seed + 11, s.age / 900.0), MATURE_HURRICANE_LOW, 1.0);
                     case SUPERCELL -> Noise.clamp(0.9 + 0.1 * Noise.smooth(s.seed + 11, s.age / 400.0), 0.0, 1.0);
                 };
                 if (s.kind.rotates() && s.tornado == null && s.tornadoCooldown <= 0 && cfg.tornadoChance() > 0) {

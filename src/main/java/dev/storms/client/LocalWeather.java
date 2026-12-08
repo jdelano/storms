@@ -45,6 +45,9 @@ import org.jspecify.annotations.Nullable;
  * dark at the wall and lighter further back: a brownout. Fine dust gets in everywhere, so a roof
  * only thins it.
  *
+ * <p>In a hurricane's eyewall and its heaviest bands the rain comes down in sheets, driven by
+ * the gale, and the fog closes in to a few dozen blocks of grey. In the eye the sky clears.
+ *
  * <p>The flat vanilla cloud layer fades out while a storm is in view. Supercells grow in air that
  * is mostly clear, and the layer would otherwise cut through the storm's tower, whose soft
  * sprites can't hide clouds that are drawn after them.
@@ -90,6 +93,12 @@ public final class LocalWeather {
     private static double brownout;
     /** How far you can see in the thickest dust, in blocks. */
     private static final float BROWNOUT_VIEW = 16.0F;
+    /** 0..1 hurricane rain at the camera, out in the open. */
+    private static double hurricaneRain;
+    /** 0..1 how much a hurricane's driving rain hides the view. */
+    private static double deluge;
+    /** How far you can see in a hurricane's heaviest rain, in blocks. */
+    private static final float DELUGE_VIEW = 40.0F;
     /** Brown-grey of a debris cloud seen from inside. */
     private static final float[] DUST_COLOR = {0.4F, 0.35F, 0.3F};
 
@@ -118,6 +127,11 @@ public final class LocalWeather {
     /** 0..1 how much blowing sand hides the view at the camera. */
     public static double brownout() {
         return brownout;
+    }
+
+    /** 0..1 how much a hurricane's driving rain hides the view at the camera. */
+    public static double deluge() {
+        return deluge;
     }
 
     /** 0..1 sand storm dust at the camera, out in the open. */
@@ -166,6 +180,8 @@ public final class LocalWeather {
             whiteout = 0;
             sandDust = 0;
             brownout = 0;
+            hurricaneRain = 0;
+            deluge = 0;
             clear = 0;
             ambientRain = 0;
             if (level != null) {
@@ -184,6 +200,7 @@ public final class LocalWeather {
         double targetCloudFade = 0;
         double targetSnow = 0;
         double targetSand = 0;
+        double targetHurricane = 0;
         double range = StormsConfig.CLIENT.renderDistance.get();
         for (StormState s : ClientStormManager.storms()) {
             double ds = Math.hypot(s.x - cam.x, s.z - cam.z) - s.radius;
@@ -202,6 +219,12 @@ public final class LocalWeather {
                 // A blizzard's sky is a flat grey, never the near-black of a thunderstorm.
                 targetSnow = Math.max(targetSnow, precipitation);
                 targetThunder = Math.max(targetThunder, 0.25 * coverage * Noise.clamp(s.intensity, 0.0, 1.0));
+                continue;
+            }
+            if (s.isHurricane()) {
+                // Dark under the overcast and the eyewall; bright and clear in the eye.
+                targetThunder = Math.max(targetThunder, 0.85 * coverage * Noise.clamp(s.intensity * 1.2, 0.0, 1.0));
+                targetHurricane = Math.max(targetHurricane, precipitation);
                 continue;
             }
             if (s.isRainstorm()) {
@@ -231,6 +254,7 @@ public final class LocalWeather {
         blizzardSnow += (float) ((targetSnow - blizzardSnow) * 0.03);
         // The wall arrives all at once: the dust thickens fast and clears slowly.
         sandDust += (targetSand - sandDust) * (targetSand > sandDust ? 0.08 : 0.03);
+        hurricaneRain += (targetHurricane - hurricaneRain) * 0.04;
         tickControllers(level, cam);
         tickWhiteout(level, cam);
         dust += (nearestDust - dust) * 0.15;
@@ -314,6 +338,9 @@ public final class LocalWeather {
         // Dust drifts indoors too, so a roof only thins it.
         double sand = Noise.smoothstep(0.05, 0.75, sandDust) * (1.0F - clear) * (0.4 + 0.6 * exposure);
         brownout += (sand - brownout) * 0.06;
+        // Out in the open the rain drives straight into your face; under a roof you can see out.
+        double sheets = Noise.smoothstep(0.45, 0.95, hurricaneRain) * (1.0F - clear) * (0.25 + 0.75 * exposure);
+        deluge += (sheets - deluge) * 0.05;
     }
 
     /**
@@ -400,6 +427,13 @@ public final class LocalWeather {
             fog.skyEnd = closeIn(fog.skyEnd, BROWNOUT_VIEW * 1.5F, b);
             fog.cloudEnd = closeIn(fog.cloudEnd, BROWNOUT_VIEW * 2.0F, b);
         }
+        if (deluge >= 0.01) {
+            float d = (float) deluge;
+            FogData fog = event.getFogData();
+            event.setFarPlaneDistance(closeIn(event.getFarPlaneDistance(), DELUGE_VIEW, d));
+            fog.skyEnd = closeIn(fog.skyEnd, DELUGE_VIEW * 2.0F, d);
+            fog.cloudEnd = closeIn(fog.cloudEnd, DELUGE_VIEW * 3.0F, d);
+        }
         if (dust < 0.01) {
             return;
         }
@@ -445,6 +479,15 @@ public final class LocalWeather {
             event.setRed(Noise.lerpF(event.getRed(), red, b));
             event.setGreen(Noise.lerpF(event.getGreen(), green, b));
             event.setBlue(Noise.lerpF(event.getBlue(), blue, b));
+        }
+        if (deluge >= 0.01) {
+            // Rain and spray: a cold blue-grey, as dim as the storm makes the day.
+            float brightest = Math.max(event.getRed(), Math.max(event.getGreen(), event.getBlue()));
+            float light = Math.min(0.75F, brightest * 1.1F + 0.05F);
+            float d = (float) Math.min(1.0, deluge * 1.2);
+            event.setRed(Noise.lerpF(event.getRed(), 0.58F * light, d));
+            event.setGreen(Noise.lerpF(event.getGreen(), 0.62F * light, d));
+            event.setBlue(Noise.lerpF(event.getBlue(), 0.68F * light, d));
         }
         if (dust < 0.01) {
             return;

@@ -1244,9 +1244,9 @@ public final class AutoTest {
             // Behind the storm, where the dust has thinned, looking after the wall as it goes.
             double[] p = new double[2];
             d.stormPoint(d.dustFront(0) - 1.5 * d.radius, 0.3 * d.radius, p);
-            double cy = ground(m, p[0], p[1]) + 12;
+            double cy = ground(m, p[0], p[1]) + 40;
             d.stormPoint(d.dustFront(0), 0.0, AXIS);
-            return new double[]{p[0], cy, p[1], AXIS[0], cy + 10, AXIS[1]};
+            return new double[]{p[0], cy, p[1], AXIS[0], cy - 5, AXIS[1]};
         }));
         // Sand storms form on their own over a desert.
         STEPS.add(new Step("storms_19u_desert", 40, m -> {

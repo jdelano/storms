@@ -318,7 +318,9 @@ public final class StormEffects {
                 if (Math.hypot(point[0] - cam.x, point[1] - cam.z) > range) {
                     continue;
                 }
-                double ground = surface(level, point[0], point[1], s.cloudBaseY - 65.0);
+                // Where the land isn't loaded yet, stand on the lowest ground the wall could be over:
+                // a wall sunk into a far hill is hidden by it, but one standing too high floats.
+                double ground = surface(level, point[0], point[1], Math.max(level.getSeaLevel(), s.cloudBaseY - 80.0));
                 // The head stands tallest; the dust behind it settles lower.
                 double height = Math.max(14.0, (s.cloudBaseY - ground) * (head ? 0.85 + 0.15 * random.nextDouble()
                     : 0.35 + 0.3 * random.nextDouble()));

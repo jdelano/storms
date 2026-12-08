@@ -531,6 +531,14 @@ public final class FloodManager {
         }
     }
 
+    /** For tests: the highest water a column's blocks have been tested against, and how far inland it is. */
+    public String describeColumn(int x, int z) {
+        long c = column(x, z);
+        int top = struck.get(c);
+        return "struck " + (top == NONE ? "never" : Integer.toString(top)) + ", inland " + (inland.containsKey(c) ? inland.get(c) : -1)
+            + ", next " + (inlandNext.containsKey(c) ? inlandNext.get(c) : -1);
+    }
+
     /** The ground itself, which the water runs over rather than tearing away. */
     static boolean isTerrain(BlockState state) {
         return state.is(BlockTags.DIRT) || state.is(BlockTags.SAND) || state.is(BlockTags.BASE_STONE_OVERWORLD)

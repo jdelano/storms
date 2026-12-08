@@ -20,6 +20,11 @@ public final class Tsunami {
     public static final double REFERENCE_DISTANCE = 400.0;
     /** Height flood water loses for each block it runs inland over the land (storm surge's too). */
     public static final double INLAND_LOSS = 0.05;
+    /**
+     * How much better stone, brick and concrete stand up to water than to wind: wind lifts and
+     * flings blocks, but water only pushes, and a heavy block sits tight.
+     */
+    public static final double MASONRY = 1.25;
     /** Height of the second wave, relative to the first. */
     public static final double SECOND_WAVE = 0.55;
 

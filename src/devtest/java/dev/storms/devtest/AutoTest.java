@@ -9,8 +9,8 @@ import dev.storms.client.screen.WeatherRadarScreen;
 import dev.storms.block.WeatherRadarBlock;
 import dev.storms.client.ClientStormManager;
 import dev.storms.client.screen.WeatherControllerScreen;
+import dev.storms.weather.CalledStorm;
 import dev.storms.entity.ChargedEnderMan;
-import dev.storms.menu.WeatherControllerMenu;
 import dev.storms.mixin.CreeperAccessor;
 import dev.storms.physics.EnhancedFujita;
 import dev.storms.registry.ModBlocks;
@@ -388,12 +388,12 @@ public final class AutoTest {
         return null;
     }
 
-    /** The tornado button, for {@link #controlAt}. */
-    private static final int TORNADO_BUTTON = -1;
+    /** The call button, for {@link #controlAt}. */
+    private static final int TORNADO_BUTTON = WeatherControllerScreen.CALL_BUTTON;
 
     /**
-     * Where on screen (in GUI pixels) a control is: a weather card (its mode's ordinal), an
-     * EF chip ({@code CALL_TORNADO + rating}) or the tornado button ({@link #TORNADO_BUTTON}).
+     * Where on screen (in GUI pixels) a control is: a weather card (its mode's ordinal), a storm
+     * tile, a strength chip or the call button (see {@link WeatherControllerScreen#controlCenter}).
      */
     private static double[] controlAt(WeatherControllerScreen screen, int control) {
         int left = (screen.width - WeatherControllerScreen.WIDTH) / 2;
@@ -716,6 +716,281 @@ public final class AutoTest {
         }
         return String.format("sources %d, flowing %d, waterlogged %d, still flood water %d, by height %s, e.g.%s",
             sources, flowing, logged, flood, byY, examples);
+    }
+
+    // ------------------------------------------------------------------------------------------
+    // The weather controller's storms
+
+    /** The kinds whose bits are set, by name. */
+    private static String kinds(int bits) {
+        StringBuilder b = new StringBuilder();
+        for (CalledStorm k : CalledStorm.values()) {
+            if ((bits & k.bit()) != 0) {
+                b.append(b.isEmpty() ? "" : ",").append(k.id());
+            }
+        }
+        return "[" + b + "]";
+    }
+
+    private static String biomeAt(ServerLevel level, BlockPos pos) {
+        return level.getBiome(pos).unwrapKey().map(k -> k.identifier().toString()).orElse("?");
+    }
+
+    private static void logSurvey(ServerLevel level, BlockPos pos, String where) {
+        WeatherControllerBlock.Survey survey = WeatherControllerBlock.survey(level, pos);
+        LOG.info("[autotest] controller survey {}: biome={} suits={} allowed={} storms={} warmSea={} ocean={}", where,
+            biomeAt(level, pos), kinds(survey.relevant()), kinds(survey.allowed()), survey.storms(),
+            Double.isNaN(survey.seaBearing()) ? "none" : StormManager.compass(Math.cos(survey.seaBearing()), Math.sin(survey.seaBearing())),
+            Double.isNaN(survey.openSeaBearing()) ? "none" : StormManager.compass(Math.cos(survey.openSeaBearing()), Math.sin(survey.openSeaBearing())));
+    }
+
+    /** Calls each of these kinds from the controller, the way its screen does, and logs what came of it. */
+    private static void callFromController(ServerLevel level, BlockPos pos, CalledStorm... calls) {
+        ServerPlayer player = level.getServer().getPlayerList().getPlayers().get(0);
+        StormManager storms = StormManager.get(level);
+        dev.storms.server.QuakeManager quakes = dev.storms.server.QuakeManager.get(level);
+        for (CalledStorm kind : calls) {
+            int before = storms.storms().size();
+            int quakesBefore = quakes.quakes().size();
+            int tsunamisBefore = quakes.tsunamis().size();
+            WeatherControllerBlock.call(level, pos, player, kind, 0);
+            String result = "refused";
+            if (storms.storms().size() > before) {
+                StormState s = storms.storms().stream().max(Comparator.comparingInt(st -> st.id)).orElseThrow();
+                double dx = s.x - pos.getX() - 0.5;
+                double dz = s.z - pos.getZ() - 0.5;
+                // Heading toward the controller: the angle between its motion and the way to the controller.
+                double heading = Math.atan2(s.vz, s.vx);
+                double toward = Math.toDegrees(Math.abs(Math.atan2(Math.sin(Math.atan2(-dz, -dx) - heading),
+                    Math.cos(Math.atan2(-dz, -dx) - heading))));
+                result = String.format("%s %d blocks to the %s, heading %.0f degrees off the controller", s.kind.id(),
+                    (int) Math.hypot(dx, dz), StormManager.compass(dx, dz), toward);
+            } else if (quakes.quakes().size() > quakesBefore) {
+                dev.storms.sim.Earthquake q = quakes.quakes().get(quakes.quakes().size() - 1);
+                result = String.format("magnitude %.1f earthquake %d blocks away", q.magnitude,
+                    (int) Math.hypot(q.x - pos.getX(), q.z - pos.getZ()));
+            } else if (quakes.tsunamis().size() > tsunamisBefore) {
+                dev.storms.sim.Tsunami t = quakes.tsunamis().get(quakes.tsunamis().size() - 1);
+                result = String.format("tsunami %.0f high %d blocks away", t.height, (int) Math.hypot(t.x - pos.getX(), t.z - pos.getZ()));
+            }
+            LOG.info("[autotest] controller call {}: {}", kind.id(), result);
+        }
+    }
+
+    /** Opens the screen of a controller at {@code pos} the way right-clicking it does. */
+    private static void openControllerAt(Minecraft mc, BlockPos pos) {
+        onServer(mc, level -> {
+            ServerPlayer player = level.getServer().getPlayerList().getPlayers().get(0);
+            InteractionResult result = level.getBlockState(pos).useWithoutItem(level, player,
+                new BlockHitResult(Vec3.atCenterOf(pos), Direction.UP, pos, false));
+            LOG.info("[autotest] used controller at {}: result={} serverMenu={}", pos, result, player.containerMenu.getClass().getSimpleName());
+        });
+    }
+
+    /** Hovers a storm tile or strength chip of the controller's screen. */
+    private static void hoverControl(Minecraft mc, int control) {
+        WeatherControllerScreen screen = controllerScreen(mc);
+        if (screen != null) {
+            double[] at = controlAt(screen, control);
+            hover(mc, at[0], at[1]);
+        }
+    }
+
+    /** Logs what the controller's screen was told it can call. */
+    private static void logScreenSurvey(Minecraft mc, String where) {
+        WeatherControllerScreen screen = controllerScreen(mc);
+        if (screen == null) {
+            return;
+        }
+        var menu = screen.getMenu();
+        StringBuilder b = new StringBuilder();
+        for (CalledStorm k : CalledStorm.values()) {
+            b.append(' ').append(k.id()).append('=').append(menu.suits(k) && menu.allowed(k) ? "yes" : menu.suits(k) ? "off" : "no");
+        }
+        LOG.info("[autotest] controller screen {}: surveyed={} weather={}{}", where, menu.surveyed(), menu.hasStorms(), b);
+    }
+
+    // ------------------------------------------------------------------------------------------
+    // What a tsunami hits
+
+    /** A wooden house, a stone-walled yard taller than the wave, two oak trees and some animals, on the coast. */
+    private static BlockPos siteHouse;
+    private static BlockPos siteYard;
+    private static int siteYardTop;
+    private static final List<BlockPos> siteTrees = new ArrayList<>();
+    private static final List<java.util.UUID> siteAnimals = new ArrayList<>();
+    private static final java.util.Map<java.util.UUID, Vec3> siteAnimalStart = new java.util.HashMap<>();
+
+    /**
+     * The surface {@code along} blocks along the coast from the shore spot and at least
+     * {@code inland} in from it: the first dry, low ground on the way inland.
+     */
+    private static BlockPos sitePos(ServerLevel level, double along, double inland) {
+        double sx = Math.cos(coastSeaward);
+        double sz = Math.sin(coastSeaward);
+        BlockPos first = null;
+        for (double in = inland; in < inland + 60.0; in += 1.0) {
+            int x = (int) Math.floor(coast.getX() + 0.5 - sz * along - sx * in);
+            int z = (int) Math.floor(coast.getZ() + 0.5 + sx * along - sz * in);
+            level.getChunk(x >> 4, z >> 4);
+            BlockPos at = new BlockPos(x, level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z), z);
+            if (first == null) {
+                first = at;
+            }
+            if (level.getFluidState(at.below()).isEmpty() && at.getY() >= level.getSeaLevel() && at.getY() <= level.getSeaLevel() + 3) {
+                return at;
+            }
+        }
+        return first;
+    }
+
+    private static void buildTsunamiSite(ServerLevel level) {
+        BlockState air = Blocks.AIR.defaultBlockState();
+        // A one-room house of oak planks, roofed, on an earth footing.
+        siteHouse = sitePos(level, 12, 4);
+        int g = siteHouse.getY();
+        for (int dx = -2; dx <= 2; dx++) {
+            for (int dz = -2; dz <= 2; dz++) {
+                boolean wall = Math.abs(dx) == 2 || Math.abs(dz) == 2;
+                for (int y = g - 3; y <= g + 8; y++) {
+                    BlockState st = y < g ? Blocks.DIRT.defaultBlockState()
+                        : y == g + 4 || (wall && y < g + 4) ? Blocks.OAK_PLANKS.defaultBlockState() : air;
+                    level.setBlock(new BlockPos(siteHouse.getX() + dx, y, siteHouse.getZ() + dz), st, Block.UPDATE_CLIENTS);
+                }
+            }
+        }
+        // A yard walled with stone brick two blocks thick, standing well above the wave.
+        siteYard = sitePos(level, -12, 4);
+        int gy = siteYard.getY();
+        siteYardTop = Math.max(gy + 10, level.getSeaLevel() + 14);
+        for (int dx = -4; dx <= 4; dx++) {
+            for (int dz = -4; dz <= 4; dz++) {
+                boolean wall = Math.max(Math.abs(dx), Math.abs(dz)) >= 3;
+                for (int y = gy - 3; y <= siteYardTop + 3; y++) {
+                    BlockState st = y > siteYardTop ? air : wall || y < gy ? Blocks.STONE_BRICKS.defaultBlockState() : air;
+                    level.setBlock(new BlockPos(siteYard.getX() + dx, y, siteYard.getZ() + dz), st, Block.UPDATE_CLIENTS);
+                }
+            }
+        }
+        // Two oak trees, grown the way saplings grow them.
+        siteTrees.clear();
+        var oak = level.registryAccess().lookupOrThrow(Registries.CONFIGURED_FEATURE)
+            .getOrThrow(net.minecraft.data.worldgen.features.TreeFeatures.OAK);
+        // Near the middle of the flooded ground round the player, where the water rises highest.
+        for (BlockPos t : List.of(sitePos(level, 1, 9), sitePos(level, 6, 13))) {
+            level.setBlock(t.below(), Blocks.GRASS_BLOCK.defaultBlockState(), Block.UPDATE_ALL);
+            boolean grew = oak.value().place(level, level.getChunkSource().getGenerator(), level.getRandom(), t);
+            LOG.info("[autotest] tsunami site: oak tree at {} grew={}", t, grew);
+            siteTrees.add(t);
+        }
+        // Cows and sheep between the house and the yard, just in from the shore.
+        for (java.util.UUID id : siteAnimals) {
+            var e = level.getEntity(id);
+            if (e != null) {
+                e.discard();
+            }
+        }
+        siteAnimals.clear();
+        siteAnimalStart.clear();
+        for (int i = 0; i < 6; i++) {
+            BlockPos a = sitePos(level, -4.0 + i * 1.6, 1 + (i % 2) * 2);
+            Mob animal = (i % 2 == 0 ? EntityType.COW : EntityType.SHEEP).create(level, EntitySpawnReason.COMMAND);
+            if (animal == null) {
+                continue;
+            }
+            animal.snapTo(a.getX() + 0.5, a.getY(), a.getZ() + 0.5, 0.0F, 0.0F);
+            animal.setPersistenceRequired();
+            level.addFreshEntity(animal);
+            siteAnimals.add(animal.getUUID());
+            siteAnimalStart.put(animal.getUUID(), animal.position());
+        }
+        LOG.info("[autotest] tsunami site: house at {}, yard at {} walls up to y {}, {} animals, sea level {}", siteHouse, siteYard,
+            siteYardTop, siteAnimals.size(), level.getSeaLevel());
+    }
+
+    private static int countIn(ServerLevel level, BlockPos center, int r, int y0, int y1, java.util.function.Predicate<BlockState> what,
+                               boolean ringOnly, int inner) {
+        int n = 0;
+        for (int dx = -r; dx <= r; dx++) {
+            for (int dz = -r; dz <= r; dz++) {
+                int ring = Math.max(Math.abs(dx), Math.abs(dz));
+                if (ringOnly ? ring < inner : ring > inner) {
+                    continue;
+                }
+                for (int y = y0; y <= y1; y++) {
+                    if (what.test(level.getBlockState(new BlockPos(center.getX() + dx, y, center.getZ() + dz)))) {
+                        n++;
+                    }
+                }
+            }
+        }
+        return n;
+    }
+
+    /** What is left of the house, the yard, the trees and where the animals ended up. */
+    private static void logTsunamiSite(ServerLevel level, String when) {
+        if (siteHouse == null || coast == null) {
+            return;
+        }
+        var flood = dev.storms.server.FloodManager.get(level);
+        int g = siteHouse.getY();
+        int planks = countIn(level, siteHouse, 2, g, g + 4, st -> st.is(Blocks.OAK_PLANKS), false, 2);
+        int gy = siteYard.getY();
+        int bricks = countIn(level, siteYard, 4, gy, siteYardTop, st -> st.is(Blocks.STONE_BRICKS), true, 3);
+        int bricksBuilt = (81 - 25) * (siteYardTop - gy + 1);
+        int wetInside = countIn(level, siteYard, 4, gy, siteYardTop, st -> !st.getFluidState().isEmpty(), false, 2);
+        int wetOutside = countIn(level, siteYard, 6, gy, siteYardTop, st -> !st.getFluidState().isEmpty(), true, 5);
+        LOG.info("[autotest] tsunami site {}: water raised {} at the house, {} at the yard; house planks {}/{}; yard bricks {}/{}, "
+                + "water inside the yard {}, round it {}", when,
+            String.format("%.1f", flood.riseAt(siteHouse.getX(), siteHouse.getZ())),
+            String.format("%.1f", flood.riseAt(siteYard.getX(), siteYard.getZ())), planks, 16 * 4 + 25, bricks, bricksBuilt, wetInside, wetOutside);
+        for (BlockPos t : siteTrees) {
+            int logs = countIn(level, t, 2, t.getY(), t.getY() + 8, st -> st.is(net.minecraft.tags.BlockTags.LOGS), false, 2);
+            int leaves = countIn(level, t, 3, t.getY(), t.getY() + 9, st -> st.is(net.minecraft.tags.BlockTags.LEAVES), false, 3);
+            LOG.info("[autotest] tsunami site {}: tree at {} logs {} leaves {}; trunk column {}", when, t, logs, leaves,
+                flood.describeColumn(t.getX(), t.getZ()));
+            StringBuilder col = new StringBuilder();
+            for (int y = t.getY() - 2; y <= t.getY() + 8; y++) {
+                col.append(' ').append(y).append('=').append(shortName(level.getBlockState(new BlockPos(t.getX(), y, t.getZ()))));
+                for (Direction dir : Direction.Plane.HORIZONTAL) {
+                    col.append(dir.getName().charAt(0)).append(shortName(level.getBlockState(new BlockPos(t.getX(), y, t.getZ()).relative(dir))).charAt(0));
+                }
+            }
+            LOG.info("[autotest] tsunami site {}: tree column{}", when, col);
+        }
+        double sx = Math.cos(coastSeaward);
+        double sz = Math.sin(coastSeaward);
+        for (java.util.UUID id : siteAnimals) {
+            var e = level.getEntity(id);
+            Vec3 start = siteAnimalStart.get(id);
+            if (e == null || start == null) {
+                LOG.info("[autotest] tsunami site {}: animal {} gone", when, id);
+                continue;
+            }
+            Vec3 d = e.position().subtract(start);
+            LOG.info("[autotest] tsunami site {}: {} {} inland {} along {} up {} health {} inWater {}", when,
+                e.getType().toShortString(), e.isAlive() ? "alive" : "dead",
+                String.format("%.1f", -(d.x * sx + d.z * sz)), String.format("%.1f", -d.x * sz + d.z * sx), String.format("%.1f", d.y),
+                e instanceof net.minecraft.world.entity.LivingEntity l ? String.format("%.0f", l.getHealth()) : "-", e.isInWater());
+        }
+    }
+
+    private static String shortName(BlockState state) {
+        return state.isAir() ? "air" : state.getBlock().builtInRegistryHolder().key().identifier().getPath();
+    }
+
+    /** Above and behind the house and the yard, looking out over them to sea. */
+    private static double[] tsunamiSiteView(Minecraft m) {
+        BlockPos c = coast;
+        if (c == null) {
+            return null;
+        }
+        double sx = Math.cos(coastSeaward);
+        double sz = Math.sin(coastSeaward);
+        double cx = c.getX() + 0.5 - sx * 34.0;
+        double cz = c.getZ() + 0.5 - sz * 34.0;
+        double cy = Math.max(ground(m, cx, cz), 63) + 16.0;
+        return new double[]{cx, cy, cz, c.getX() + 0.5 + sx * 2.0, 64.0, c.getZ() + 0.5 + sz * 2.0};
     }
 
     private static void moveTo(ServerLevel level, BlockPos at) {
@@ -1222,9 +1497,22 @@ public final class AutoTest {
                 hover(m, at[0], at[1]);
             }
         }, controllerCloseUp(2.5, 3.0)));
-        // Pick EF5 from the strength chips; hovering a chip describes the rating.
+        // Storms that can't come here are greyed out, and hovering one says why.
+        STEPS.add(new Step("storms_16a_controller_gui_greyed", 30, m -> {
+            logScreenSurvey(m, "at the controller");
+            hoverControl(m, WeatherControllerScreen.TILES + CalledStorm.BLIZZARD.ordinal());
+        }, controllerCloseUp(2.5, 3.0)));
+        // An earthquake can strike anywhere: pick one, and the strongest magnitude.
+        STEPS.add(new Step("storms_16a_controller_gui_quake", 30, m -> {
+            click(m, WeatherControllerScreen.TILES + CalledStorm.EARTHQUAKE.ordinal());
+            int m10 = WeatherControllerScreen.CHIPS + CalledStorm.MAGNITUDES.length - 1;
+            click(m, m10);
+            hoverControl(m, m10);
+        }, controllerCloseUp(2.5, 3.0)));
+        // Back to tornadoes: pick EF5 from the strength chips; hovering a chip describes the rating.
         STEPS.add(new Step("storms_16b_controller_gui_ef5", 30, m -> {
-            int ef5 = WeatherControllerMenu.CALL_TORNADO + EnhancedFujita.EF5.ordinal();
+            click(m, WeatherControllerScreen.TILES + CalledStorm.TORNADO.ordinal());
+            int ef5 = WeatherControllerScreen.CHIPS + EnhancedFujita.EF5.ordinal();
             click(m, ef5);
             WeatherControllerScreen screen = controllerScreen(m);
             if (screen != null) {
@@ -1310,6 +1598,16 @@ public final class AutoTest {
             }
         }, atTick(30, AutoTest::hoverRadarTornado, radarCloseUp())));
         STEPS.add(new Step("storms_19e_radar_closed", 20, m -> m.setScreen(null), null));
+        // The controller calls up each kind of storm that suits its chunk, and refuses the rest.
+        STEPS.add(new Step("storms_19e_controller_calls", 20, m -> onServer(m, level -> {
+            StormManager.get(level).clear();
+            dev.storms.server.QuakeManager.get(level).clear();
+            logSurvey(level, controller, "at the controller");
+            callFromController(level, controller, CalledStorm.SUPERCELL, CalledStorm.RAINSTORM, CalledStorm.BLIZZARD,
+                CalledStorm.SANDSTORM, CalledStorm.EARTHQUAKE);
+            StormManager.get(level).clear();
+            dev.storms.server.QuakeManager.get(level).clear();
+        }), null));
 
         // Snow: a controller held in a snowstorm, then a blizzard sweeping over the same place.
         STEPS.add(new Step("storms_19f_controller_snow", 240, m -> {
@@ -1565,6 +1863,19 @@ public final class AutoTest {
             LOG.info("[autotest] biome at the controller {} -> {}", controllerBiome,
                 level.getBiome(c.atY(y + 2)).unwrapKey().map(k -> k.identifier().toString()).orElse("?"));
         }), AutoTest::atController)));
+        // In the desert the controller offers sand storms, but no tornadoes, rain storms or blizzards.
+        STEPS.add(new Step("storms_19u_desert_controller", 40, m -> {
+            onServer(m, level -> {
+                logSurvey(level, controller, "in the desert");
+                callFromController(level, controller, CalledStorm.TORNADO, CalledStorm.SANDSTORM);
+                StormManager.get(level).clear();
+            });
+            openController(m);
+        }, atTick(25, m -> {
+            logScreenSurvey(m, "in the desert");
+            hoverControl(m, WeatherControllerScreen.TILES + CalledStorm.TORNADO.ordinal());
+        }, controllerCloseUp(2.5, 3.0))));
+        STEPS.add(new Step("storms_19u_desert_controller_closed", 2, m -> m.player.closeContainer(), AutoTest::atController));
         STEPS.add(new Step("storms_19u_natural_sandstorm", 640, m -> onServer(m, level -> {
             naturalChance = StormsConfig.SERVER.spawnChanceClear.get();
             StormsConfig.SERVER.spawnChanceClear.set(1.0);
@@ -1780,6 +2091,44 @@ public final class AutoTest {
                     String.format("%.2f", coastSeaward));
             });
         }, null));
+        // On the coast a controller offers hurricanes and tsunamis too.
+        STEPS.add(new Step("storms_19z_coast_controller", 50, m -> {
+            onServer(m, level -> {
+                if (coast == null) {
+                    return;
+                }
+                level.setBlock(coast, ModBlocks.WEATHER_CONTROLLER.get().defaultBlockState(), Block.UPDATE_ALL);
+                moveTo(level, coast);
+                logSurvey(level, coast, "on the coast");
+            });
+            if (coast != null) {
+                openControllerAt(m, coast);
+            }
+        }, atTick(25, m -> {
+            logScreenSurvey(m, "on the coast");
+            click(m, WeatherControllerScreen.TILES + CalledStorm.HURRICANE.ordinal());
+            int cat5 = WeatherControllerScreen.CHIPS + 4;
+            click(m, cat5);
+            hoverControl(m, cat5);
+        }, m -> {
+            BlockPos c = coast;
+            if (c == null) {
+                return null;
+            }
+            // A few blocks from the controller, looking at it.
+            double cx = c.getX() + 3.0;
+            double cz = c.getZ() + 3.5;
+            double cy = Math.max(ground(m, cx, cz), c.getY()) + 1.8;
+            return new double[]{cx, cy, cz, c.getX() + 0.5, c.getY() + 0.6, c.getZ() + 0.5};
+        })));
+        STEPS.add(new Step("storms_19z_coast_controller_closed", 2, m -> {
+            m.player.closeContainer();
+            onServer(m, level -> {
+                if (coast != null && level.getBlockState(coast).is(ModBlocks.WEATHER_CONTROLLER.get())) {
+                    level.setBlock(coast, Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
+                }
+            });
+        }, null));
         STEPS.add(new Step("storms_19z_natural_hurricane", 640, m -> onServer(m, level -> {
             naturalChance = StormsConfig.SERVER.spawnChanceClear.get();
             hurricaneFrequency = StormsConfig.SERVER.hurricaneFrequency.get();
@@ -1888,6 +2237,14 @@ public final class AutoTest {
             return new double[]{cx, 63 + 18.0, cz, c.getX() - sx * 50.0, 63.0, c.getZ() - sz * 50.0};
         })));
 
+        // What the tsunami will hit: a wooden house, a stone-walled yard taller than the wave, oak trees and animals.
+        STEPS.add(new Step("storms_19q_tsunami_site", 40, m -> onServer(m, level -> {
+            if (coast == null) {
+                return;
+            }
+            moveTo(level, coast);
+            buildTsunamiSite(level);
+        }), atTick(35, m -> onServer(m, level -> logTsunamiSite(level, "before")), AutoTest::tsunamiSiteView)));
         // A tsunami 10 blocks high, from 220 blocks out to sea: its front racing in, and coming ashore.
         STEPS.add(new Step("storms_19q_tsunami_coming", 300, m -> onServer(m, level -> {
             if (coast == null) {
@@ -1910,6 +2267,7 @@ public final class AutoTest {
         })));
         STEPS.add(new Step("storms_19q_tsunami_ashore", 240, null, atTick(235, m -> onServer(m, level -> {
             logQuakes(level, "tsunami ashore");
+            logTsunamiSite(level, "ashore");
             if (coast != null) {
                 LOG.info("[autotest] tsunami ashore: sea raised {} blocks at the shore, water above sea level {} (was {})",
                     String.format("%.1f", dev.storms.server.FloodManager.get(level).riseAt(coast.getX(), coast.getZ())),
@@ -1949,6 +2307,10 @@ public final class AutoTest {
             double cz = c.getZ() + 0.5 - sz * 30.0 - sx * 40.0;
             return new double[]{cx, 63 + 34.0, cz, c.getX() - sx * 10.0 - sz * 30.0, 63.0, c.getZ() - sz * 10.0 + sx * 30.0};
         }))));
+
+        // What the tsunami left: the house knocked down, the yard dry behind its walls, the trees gone.
+        STEPS.add(new Step("storms_19q_tsunami_aftermath", 40, null,
+            atTick(35, m -> onServer(m, level -> logTsunamiSite(level, "after the drain")), AutoTest::tsunamiSiteView)));
 
         // Earthquakes: a 5 that is only felt, an 8 that splits the ground, and a 10 that opens an abyss.
         STEPS.add(new Step("storms_19r_quake_m5", 160, m -> onServer(m, level -> {

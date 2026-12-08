@@ -14,11 +14,15 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.LeavesBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.state.properties.NoteBlockInstrument;
 
 /**
- * What flood water does to what stands in it. The water pushes on every block under it, harder
- * the deeper the water over the block: plants, leaves and glass go first, then wooden walls and
- * doors, then tree trunks, and only very deep water moves a lone stone wall. A block that gives
+ * What flood water does to what stands in it. The water pushes on every block it runs into,
+ * harder the deeper the water over the block: plants, leaves and glass go first, then wooden
+ * walls and doors, then tree trunks, and only very deep water moves a lone stone wall (stone,
+ * brick and concrete are heavy, and stand up to water better than to wind). A block
+ * the water only runs past takes half the push, one sheltered behind others none, and one
+ * backed by a solid block on its landward side holds half as much again. A block that gives
  * way takes what stood on it down too (the rest of a wall, the roof edge over it), and a tree
  * snapped at its trunk is carried off whole.
  *
@@ -66,11 +70,17 @@ final class FloodDamage {
             }
             boolean fails = unsupported;
             if (!fails && y <= top) {
-                side.set(x + landX, y, z + landZ);
-                boolean backed = level.getBlockState(side).blocksMotion();
-                double threshold = TornadoDamage.threshold(state, level, pos);
-                double p = Tsunami.failureChance((top - y + 0.5) * depthScale, threshold, backed);
-                fails = p > 0 && unit(seed, x, y, z) < p;
+                double exposure = exposure(x, y, z, landX, landZ);
+                if (exposure > 0) {
+                    side.set(x + landX, y, z + landZ);
+                    boolean backed = level.getBlockState(side).blocksMotion();
+                    double threshold = TornadoDamage.threshold(state, level, pos);
+                    if (state.instrument() == NoteBlockInstrument.BASEDRUM) {
+                        threshold *= Tsunami.MASONRY;
+                    }
+                    double p = Tsunami.failureChance((top - y + 0.5) * depthScale * exposure, threshold, backed);
+                    fails = p > 0 && unit(seed, x, y, z) < p;
+                }
             }
             if (!fails) {
                 unsupported = false;
@@ -84,6 +94,24 @@ final class FloodDamage {
             }
         }
         return broken;
+    }
+
+    /**
+     * How much of the current's push a block at (x, y, z) takes: all of it if the water runs
+     * straight into its seaward face, half if it only runs past its side, and none if it is
+     * sheltered all round (the back of a wall, the far side of a hill).
+     */
+    private double exposure(int x, int y, int z, int landX, int landZ) {
+        side.set(x - landX, y, z - landZ);
+        if (!level.getBlockState(side).blocksMotion()) {
+            return 1.0;
+        }
+        side.set(x + landZ, y, z + landX);
+        if (!level.getBlockState(side).blocksMotion()) {
+            return 0.5;
+        }
+        side.set(x - landZ, y, z - landX);
+        return level.getBlockState(side).blocksMotion() ? 0.0 : 0.5;
     }
 
     /** What running water can knock over: not the ground itself, nor anything with contents. */

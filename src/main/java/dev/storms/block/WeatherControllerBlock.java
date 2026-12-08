@@ -4,10 +4,15 @@ import com.mojang.serialization.MapCodec;
 import dev.storms.StormsConfig;
 import dev.storms.menu.WeatherControllerMenu;
 import dev.storms.physics.EnhancedFujita;
+import dev.storms.server.QuakeManager;
 import dev.storms.server.SnowDrifts;
 import dev.storms.server.StormManager;
 import dev.storms.server.TornadoDamage;
+import dev.storms.sim.Earthquake;
 import dev.storms.sim.StormLifecycle;
+import dev.storms.sim.StormState;
+import dev.storms.sim.Tsunami;
+import dev.storms.weather.CalledStorm;
 import dev.storms.weather.ChunkWeather;
 import dev.storms.weather.WeatherMode;
 import java.util.Optional;
@@ -40,7 +45,9 @@ import net.minecraft.world.phys.Vec3;
 
 /**
  * Sets the weather in the chunk it stands in. Using it opens a screen to pick natural weather,
- * clear skies, rain or a thunderstorm, or to call a tornado to watch from a safe distance.
+ * clear skies, rain, a thunderstorm or a snowstorm, or to call up a storm to watch: a tornado
+ * from a safe distance, or any other storm, earthquake or tsunami that could happen where the
+ * controller stands.
  *
  * <ul>
  *   <li>Clear skies keep rain out of the chunk even in a world-wide storm, and (unless the server
@@ -151,6 +158,183 @@ public class WeatherControllerBlock extends Block {
         level.playSound(null, pos, SoundEvents.TRIDENT_THUNDER.value(), SoundSource.BLOCKS, 1.0F, 0.7F);
         player.sendSystemMessage(Component.translatable("storms.controller.tornado.called", rating.name(), (int) distance,
             Component.translatable("storms.compass." + StormManager.compass(x - pos.getX(), z - pos.getZ()))));
+    }
+
+    /**
+     * What a controller can call where it stands. {@code relevant} and {@code allowed} hold a bit
+     * for each {@link CalledStorm} that suits the place and that the server allows; the bearings
+     * point to the warm sea a hurricane would come from and the ocean a tsunami would, or are NaN.
+     */
+    public record Survey(int relevant, int allowed, boolean storms, double seaBearing, double openSeaBearing) {
+    }
+
+    /** Looks round the controller at {@code pos} for what it could call. */
+    public static Survey survey(ServerLevel level, BlockPos pos) {
+        int allowed = 0;
+        for (CalledStorm kind : CalledStorm.values()) {
+            if (allowed(kind)) {
+                allowed |= kind.bit();
+            }
+        }
+        if (!StormManager.supportsStorms(level)) {
+            return new Survey(0, allowed, false, Double.NaN, Double.NaN);
+        }
+        StormManager manager = StormManager.get(level);
+        double sea = manager.seawardBearing(pos.getX() + 0.5, pos.getZ() + 0.5);
+        double ocean = manager.openSeaBearing(pos.getX() + 0.5, pos.getZ() + 0.5);
+        int relevant = 0;
+        for (CalledStorm kind : CalledStorm.values()) {
+            if (suits(manager, pos, kind, sea, ocean)) {
+                relevant |= kind.bit();
+            }
+        }
+        return new Survey(relevant, allowed, true, sea, ocean);
+    }
+
+    /** Whether the climate at {@code pos} suits this kind of storm. */
+    private static boolean suits(StormManager manager, BlockPos pos, CalledStorm kind, double sea, double ocean) {
+        return switch (kind) {
+            case TORNADO, SUPERCELL -> manager.suitableClimate(pos);
+            case RAINSTORM -> manager.rainyClimate(pos);
+            case BLIZZARD -> manager.snowyClimate(pos);
+            case SANDSTORM -> manager.desertClimate(pos);
+            case HURRICANE -> !Double.isNaN(sea);
+            case EARTHQUAKE -> true;
+            case TSUNAMI -> !Double.isNaN(ocean);
+        };
+    }
+
+    /** Whether the server lets controllers call this kind at all. */
+    public static boolean allowed(CalledStorm kind) {
+        StormsConfig.Server cfg = StormsConfig.SERVER;
+        return switch (kind) {
+            case TORNADO -> cfg.controllerTornadoes.get();
+            case EARTHQUAKE, TSUNAMI -> cfg.controllerQuakes.get();
+            default -> cfg.controllerStorms.get();
+        };
+    }
+
+    /**
+     * Calls up a storm, earthquake or tsunami from the controller at {@code pos}, as picked on its
+     * screen: {@code strength} counts from 0 up through the kind's strengths. Each comes the way
+     * it naturally would, close enough to watch: storms upwind heading this way, a hurricane in off
+     * the sea at full strength, an earthquake's fault across the player's view beyond the
+     * controller, a tsunami from the open ocean.
+     */
+    public static void call(ServerLevel level, BlockPos pos, ServerPlayer player, CalledStorm kind, int strength) {
+        if (strength < 0 || strength >= kind.strengths()) {
+            return;
+        }
+        if (kind == CalledStorm.TORNADO) {
+            if (StormManager.supportsStorms(level) && !StormManager.get(level).suitableClimate(pos)) {
+                player.sendOverlayMessage(Component.translatable("storms.controller.call.unsuitable"));
+                return;
+            }
+            callTornado(level, pos, player, EnhancedFujita.values()[strength]);
+            return;
+        }
+        StormsConfig.Server cfg = StormsConfig.SERVER;
+        if (!allowed(kind)) {
+            player.sendOverlayMessage(Component.translatable("storms.controller.call.disabled"));
+            return;
+        }
+        if (!StormManager.supportsStorms(level)) {
+            player.sendOverlayMessage(Component.translatable("storms.command.not_here"));
+            return;
+        }
+        StormManager manager = StormManager.get(level);
+        Survey survey = survey(level, pos);
+        if ((survey.relevant() & kind.bit()) == 0) {
+            player.sendOverlayMessage(Component.translatable("storms.controller.call.unsuitable"));
+            return;
+        }
+        if (!kind.isQuake() && manager.storms().size() >= cfg.maxStormsPerDimension.get()) {
+            player.sendOverlayMessage(Component.translatable("storms.controller.tornado.busy"));
+            return;
+        }
+        RandomSource random = level.getRandom();
+        double cx = pos.getX() + 0.5;
+        double cz = pos.getZ() + 0.5;
+        switch (kind) {
+            case EARTHQUAKE -> {
+                double magnitude = CalledStorm.MAGNITUDES[strength];
+                if (magnitude > cfg.controllerMaxMagnitude.get() + 1e-6) {
+                    player.sendOverlayMessage(Component.translatable("storms.controller.quake.too_strong",
+                        String.format(java.util.Locale.ROOT, "%.1f", cfg.controllerMaxMagnitude.get())));
+                    return;
+                }
+                // Beyond the controller as the player looks at it, the fault running across their
+                // view: close enough to watch the ground split open, far enough not to fall in.
+                Vec3 look = Vec3.directionFromRotation(0, player.getYRot());
+                double away = 30.0 + 3.0 * new Earthquake(0, 0, 0, 0, magnitude, 0).maxHalfWidth();
+                double strike = Math.atan2(look.z, look.x) + Math.PI / 2.0 + (random.nextDouble() - 0.5) * 0.3;
+                // It tells everyone who feels it where it struck and how hard.
+                QuakeManager.get(level).startEarthquake(cx + look.x * away, cz + look.z * away, magnitude, strike, false);
+                return;
+            }
+            case TSUNAMI -> {
+                double bearing = survey.openSeaBearing();
+                double x = cx + Math.cos(bearing) * Tsunami.REFERENCE_DISTANCE;
+                double z = cz + Math.sin(bearing) * Tsunami.REFERENCE_DISTANCE;
+                // Starting the tsunami warns everyone on the coast it heads for.
+                QuakeManager.get(level).startTsunami(x, z, CalledStorm.TSUNAMI_HEIGHTS[strength]);
+                level.playSound(null, pos, SoundEvents.TRIDENT_THUNDER.value(), SoundSource.BLOCKS, 1.0F, 0.5F);
+                return;
+            }
+            default -> {
+            }
+        }
+        StormState s;
+        double x;
+        double z;
+        if (kind == CalledStorm.HURRICANE) {
+            // Out at sea, close enough that its outer bands are already overhead, heading straight in.
+            double bearing = survey.seaBearing();
+            x = cx + Math.cos(bearing) * 520.0;
+            z = cz + Math.sin(bearing) * 520.0;
+            s = manager.createHurricane(x, z, bearing + Math.PI + random.nextGaussian() * 0.05, strength + 1);
+            // Skip the slow build-up out at sea: it is at full strength from the next tick.
+            s.phaseTicks = s.phaseDuration;
+            s.intensity = 1.0;
+        } else {
+            // Upwind, the way storms of this kind usually come, close enough that it arrives
+            // while it builds up, and heading over the controller.
+            double heading;
+            double distance;
+            switch (kind) {
+                case BLIZZARD -> {
+                    heading = Math.PI / 8.0;
+                    distance = 220.0;
+                }
+                case RAINSTORM -> {
+                    heading = -Math.PI / 6.0;
+                    distance = 180.0;
+                }
+                case SANDSTORM -> {
+                    heading = -Math.PI / 4.0;
+                    distance = 420.0;
+                }
+                default -> {
+                    heading = -Math.PI / 4.0;
+                    distance = 320.0;
+                }
+            }
+            heading += (random.nextDouble() - 0.5) * 0.3;
+            x = cx - Math.cos(heading) * distance;
+            z = cz - Math.sin(heading) * distance;
+            s = switch (kind) {
+                case BLIZZARD -> manager.createBlizzard(x, z, heading);
+                case RAINSTORM -> manager.createRainstorm(x, z, heading);
+                case SANDSTORM -> manager.createSandstorm(x, z, heading);
+                default -> manager.createStorm(x, z, heading);
+            };
+        }
+        level.playSound(null, pos, SoundEvents.TRIDENT_THUNDER.value(), SoundSource.BLOCKS, 1.0F, 0.7F);
+        Component where = Component.translatable("storms.compass." + StormManager.compass(x - cx, z - cz));
+        int distance = (int) Math.round(Math.hypot(x - cx, z - cz));
+        player.sendSystemMessage(kind == CalledStorm.HURRICANE
+            ? Component.translatable("storms.controller.called.hurricane", strength + 1, distance, where)
+            : Component.translatable("storms.controller.called." + kind.id(), distance, where));
     }
 
     @Override

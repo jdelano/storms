@@ -127,7 +127,7 @@ class TsunamiTest {
         double leaves = 30;
         double planks = 46;
         double logs = 54;
-        double stoneBricks = 63;
+        double stoneBricks = 63 * Tsunami.MASONRY;
         assertEquals(0.0, Tsunami.failureChance(0.0, leaves, false));
         assertTrue(Tsunami.failureChance(1.0, leaves, false) >= 0.99);
         // A wooden wall stands in a block of water, gives way in three.
@@ -136,10 +136,10 @@ class TsunamiTest {
         // A tree trunk in about four.
         assertTrue(Tsunami.failureChance(3.0, logs, false) < 0.1);
         assertTrue(Tsunami.failureChance(4.5, logs, false) >= 0.99);
-        // A lone stone wall in five or six; with something solid behind it, it holds in eight.
-        assertTrue(Tsunami.failureChance(3.0, stoneBricks, false) == 0.0);
-        assertTrue(Tsunami.failureChance(6.0, stoneBricks, false) >= 0.99);
-        assertEquals(0.0, Tsunami.failureChance(8.0, stoneBricks, true));
+        // A lone stone wall in seven or eight; with something solid behind it, it holds in twelve.
+        assertEquals(0.0, Tsunami.failureChance(5.0, stoneBricks, false));
+        assertTrue(Tsunami.failureChance(8.5, stoneBricks, false) >= 0.99);
+        assertEquals(0.0, Tsunami.failureChance(12.0, stoneBricks, true));
         // Always more likely the deeper it is.
         for (double d = 0.5; d < 12; d += 0.5) {
             assertTrue(Tsunami.failureChance(d + 0.5, planks, false) >= Tsunami.failureChance(d, planks, false));

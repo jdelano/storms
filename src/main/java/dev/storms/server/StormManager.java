@@ -693,25 +693,26 @@ public final class StormManager {
             && biome.value().getPrecipitationAt(pos, level.getSeaLevel()) == Biome.Precipitation.RAIN;
     }
 
-    /** Deserts and badlands. */
-    private boolean desertClimate(BlockPos pos) {
+    /** Deserts and badlands: where sand storms blow. */
+    public boolean desertClimate(BlockPos pos) {
         var biome = level.getBiome(pos);
         return biome.is(Tags.Biomes.IS_DESERT) || biome.is(BiomeTags.IS_BADLANDS);
     }
 
-    /** Wherever the biome's weather falls as rain, at any temperature. */
-    private boolean rainyClimate(BlockPos pos) {
+    /** Wherever the biome's weather falls as rain, at any temperature: where rain storms come. */
+    public boolean rainyClimate(BlockPos pos) {
         Biome biome = level.getBiome(pos).value();
         return biome.getPrecipitationAt(pos, level.getSeaLevel()) == Biome.Precipitation.RAIN;
     }
 
-    /** Where it snows rather than rains: snowy plains, taigas and peaks, frozen oceans. */
-    private boolean snowyClimate(BlockPos pos) {
+    /** Where it snows rather than rains: snowy plains, taigas and peaks, frozen oceans. Blizzard country. */
+    public boolean snowyClimate(BlockPos pos) {
         Biome biome = level.getBiome(pos).value();
         return biome.getPrecipitationAt(pos, level.getSeaLevel()) == Biome.Precipitation.SNOW;
     }
 
-    private boolean suitableClimate(BlockPos pos) {
+    /** Where it rains and is neither too cold nor too hot: where supercells and tornadoes form. */
+    public boolean suitableClimate(BlockPos pos) {
         Biome biome = level.getBiome(pos).value();
         if (biome.getPrecipitationAt(pos, level.getSeaLevel()) != Biome.Precipitation.RAIN) {
             return false;

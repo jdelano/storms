@@ -70,6 +70,9 @@ public final class StormsConfig {
         public final ModConfigSpec.BooleanValue controllerLightning;
         public final ModConfigSpec.BooleanValue controllerTornadoes;
         public final ModConfigSpec.IntValue controllerMaxEF;
+        public final ModConfigSpec.BooleanValue controllerStorms;
+        public final ModConfigSpec.BooleanValue controllerQuakes;
+        public final ModConfigSpec.DoubleValue controllerMaxMagnitude;
         public final ModConfigSpec.IntValue radarWarningRange;
         public final ModConfigSpec.IntValue sirenRange;
 
@@ -201,6 +204,13 @@ public final class StormsConfig {
                 .define("controllerTornadoes", true);
             controllerMaxEF = b.comment("Strongest tornado a weather controller can call: 0 to 5, for EF0 to EF5.")
                 .defineInRange("controllerMaxEF", 5, 0, 5);
+            controllerStorms = b.comment("A weather controller can call supercells, rain storms, blizzards, sand storms and hurricanes,",
+                    "each only where the climate suits it: blizzards where it snows, hurricanes near warm sea.")
+                .define("controllerStorms", true);
+            controllerQuakes = b.comment("A weather controller can set off earthquakes, and send tsunamis near the ocean.")
+                .define("controllerQuakes", true);
+            controllerMaxMagnitude = b.comment("Strongest earthquake a weather controller can set off, from 5 to 10.")
+                .defineInRange("controllerMaxMagnitude", 10.0, 5.0, 10.0);
             b.pop();
 
             b.comment("Weather radars and tornado sirens").push("radar");

@@ -85,12 +85,20 @@ swirling dust cloud.
   warning of when it will arrive and how high it will be.
   - Its front races in across the sea as a line of white water, with a roar.
   - Then the sea rises, a couple of blocks for a 7 and twenty or more for a 9. It pours inland
-    through doorways and under trees and up rivers, holds for a while, and drains back out to sea,
-    carrying anything caught in it. A second, smaller wave follows.
-  - It tears away leaves, plants, glass, fences, doors and, if it's big enough, whole houses.
+    through doorways and under trees and up rivers, holds for a while, and drains back out to sea.
+    A second, smaller wave follows.
+  - It hits everything in its way harder the deeper the water over it: plants, leaves and glass
+    go first, then fences, doors and wooden walls in two or three blocks of water, tree trunks in
+    four (the whole tree goes), and a lone stone wall only in seven or eight. Whatever stood on a
+    block that gives way comes down with it.
+  - It stops at anything higher than itself: a hill, a cliff, or a wall too strong for it. A stone
+    wall two blocks thick holds back water about twelve blocks deep, and stays dry behind.
+  - People and animals caught in it are knocked off their feet by the front, carried inland while
+    the water rises and swept back out to sea as it drains. Flying in creative is safe.
 - **Storm surge.** A hurricane coming ashore piles the sea up over low-lying coasts: a couple of
   blocks for a Category 1, six or seven for a Category 5, highest on the storm's right-hand side
-  where its wind blows onshore.
+  where its wind blows onshore. Its water knocks things down the way a tsunami's does, a little
+  less hard, and carries you along.
   - Flood water is real water. It is all remembered and drains away afterwards, so it never leaves
     new lakes behind.
 - **Effects.**
@@ -108,7 +116,8 @@ swirling dust cloud.
   alert and gives off a redstone signal when a tornado comes near.
 - **A tornado siren.** A block that wails across the land whenever a tornado is near.
 - **Storm remnants and a weather controller.** Storms leave things behind that you can't get any
-  other way. Collect them to build a weather controller, a block that sets the weather in its chunk.
+  other way. Collect them to build a weather controller, a block that sets the weather in its chunk
+  and calls up any storm, earthquake or tsunami that could happen there.
 - **Charged Endermen.** Lightning turns an enderman into a tougher, crackling charged enderman,
   and they roam during thunderstorms. They drop charged ender pearls.
 
@@ -202,20 +211,48 @@ explains what it does.
 - **Snowstorm:** heavy snow in the chunk, even in a warm biome. It drifts deep, still water
   freezes, and you can barely see a few blocks.
 
-**Calling a tornado.** The bottom of the controls calls a tornado to watch, of any strength you
-like. First pick its rating from the row of coloured chips, EF0 (blue, the weakest) to EF5
-(purple, the strongest). Pointing at a chip tells you its wind speeds, the damage it does and how
-far away it will touch down. The tornado comes out at exactly the rating you picked. The screen
-remembers your choice until you quit the game, and starts on EF2.
+**Calling up a storm.** The bottom half of the controls calls up a storm to watch. A row of
+tiles picks what: a tornado, a supercell, a rain storm, a blizzard, a sand storm, a hurricane, an
+earthquake or a tsunami. Only what could really happen where the controller stands can be
+picked. The rest are greyed out, and pointing at one tells you why:
+
+| Tile | Needs |
+|---|---|
+| Tornado, supercell | A biome where it rains and is neither too cold nor too hot (not a desert, savanna or snowy biome) |
+| Rain storm | A biome where it rains |
+| Blizzard | A biome where it snows |
+| Sand storm | A desert or badlands |
+| Hurricane | Warm ocean within about 500 blocks |
+| Earthquake | Nothing: earthquakes can strike anywhere |
+| Tsunami | Ocean within about 500 blocks |
+
+Under the tiles, a row of coloured chips picks the strength, where there is one to pick: a
+tornado's rating, EF0 (blue, the weakest) to EF5 (purple); a hurricane's category, 1 to 5; an
+earthquake's magnitude, 5 to 10; a tsunami's height, 3 to 30 blocks. Pointing at a chip tells you
+what it means: wind speeds and damage, how hard the ground shakes and how long the fault is, or
+how far inland the water runs. A tornado comes out at exactly the rating you picked. The screen
+remembers your choices until you quit the game.
 
 Then click the button under the chips. It takes two clicks: the first turns the button red and
-asks you to click again, and if you don't, it resets after five seconds. The tornado touches down
-180 blocks away, or farther for the very widest (about 260 blocks for an EF5), and travels across,
-not toward the controller, so it passes by. Tornadoes do wander, though, and anything in its path
-is fair game, so don't call one next to something you want to keep.
+asks you to click again, and if you don't, it resets after five seconds. What you called comes the
+way it would on its own, close enough to watch:
+- A **tornado** touches down 180 blocks away, or farther for the very widest (about 260 blocks for
+  an EF5), and travels across, not toward the controller, so it passes by. Tornadoes do wander,
+  though, and anything in their path is fair game, so don't call one next to something you want
+  to keep.
+- A **supercell**, **rain storm**, **blizzard** or **sand storm** builds up a few hundred blocks
+  upwind (to the southwest or west) and heads over the controller.
+- A **hurricane** forms 520 blocks out to sea, already at full strength, and heads straight in,
+  its storm surge flooding the coast.
+- An **earthquake** strikes just beyond the controller as you face it, its fault running across
+  your view: about 50 blocks away for a magnitude 10, so you can watch the ground split open
+  without falling in.
+- A **tsunami** rises 400 blocks out in the ocean and heads for the shore. Get to high ground.
 
-A server can switch the button off with `controllerTornadoes`, or cap the strongest rating players
-may call with `controllerMaxEF`: the chips above the cap are greyed out.
+A server can turn each group off: `controllerTornadoes` for tornadoes, `controllerStorms` for the
+other storms, and `controllerQuakes` for earthquakes and tsunamis. It can also cap the strongest
+tornado players may call with `controllerMaxEF` and the strongest earthquake with
+`controllerMaxMagnitude`: the chips above the cap are greyed out.
 
 Only one controller can run a chunk: switching one on switches off any other in the same chunk.
 The block needs a diamond pickaxe to mine, resists explosions and can't be pushed by pistons.
@@ -270,8 +307,9 @@ is open, a warning flashes across the top and it beeps.
 | Note Block | Weather Radar | Note Block |
 | Iron Ingot | Redstone Dust | Iron Ingot |
 
-A yellow siren on a pole. When a tornado comes within 320 blocks, it winds up and wails, rising and
-falling, over and over until the tornado has gone, and its lamp turns. Players within about 190
+A yellow siren on a pole. When a tornado comes within 320 blocks, it winds up and wails, over and
+over until the tornado has gone, and its lamp turns. Each wail lasts sixteen seconds: it climbs to
+its full blaring pitch, holds it, and slowly winds back down. Players within about 190
 blocks hear it, and those nearby get a "Take shelter!" warning on screen. A redstone signal sets it
 off too, so you can sound it by hand or test it. Use it to silence it, and again to arm it.
 
@@ -361,6 +399,11 @@ Server settings live in `serverconfig/storms-server.toml` (per world). Client se
 - `controllerTornadoes` lets players call a tornado from a controller's controls.
 - `controllerMaxEF` is the strongest tornado a controller can call, from 0 (EF0) to 5 (EF5,
   the default).
+- `controllerStorms` lets players call supercells, rain storms, blizzards, sand storms and
+  hurricanes, each only where the climate suits it.
+- `controllerQuakes` lets players set off earthquakes, and send tsunamis near the ocean.
+- `controllerMaxMagnitude` is the strongest earthquake a controller can set off, from 5 to 10
+  (the default).
 
 **Weather radars and tornado sirens**
 - `radarWarningRange` is how close, in blocks, a tornado must come for a radar to warn of it.
@@ -380,7 +423,8 @@ Server settings live in `serverconfig/storms-server.toml` (per world). Client se
 
 **Tsunamis and storm surge**
 - `tsunamis` and `tsunamiMinMagnitude` (6.5 by default) control which earthquakes make tsunamis.
-- `tsunamiDamage` lets a tsunami tear weak blocks out of its way.
+- `tsunamiDamage` lets a tsunami knock down what it floods.
+- `surgeDamage` lets hurricane storm surge knock down what it floods.
 - `stormSurge` lets hurricanes flood the coast.
 - `floodRadius` is how far around each player the land floods (80 blocks by default).
 - `floodBlocksPerTick` caps how many water blocks flooding places or drains each tick.
@@ -444,6 +488,14 @@ default.
   every 20 blocks it runs inland.
 - **Storm surge** is 0.0012·v² blocks for an onshore wind of v m/s, falling to a third of that when
   the wind blows along the coast or out to sea.
+- **Flood water** pushes on a block with a force of 30 + 6.5·d for water d blocks deep over it
+  (three quarters of that for storm surge), on the same scale as the failure speeds below. Stone,
+  brick and concrete hold a quarter more against water than against wind: water only pushes, and
+  a heavy block sits tight. A block
+  the water only runs past takes half of it, one sheltered behind others none, and one backed by a
+  solid block on its landward side holds half as much again. Whether a block gives way is decided
+  once for each depth the water reaches, so a wall that holds keeps holding. The current runs
+  inland at up to 0.16·√d blocks a tick while the water rises and back out as it drains.
 - **Damage.** Each block's failure speed comes from:
   - indicators like those used in Enhanced Fujita surveys, for common materials;
   - its hardness and blast resistance, for everything else;
@@ -480,9 +532,12 @@ That runs an automated in-game check:
    storm rain, and confirms the recipes are loaded.
 5. It checks that tearing wood away twists the logs and planks around it (but not stone, and not
    in a clear-skies chunk), what the twisted blocks drop, and photographs them.
-6. It opens the controller's screen and clicks it the way a player would. It picks a weather
-   setting and EF5, and checks that one click on the tornado button does nothing and the second
-   calls a tornado. It logs the called tornado's rating and how far away it touched down.
+6. It opens the controller's screen and clicks it the way a player would. It points at a storm
+   that can't come there, picks an earthquake, then a weather setting and an EF5 tornado, and
+   checks that one click on the call button does nothing and the second calls a tornado. It logs
+   the called tornado's rating and how far away it touched down. It calls each other kind of
+   storm from the controller and logs which came and which were refused, there, in a patch turned
+   to desert and on the coast.
 7. It places a weather radar with a redstone lamp beside it, and a tornado siren, and checks that
    the called tornado sets off the radar's warning, lights the lamp and sounds the siren. Then it
    photographs the radar's screen in both views.
@@ -494,9 +549,11 @@ That runs an automated in-game check:
    eyewall, its eye and the radar, logging the rain, fog and wind in each and the plants its wind
    flattened. Then it finds the nearest coast, lets storms form there, and logs whether a
    hurricane formed out at sea and is heading for the shore.
-10. At the coast it holds a Category 5 hurricane offshore and sends a 10-block tsunami in. It
-    photographs the storm surge, the tsunami's front and the flood, and checks that all the water
-    drains away afterwards. Inland it builds a wooden house and a stone footbridge and sets off
+10. At the coast it holds a Category 5 hurricane offshore and sends a 10-block tsunami in. Before
+    the tsunami it builds a wooden house, a yard walled with stone brick taller than the wave, two
+    oak trees and some cows and sheep. It photographs the storm surge, the tsunami's front and the
+    flood, and checks that all the water drains away afterwards, that the house and the trees are
+    gone, that the yard is dry inside, and how far the animals were carried. Inland it builds a wooden house and a stone footbridge and sets off
     earthquakes of magnitude 5, 8 and 10. It photographs the ground splitting open and the abyss,
     and logs what was shaken down, how deep the chasm goes, the server's tick times, and whether
     the chasm carries on into chunks loaded later. It also lets an earthquake strike naturally.

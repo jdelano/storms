@@ -577,8 +577,10 @@ README. To publish a new version:
 
 The script builds the jar, adds it to the `downloads` branch with a row in that branch's README,
 and pushes it. It never overwrites a version that's already there. Your working tree isn't
-touched: it uses a temporary git worktree.
+touched: it uses a temporary git worktree. Then it uploads the same jar to the mod's CurseForge
+project, with the notes as its changelog. [`curseforge/README.md`](curseforge/README.md) explains
+that, and holds the CurseForge page's description, avatar and gallery.
 
 ## License
 
-MIT
+MIT: see [LICENSE](LICENSE).

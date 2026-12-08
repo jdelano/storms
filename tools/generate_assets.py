@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Procedurally generates the Storms mod's particle, item and block textures, item and block models,
-logo and sounds.
+logo and sounds, and the avatar for its CurseForge page.
 
 Everything is synthesised from noise, so the mod ships no third-party assets.
 Re-run from the repository root to regenerate:
@@ -27,6 +27,8 @@ ASSETS = os.path.join(ROOT, "assets", "storms")
 ITEM_TEX = os.path.join(ASSETS, "textures", "item")
 BLOCK_TEX = os.path.join(ASSETS, "textures", "block")
 ENTITY_TEX = os.path.join(ASSETS, "textures", "entity")
+# Pictures for the CurseForge project page, not part of the mod.
+CURSEFORGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "curseforge")
 rng = np.random.default_rng(20261207)
 
 
@@ -1007,7 +1009,10 @@ def icons():
     models()
 
 
-def logo(w=512, h=256):
+def supercell_scene(w, h, funnel_x, sway, radius, dust):
+    """A tornado touching down under the eerie green sky of a supercell: an RGB array in [0, 1].
+    The funnel stands at funnel_x of the width, wanders sway pixels either way, is radius pixels
+    wide at the cloud base, and kicks up dust (rx, ry) = dust pixels wide."""
     y, x = np.mgrid[0:h, 0:w].astype(np.float64)
     yn = y / h
     sky_top = np.array([0.10, 0.12, 0.14])
@@ -1019,20 +1024,24 @@ def logo(w=512, h=256):
     base = np.clip(1.0 - np.abs(yn - 0.3) * 4.0, 0, 1)[..., None]
     img = img * (1 - 0.6 * base * clouds[..., None]) + 0.05 * base
     # Funnel: radius shrinking toward the ground, slight S-curve
-    cx = w * 0.62 + 18 * np.sin(yn * 3.3)
-    radius = 6 + 70 * np.clip(1 - (yn - 0.32) / 0.55, 0, 1) ** 2.2
-    inside = np.abs(x - cx) < radius
+    cx = w * funnel_x + sway * np.sin(yn * 3.3)
+    width = 6 + radius * np.clip(1 - (yn - 0.32) / 0.55, 0, 1) ** 2.2
+    inside = np.abs(x - cx) < width
     funnel_mask = inside & (yn > 0.3) & (yn < 0.88)
     shade = 0.28 + 0.12 * fbm(256, base=2, stretch=(0.3, 3), seed=9)
     shade = np.asarray(Image.fromarray((shade * 255).astype(np.uint8)).resize((w, h), Image.BICUBIC)) / 255.0
     img[funnel_mask] = img[funnel_mask] * 0.35 + shade[funnel_mask][..., None] * 0.65
     # Debris cloud at the base
-    dust_r = np.sqrt(((x - cx) / 70.0) ** 2 + ((y - h * 0.86) / 24.0) ** 2)
+    dust_r = np.sqrt(((x - cx) / dust[0]) ** 2 + ((y - h * 0.86) / dust[1]) ** 2)
     d = np.clip(1.0 - dust_r, 0, 1)[..., None] * 0.8
     img = img * (1 - d) + np.array([0.30, 0.26, 0.21]) * d
     # Ground
     ground = (yn > 0.88)[..., None]
-    img = np.where(ground, np.array([0.13, 0.2, 0.11]), img)
+    return np.where(ground, np.array([0.13, 0.2, 0.11]), img)
+
+
+def logo(w=512, h=256):
+    img = supercell_scene(w, h, funnel_x=0.62, sway=18, radius=70, dust=(70.0, 24.0))
     # Title text drawn as simple block letters
     from PIL import ImageDraw, ImageFont
     out = Image.fromarray((np.clip(img, 0, 1) * 255).astype(np.uint8))
@@ -1043,6 +1052,79 @@ def logo(w=512, h=256):
         font = ImageFont.load_default()
     draw.text((34, 150), "STORMS", fill=(235, 238, 240), font=font, stroke_width=3, stroke_fill=(20, 22, 26))
     out.save(os.path.join(ROOT, "storms_logo.png"))
+
+
+def avatar(size=400):
+    """The square picture on the CurseForge project page, which must be 400x400. It is shown
+    small in search results, so it is a bold silhouette: a dark funnel hanging from the cloud base
+    against the bright green-grey inflow sky, a lightning bolt, and blocky ground."""
+    from PIL import ImageDraw, ImageFilter
+    r = np.random.default_rng(31)
+    w = h = size
+    y, x = np.mgrid[0:h, 0:w].astype(np.float64)
+    yn, xn = y / h, x / w
+    horizon = 0.84
+    # The sky under the storm: dark up high, lightening to an eerie green glow at the horizon.
+    t = np.clip((yn - 0.25) / (horizon - 0.25), 0, 1)[..., None]
+    img = np.array([0.20, 0.25, 0.25]) * (1 - t) + np.array([0.62, 0.72, 0.60]) * t
+    # The cloud base: dark and lumpy, lowering into a wall cloud where the funnel hangs.
+    texture = fbm(256, octaves=6, base=3, stretch=(1.4, 0.7), seed=41)
+    texture = np.asarray(Image.fromarray((texture * 255).astype(np.uint8)).resize((w, h), Image.BICUBIC)) / 255.0
+    wobble = fbm(256, octaves=4, base=4, seed=43)[128]
+    wobble = np.interp(np.linspace(0, 255, w), np.arange(256), wobble)
+    cx0 = 0.55 * w
+    base = 0.26 + 0.05 * (wobble - 0.5) + 0.08 * np.exp(-((np.arange(w) - cx0) / 105.0) ** 2)
+    cloud = np.clip((base[None, :] - yn) / 0.025, 0, 1)[..., None]
+    cloud_col = (0.09 + 0.10 * texture + 0.05 * yn)[..., None] * np.array([1.0, 1.05, 1.05])
+    # Rain falling from the far side of the storm.
+    rain = fbm(256, octaves=3, base=6, stretch=(4.0, 0.3), seed=47)
+    rain = np.asarray(Image.fromarray((rain * 255).astype(np.uint8)).resize((w, h), Image.BICUBIC)) / 255.0
+    curtain = np.clip((xn - 0.72) / 0.12, 0, 1) * np.clip((horizon - yn) / 0.1, 0, 1)
+    img = img * (1 - 0.45 * curtain[..., None] * (0.6 + 0.4 * rain[..., None])) + 0.12 * curtain[..., None]
+    # The funnel: a curved, tapering cone with soft edges and banding that winds round it.
+    top = base[int(cx0)] - 0.06
+    f = np.clip((yn - top) / (horizon - top), 0, 1)
+    cx = cx0 + 34 * np.sin(f * 3.6) - 20 * f
+    half = 7 + 78 * (1 - f) ** 2.6
+    edge = np.clip((half - np.abs(x - cx)) / 2.5, 0, 1) * (yn > top) * (yn < horizon + 0.01)
+    bands = 0.5 + 0.5 * np.sin((x - cx) / half * 2.2 + yn * 70)
+    funnel_col = (0.16 + 0.05 * bands)[..., None] * np.array([1.0, 1.02, 1.0])
+    img = img * (1 - edge[..., None]) + funnel_col * edge[..., None]
+    img = img * (1 - cloud) + cloud_col * cloud
+    # Debris whirling round the base.
+    gx = cx0 + 34 * np.sin(3.6) - 20
+    dust_r = np.sqrt(((x - gx) / 62.0) ** 2 + ((y - h * (horizon - 0.02)) / 26.0) ** 2)
+    d = (np.clip(1.0 - dust_r, 0, 1) ** 0.7 * (0.55 + 0.45 * texture))[..., None]
+    img = img * (1 - d) + np.array([0.27, 0.23, 0.18]) * d
+    out = Image.fromarray((np.clip(img, 0, 1) * 255).astype(np.uint8))
+    # Lightning: a jagged bolt from the cloud base on the left, with a glow round it.
+    bolt = [(0.22 * w, base[int(0.22 * w)] * h - 4)]
+    while bolt[-1][1] < horizon * h - 2:
+        bx, by = bolt[-1]
+        bolt.append((bx + r.uniform(-14, 10), min(horizon * h, by + r.uniform(14, 30))))
+    glow = Image.new("L", (w, h), 0)
+    ImageDraw.Draw(glow).line(bolt, fill=255, width=9)
+    glow = np.asarray(glow.filter(ImageFilter.GaussianBlur(7)), dtype=np.float64)[..., None] / 255.0
+    arr = np.asarray(out, dtype=np.float64) / 255.0
+    arr = arr + glow * 0.55 * np.array([0.85, 0.85, 1.0])
+    out = Image.fromarray((np.clip(arr, 0, 1) * 255).astype(np.uint8))
+    ImageDraw.Draw(out).line(bolt, fill=(246, 244, 255), width=3)
+    # Blocky ground, a block tall here and there, grass on top, and a couple of trees.
+    draw = ImageDraw.Draw(out)
+    block = 16
+    ground = int(horizon * h)
+    for bx in range(0, w, block):
+        gy = ground - block * int(r.choice([0, 0, 0, 1]))
+        draw.rectangle([bx, gy, bx + block - 1, h], fill=(38, 58, 30))
+        draw.rectangle([bx, gy, bx + block - 1, gy + 3], fill=(62, 92, 44))
+    for tx, height in ((0.08, 2), (0.9, 3)):
+        px = int(tx * w) // block * block
+        trunk = ground - block * height
+        draw.rectangle([px + 4, trunk, px + 11, ground], fill=(46, 34, 24))
+        draw.rectangle([px - block, trunk - block, px + 2 * block - 1, trunk + block // 2], fill=(30, 48, 26))
+        draw.rectangle([px - block // 2, trunk - 2 * block, px + 3 * block // 2 - 1, trunk - block], fill=(30, 48, 26))
+    os.makedirs(CURSEFORGE, exist_ok=True)
+    out.save(os.path.join(CURSEFORGE, "avatar.png"))
 
 
 def particle_json(name, textures):
@@ -1234,6 +1316,7 @@ def main():
         snowflake(i)
     icons()
     logo()
+    avatar()
     particle_json("storm_cloud", [f"cloud_{i}" for i in range(6)] + [f"funnel_{i}" for i in range(4)]
                   + [f"cloud_slab_{i}" for i in range(4)])
     particle_json("storm_dust", [f"dust_{i}" for i in range(4)])

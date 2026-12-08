@@ -7,7 +7,8 @@
 # branch next to the older ones, with a row in the branch's README, and pushed. A version that is
 # already on the branch is never overwritten. Your working tree is left alone: the branch is
 # checked out in a temporary git worktree. Lines in $RELEASE_COMMIT_TRAILER, if set, end the
-# commit message.
+# commit message. Then, if curseforge_project_id is set in gradle.properties, the same jar goes
+# to CurseForge with the notes as its changelog (see tools/publish_curseforge.sh).
 set -euo pipefail
 
 notes="${1:-}"
@@ -94,12 +95,25 @@ if [[ -n "${RELEASE_COMMIT_TRAILER:-}" ]]; then
     message+=(-m "$RELEASE_COMMIT_TRAILER")
 fi
 git -C "$worktree" commit "${message[@]}"
+pushed=0
 for attempt in 1 2 3 4; do
     if git -C "$worktree" push -u origin "$branch"; then
-        echo "published $jar_name to $branch"
-        exit 0
+        pushed=1
+        break
     fi
     sleep $((attempt * 2))
 done
-echo "push failed; the commit is on the local $branch branch" >&2
-exit 1
+if (( ! pushed )); then
+    echo "push failed; the commit is on the local $branch branch" >&2
+    exit 1
+fi
+echo "published $jar_name to $branch"
+
+if [[ -z "$(prop curseforge_project_id)" ]]; then
+    echo "no curseforge_project_id in gradle.properties: not uploaded to CurseForge"
+    exit 0
+fi
+if ! tools/publish_curseforge.sh "$notes"; then
+    echo "the CurseForge upload failed: once it's fixed, run tools/publish_curseforge.sh \"<notes>\"" >&2
+    exit 1
+fi

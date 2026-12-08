@@ -16,4 +16,7 @@ commands, the configuration and the physics.
 
 Compiled jars live on the `downloads` branch. After every new minor version (a bump of
 `mod_version` in `gradle.properties` to x.Y.0), publish the jar there with
-`tools/publish_downloads.sh "what's new"`.
+`tools/publish_downloads.sh "what's new"`. Once `curseforge_project_id` is set, that also uploads
+the jar to CurseForge; if the upload fails, retry it alone with `tools/publish_curseforge.sh
+"what's new"`. The CurseForge page's description, avatar and gallery are in `curseforge/`: keep
+`curseforge/description.md` up to date with the README when features change.

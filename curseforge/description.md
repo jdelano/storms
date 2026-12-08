@@ -1,0 +1,136 @@
+**Realistic storms and natural disasters for Minecraft 26.1.2 on NeoForge.**
+
+Supercell thunderstorms roll in across the landscape and put down tornadoes that tear apart
+whatever is in their way. Hurricanes come ashore from the open sea, blizzards bury snowy places
+and sand storms sweep the desert. The ground isn't safe either: earthquakes up to magnitude 10
+split it open, and tsunamis flood the coast.
+
+A tornado's funnel, its winds and the damage it does all come from the same physical model, so
+what you see matches what it does: ropes stay thin, wedges are huge, and a weak tornado is a
+funnel that never quite reaches the ground.
+
+**Requirements:** NeoForge for Minecraft 26.1.2. Install the mod on the client **and** on the
+server. It needs no other mods.
+
+## Tornadoes
+
+- **Rated EF0 to EF5** by their winds, on the Enhanced Fujita scale. They form under the storm's
+  rotating wall cloud, mature, then rope out and fade.
+- **The funnel is condensed air.** It's drawn wherever the vortex's pressure drop cools the air
+  enough, so it's wide at the cloud base, narrow toward the ground, and only reaches the ground in
+  strong tornadoes. It stays visible on the horizon past your render distance.
+- **Wind pushes everything** by its weight and size. Light things fly easily; a cow takes an EF3.
+  Crouching helps. Get caught in a strong tornado's core and you're carried up the funnel, circling
+  it, and thrown out of the top.
+- **Buildings come apart realistically.** Each block gives way at a wind speed set by what it's
+  made of: leaves and glass first, then wood, then stone. Roof edges and corners go before walls.
+  Torn-off blocks fly as debris and hurt whatever they hit, then land as a debris field.
+- **Shelter works.** Walls and a roof keep you in place until the tornado tears them away.
+- **Twisted wood.** Wood the tornado wrenches but doesn't carry off is left twisted where it
+  stands, as twisted logs and twisted timber.
+- **Warnings** in chat when one touches down nearby, with its distance, direction and speed.
+
+## Storms
+
+- **Supercells** have a flat dark base, a towering updraft and an anvil, a heavy rain core with a
+  band of hail along its edge, and lightning concentrated underneath. Rain, thunder and a dark sky
+  come only near a storm, so you can watch one approach from under a clear sky.
+- **Rain storms** are the everyday kind: a wide grey deck, gusty wind, rain in heavier cells and
+  often thunder.
+- **Blizzards** form where it snows. Wind-driven snow closes the view in to a few blocks and piles
+  up in drifts.
+- **Sand storms** form over deserts and badlands: a wall of dust hundreds of blocks long. Inside
+  it the air turns brown and you can see only about 16 blocks.
+- **Hurricanes** form over the open ocean and come ashore on coasts and islands. They're Category 1
+  to 5, 1400 to 1900 blocks across, with a calm, clear eye, a towering eyewall with the worst wind
+  and rain, and rain bands spiralling in. Over land they weaken and break up. Their **storm surge**
+  piles the sea up over low-lying coasts.
+
+## Earthquakes and tsunamis
+
+- **Earthquakes** run from magnitude 1 to 10. Small ones rattle the camera; big ones shake the land
+  for up to a minute and bring down ceilings, roofs, bridges and overhangs that have nothing
+  underneath them.
+- **The ground splits open** from magnitude 6.5, faster than you can run: a crack at 7, a chasm at
+  8, a gorge at 9, and at 10 an abyss that goes right through the bottom of the world.
+  Aftershocks follow.
+- **Tsunamis** follow big earthquakes at sea, with a warning of when the wave will arrive and how
+  high it will be. The front races in as a line of white water, then the sea rises and pours
+  inland, up to twenty blocks or more for a magnitude 9.
+- **Flood water knocks things down** harder the deeper it is: plants and glass first, then fences,
+  doors and wooden walls, then whole trees, and stone only in deep water. It stops at higher
+  ground and at walls too strong for it. People and animals caught in it are swept inland.
+- **Flood water drains away** afterwards, so it never leaves new lakes behind.
+
+## Blocks and items
+
+- **Weather radar.** Shows the storms around it the way a weather service does: rain and hail,
+  snow, dust, hurricanes, Doppler winds, hook echoes and tornado markers. It sounds an alert and
+  gives off a redstone signal when a tornado comes near.
+- **Tornado siren.** Winds up and wails across the land while a tornado is within 320 blocks, and
+  warns nearby players to take shelter. A redstone signal sets it off too.
+- **Weather controller.** Sets the weather in its own chunk (natural, clear, rain, thunderstorm or
+  snow), and calls up any storm, earthquake or tsunami that could happen where it stands: a
+  tornado of any EF rating, a hurricane of any category, an earthquake of magnitude 5 to 10, a
+  tsunami from 3 to 30 blocks high. Storms that can't happen there are greyed out, with the
+  reason.
+- **Storm remnants**, the ingredients of the weather controller, which you can only get from
+  storms:
+
+| Item | How to get it |
+|---|---|
+| Hailstone | Falls in a supercell's hail core. Pick it up within three minutes, before it melts. |
+| Bottled Rain | Use an empty bottle on the rain of a thunderstorm or a supercell's rain core. |
+| Lightning in a Bottle | Use an empty bottle on a charged creeper. |
+| Twisted Logs and Twisted Timber | Left standing where a tornado tore through wood. |
+| Charged Ender Pearl | Dropped by a charged enderman when you kill it. |
+
+- **Charged endermen.** Lightning turns an enderman into a tougher, crackling charged enderman,
+  and they roam during thunderstorms.
+
+### Crafting the weather controller
+
+**Storm Core**
+
+| | | |
+|---|---|---|
+| Hailstone | Bottled Rain | Hailstone |
+| Twisted Planks | Nether Star | Twisted Planks |
+| Hailstone | Lightning in a Bottle | Hailstone |
+
+**Weather Controller**
+
+| | | |
+|---|---|---|
+| Netherite Ingot | End Crystal | Netherite Ingot |
+| Charged Ender Pearl | Storm Core | Charged Ender Pearl |
+| Netherite Ingot | Heart of the Sea | Netherite Ingot |
+
+## Commands
+
+Operators can start anything on demand. `list`, `info` and `wind` are for everyone.
+
+| Command | What it does |
+|---|---|
+| `/storms tornado [EF0..EF5]` | Touches down a tornado 140 blocks in front of you, heading your way. |
+| `/storms supercell`, `rainstorm`, `blizzard`, `sandstorm` | Starts that kind of storm near you. |
+| `/storms hurricane [1..5]` | Starts a hurricane out at sea, heading for you. |
+| `/storms earthquake <magnitude>` | An earthquake just in front of you, its fault across your view. |
+| `/storms tsunami [height]` | Sends a tsunami ashore. |
+| `/storms list`, `info`, `wind` | What's around, the nearest tornado's details, the wind where you stand. |
+| `/storms dissipate`, `clear` | Ropes out every tornado, or clears everything away. |
+
+## Configuration
+
+Almost everything can be tuned or turned off, in game under **Mods → Storms → Config**: how
+often and how strong storms are, natural earthquakes and tsunamis, block damage from wind,
+shaking and floods, whether the wind pushes players, what the weather controller may call up,
+and particle detail for slower computers. Chests, furnaces, beds and signs are safe from
+tornadoes by default.
+
+## Links
+
+- [Source code](https://github.com/jdelano/storms)
+- [Report a bug or suggest something](https://github.com/jdelano/storms/issues)
+
+Storms is open source under the MIT license.

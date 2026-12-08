@@ -101,6 +101,14 @@ tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8'
 }
 
+// The license goes in the jar too, named so it can't clash with another mod's.
+tasks.named('jar', Jar) {
+    var modId = mod_id
+    from('LICENSE') {
+        rename { "${it}_${modId}" }
+    }
+}
+
 idea {
     module {
         downloadSources = true

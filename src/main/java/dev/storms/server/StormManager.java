@@ -593,12 +593,16 @@ public final class StormManager {
             return;
         }
         double bearing = Math.atan2(seaward[1], seaward[0]);
-        for (int attempt = 0; attempt < 12; attempt++) {
+        for (int attempt = 0; attempt < 16; attempt++) {
             double b = bearing + random.nextGaussian() * 0.35 * (1 + attempt / 4.0);
-            double dist = 1000.0 + random.nextDouble() * 300.0;
+            // Closer in if the sea that far out keeps turning out to be land.
+            double dist = (attempt < 8 ? 1000.0 : 750.0) + random.nextDouble() * 300.0;
             double x = target.getX() + Math.cos(b) * dist;
             double z = target.getZ() + Math.sin(b) * dist;
-            if (!environment.overWater(x, z)) {
+            // Open sea where it forms and for the first half of its way in, so it can grow to its
+            // full strength before it comes ashore.
+            if (!environment.overWater(x, z) || !environment.overWater(x + (target.getX() - x) * 0.25, z + (target.getZ() - z) * 0.25)
+                || !environment.overWater(x + (target.getX() - x) * 0.5, z + (target.getZ() - z) * 0.5)) {
                 continue;
             }
             // Head roughly for the player, so the eye passes close by.

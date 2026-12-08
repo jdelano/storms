@@ -23,6 +23,7 @@ public final class Radar {
     public static final double MIN_DBZ = 10.0;
 
     private final double[] rel = new double[2];
+    private double snowShare;
     private final double[] wind = new double[3];
     private final WindField field = new WindField();
 
@@ -34,7 +35,19 @@ public final class Radar {
      * @param time        seconds, which slowly moves the ordinary rain's pattern along
      */
     public double reflectivity(Iterable<StormState> storms, double x, double z, double worldRain, double worldThunder, double time) {
+        return reflectivity(storms, x, z, worldRain, worldThunder, false, time);
+    }
+
+    /**
+     * Reflectivity at a ground position, as {@link #reflectivity(Iterable, double, double, double, double, double)}.
+     * Afterwards {@link #snowShare()} tells how much of it is snow.
+     *
+     * @param worldSnow whether the world's ordinary precipitation falls as snow here
+     */
+    public double reflectivity(Iterable<StormState> storms, double x, double z, double worldRain, double worldThunder,
+                               boolean worldSnow, double time) {
         double zSum = 0.0;
+        double zSnow = 0.0;
         for (StormState s : storms) {
             double dx = x - s.x;
             double dz = z - s.z;
@@ -42,12 +55,49 @@ public final class Radar {
             if (dx * dx + dz * dz > reach * reach) {
                 continue;
             }
-            zSum += stormEcho(s, x, z);
+            if (s.isBlizzard()) {
+                double echo = blizzardEcho(s, x, z);
+                zSum += echo;
+                zSnow += echo;
+            } else {
+                zSum += stormEcho(s, x, z);
+            }
         }
         if (worldRain > 0.0) {
-            zSum += worldEcho(x, z, worldRain, worldThunder, time);
+            double echo = worldEcho(x, z, worldRain, worldSnow ? 0.0 : worldThunder, time);
+            if (worldSnow) {
+                // Snowflakes reflect less than raindrops of the same weight of water.
+                echo *= 0.3;
+                zSnow += echo;
+            }
+            zSum += echo;
         }
+        snowShare = zSum <= 0.0 ? 0.0 : zSnow / zSum;
         return zSum <= 0.0 ? Double.NEGATIVE_INFINITY : 10.0 * Math.log10(zSum);
+    }
+
+    /** 0..1 how much of the echo measured last is snow. */
+    public double snowShare() {
+        return snowShare;
+    }
+
+    /**
+     * Linear reflectivity of a blizzard. Snow returns a much weaker echo than rain: even the
+     * heaviest snow is only about 35 dBZ. It comes in broad bands, with no hook or hail core.
+     */
+    private double blizzardEcho(StormState s, double x, double z) {
+        s.relative(x, z, rel);
+        double n = Noise.fractal2(s.seed + 5, rel[0] / 60.0, rel[1] / 60.0);
+        double snow = s.rainAt(x, z) * (1.0 + 0.35 * n);
+        double total = 0.0;
+        if (snow > 0.01) {
+            total += dbzToZ(12.0 + 23.0 * Math.min(snow, 1.2));
+        }
+        double cover = s.coverageAt(x, z) * (1.0 + 0.4 * n);
+        if (cover > 0.12) {
+            total += dbzToZ(5.0 + 10.0 * Math.min(cover, 1.0));
+        }
+        return total;
     }
 
     /** Linear reflectivity Z (mm⁶/m³) of one storm at a ground position. */
@@ -247,6 +297,29 @@ public final class Radar {
         0xFFF800FD, // 65
         0xFF9854C6, // 70 large hail
         0xFFFDFDFD, // 75 giant hail, debris
+    };
+
+    /** Reflectivity colour (ARGB) for snow, in 5 dBZ steps from pale to deep blue; 0 below {@link #MIN_DBZ}. */
+    public static int snowColor(double dbz) {
+        if (!(dbz >= MIN_DBZ)) {
+            return 0;
+        }
+        int i = (int) Math.min(SNOW.length - 1, Math.floor((dbz - MIN_DBZ) / 5.0));
+        return SNOW[i];
+    }
+
+    public static int snowSteps() {
+        return SNOW.length;
+    }
+
+    private static final int[] SNOW = {
+        0xFFC8E4FA, // 10 flurries
+        0xFF9CCAF2, // 15 light snow
+        0xFF6FA9E8, // 20
+        0xFF4787DA, // 25 moderate snow
+        0xFF2A63C6, // 30 heavy snow
+        0xFF1A40A0, // 35 blizzard
+        0xFFE6D2FF, // 40 heaviest bands
     };
 
     /** Velocity colour (ARGB): greens blowing toward the radar, reds away, grey for calm. */

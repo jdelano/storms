@@ -9,14 +9,18 @@ import dev.storms.weather.ChunkWeather;
 import dev.storms.weather.WeatherMode;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.renderer.fog.FogData;
 import net.minecraft.client.renderer.state.level.LevelRenderState;
 import net.minecraft.core.BlockPos;
 import net.minecraft.util.ARGB;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.LightLayer;
+import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.material.FogType;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.client.event.ExtractLevelRenderStateEvent;
 import net.neoforged.neoforge.client.event.ViewportEvent;
+import org.jspecify.annotations.Nullable;
 
 /**
  * What the weather is like where the player is standing.
@@ -30,8 +34,12 @@ import net.neoforged.neoforge.client.event.ViewportEvent;
  *
  * <p>Weather controllers work the same way on a smaller scale: near a chunk held in rain or a
  * thunderstorm the rain and thunder levels rise, and inside a chunk held clear they fall. Rain is
- * then drawn only over the columns where it is falling (see {@link #isDryColumn}), so from a clear
+ * then drawn only over the columns where it is falling (see {@link #columnPrecipitation}), so from a clear
  * chunk in a storm you can watch the rain come down just past its edge.
+ *
+ * <p>A blizzard snows instead of raining, wherever it goes, and its heavy, wind-driven snow
+ * closes the fog in to a few blocks: a whiteout. A chunk held in a snowstorm does the same while
+ * the camera is in or near it. Under a roof, out of the wind, the view clears.
  *
  * <p>The flat vanilla cloud layer fades out while a storm is in view. Supercells grow in air that
  * is mostly clear, and the layer would otherwise cut through the storm's tower, whose soft
@@ -62,6 +70,16 @@ public final class LocalWeather {
     private static double rumble;
     private static double shake;
     private static double cloudFade;
+    /** 0..1 blizzard snow rate at the camera. */
+    private static float blizzardSnow;
+    /** 0..1 how far the camera is inside or near a chunk held in a snowstorm. */
+    private static float controlledSnow;
+    /** 0..1 how open to the sky the camera is: sheltered places don't white out. */
+    private static double exposure = 1.0;
+    /** 0..1 how much blowing snow hides the view. */
+    private static double whiteout;
+    /** How far you can see in the thickest whiteout, in blocks. */
+    private static final float WHITEOUT_VIEW = 14.0F;
     /** Brown-grey of a debris cloud seen from inside. */
     private static final float[] DUST_COLOR = {0.4F, 0.35F, 0.3F};
 
@@ -73,6 +91,21 @@ public final class LocalWeather {
     }
 
     /** How far the vanilla cloud layer is faded out, from 0 (not at all) to 1 (gone). */
+    /** The wind at the camera from nearby storms, m/s (x, y, z). Don't modify it. */
+    public static double[] wind() {
+        return WIND;
+    }
+
+    /** 0..1 how much blowing snow hides the view at the camera. */
+    public static double whiteout() {
+        return whiteout;
+    }
+
+    /** 0..1 blizzard snow at the camera, from a blizzard or a chunk held in a snowstorm. */
+    public static double snowfall() {
+        return Math.max(blizzardSnow, controlledSnow) * exposure;
+    }
+
     public static double cloudFade() {
         return cloudFade;
     }
@@ -108,6 +141,9 @@ public final class LocalWeather {
             thunder = 0;
             controlledRain = 0;
             controlledThunder = 0;
+            controlledSnow = 0;
+            blizzardSnow = 0;
+            whiteout = 0;
             clear = 0;
             ambientRain = 0;
             if (level != null) {
@@ -124,13 +160,21 @@ public final class LocalWeather {
         double nearestDust = 0;
         double nearestRumble = 0;
         double targetCloudFade = 0;
+        double targetSnow = 0;
         double range = StormsConfig.CLIENT.renderDistance.get();
         for (StormState s : ClientStormManager.storms()) {
             double ds = Math.hypot(s.x - cam.x, s.z - cam.z) - s.radius;
             double grown = Noise.smoothstep(0.05, 0.35, s.intensity);
             targetCloudFade = Math.max(targetCloudFade, grown * (1.0 - Noise.smoothstep(range, range + 500.0, ds)));
             double coverage = s.coverageAt(cam.x, cam.z);
-            targetRain = Math.max(targetRain, Math.max(s.rainAt(cam.x, cam.z), 0.22 * coverage));
+            double precipitation = s.rainAt(cam.x, cam.z);
+            targetRain = Math.max(targetRain, Math.max(precipitation, 0.22 * coverage));
+            if (s.isBlizzard()) {
+                // A blizzard's sky is a flat grey, never the near-black of a thunderstorm.
+                targetSnow = Math.max(targetSnow, precipitation);
+                targetThunder = Math.max(targetThunder, 0.4 * coverage * Noise.clamp(s.intensity, 0.0, 1.0));
+                continue;
+            }
             targetThunder = Math.max(targetThunder, coverage * Noise.clamp(s.intensity * 1.2, 0.0, 1.0));
             TornadoState t = s.tornado;
             if (t != null) {
@@ -150,7 +194,9 @@ public final class LocalWeather {
         }
         rain += (float) ((targetRain - rain) * 0.03);
         thunder += (float) ((targetThunder - thunder) * 0.02);
+        blizzardSnow += (float) ((targetSnow - blizzardSnow) * 0.03);
         tickControllers(level, cam);
+        tickWhiteout(level, cam);
         dust += (nearestDust - dust) * 0.15;
         rumble += (nearestRumble - rumble) * 0.1;
         cloudFade += (targetCloudFade - cloudFade) * 0.02;
@@ -160,6 +206,9 @@ public final class LocalWeather {
             windSpeed = Math.sqrt(WIND[0] * WIND[0] + WIND[1] * WIND[1] + WIND[2] * WIND[2]);
         } else {
             windSpeed *= 0.9;
+            WIND[0] *= 0.9;
+            WIND[1] *= 0.9;
+            WIND[2] *= 0.9;
         }
         double targetShake = Noise.smoothstep(28.0, 85.0, windSpeed) + 0.35 * rumble;
         shake += (targetShake - shake) * 0.2;
@@ -183,6 +232,7 @@ public final class LocalWeather {
         float targetRain = 0;
         float targetThunder = 0;
         float targetClear = 0;
+        float targetSnow = 0;
         int camChunkX = BlockPos.containing(cam).getX() >> 4;
         int camChunkZ = BlockPos.containing(cam).getZ() >> 4;
         for (int cx = camChunkX - 1; cx <= camChunkX + 1; cx++) {
@@ -201,6 +251,11 @@ public final class LocalWeather {
                         targetRain = Math.max(targetRain, reach);
                         targetThunder = Math.max(targetThunder, reach);
                     }
+                    case SNOW -> {
+                        targetRain = Math.max(targetRain, reach);
+                        targetThunder = Math.max(targetThunder, 0.4F * reach);
+                        targetSnow = Math.max(targetSnow, reach);
+                    }
                     default -> {
                     }
                 }
@@ -209,19 +264,39 @@ public final class LocalWeather {
         controlledRain += (targetRain - controlledRain) * 0.05F;
         controlledThunder += (targetThunder - controlledThunder) * 0.05F;
         clear += (targetClear - clear) * 0.05F;
+        controlledSnow += (targetSnow - controlledSnow) * 0.05F;
+    }
+
+    /** Eases the whiteout in and out with the snow at the camera and how sheltered it is. */
+    private static void tickWhiteout(ClientLevel level, Vec3 cam) {
+        BlockPos pos = BlockPos.containing(cam);
+        double sky = level.getBrightness(LightLayer.SKY, pos);
+        exposure += (Noise.smoothstep(5.0, 14.0, sky) - exposure) * 0.1;
+        double snow = Math.max(Noise.smoothstep(0.1, 0.8, blizzardSnow), 0.9 * controlledSnow) * (1.0F - clear);
+        double target = snow * exposure;
+        whiteout += (target - whiteout) * 0.05;
     }
 
     /**
-     * Whether no rain should be drawn over a column, even though it is raining near the camera:
-     * the column is in a chunk held clear, or the only rain around falls on controlled chunks and
-     * this column isn't in one.
+     * What to draw falling on a column near the camera, or null to leave it to vanilla. Nothing
+     * falls in a chunk held clear, nor outside controlled chunks when theirs is the only rain
+     * around. Snow falls in a chunk held in a snowstorm and under a blizzard, whatever the biome.
      */
-    public static boolean isDryColumn(Level level, BlockPos pos) {
+    public static Biome.@Nullable Precipitation columnPrecipitation(Level level, BlockPos pos) {
         ChunkWeather weather = ChunkWeather.at(level, pos.getX(), pos.getZ());
         if (weather != null) {
-            return weather.mode() == WeatherMode.CLEAR;
+            return switch (weather.mode()) {
+                case CLEAR -> Biome.Precipitation.NONE;
+                case SNOW -> Biome.Precipitation.SNOW;
+                default -> null;
+            };
         }
-        return ambientRain < 0.01F && controlledRain > 0.001F;
+        if (ambientRain < 0.01F && controlledRain > 0.001F) {
+            return Biome.Precipitation.NONE;
+        }
+        // A blizzard's snow field spans hundreds of blocks, so whether it snows at the camera
+        // stands for every column drawn around it.
+        return blizzardSnow > 0.03F ? Biome.Precipitation.SNOW : null;
     }
 
     /**
@@ -266,7 +341,19 @@ public final class LocalWeather {
     }
 
     public static void onRenderFog(ViewportEvent.RenderFog event) {
-        if (dust < 0.01 || event.getType() != FogType.ATMOSPHERIC) {
+        if (event.getType() != FogType.ATMOSPHERIC) {
+            return;
+        }
+        if (whiteout >= 0.01) {
+            // Snow hides the land and the sky alike, and the storm's clouds above it.
+            float w = (float) whiteout;
+            FogData fog = event.getFogData();
+            event.setFarPlaneDistance(Math.min(event.getFarPlaneDistance(), Noise.lerpF(event.getFarPlaneDistance(), WHITEOUT_VIEW, w)));
+            event.setNearPlaneDistance(Math.min(event.getNearPlaneDistance(), Noise.lerpF(event.getNearPlaneDistance(), -2.0F, w)));
+            fog.skyEnd = Math.min(fog.skyEnd, Noise.lerpF(fog.skyEnd, WHITEOUT_VIEW * 1.5F, w));
+            fog.cloudEnd = Math.min(fog.cloudEnd, Noise.lerpF(fog.cloudEnd, WHITEOUT_VIEW * 2.0F, w));
+        }
+        if (dust < 0.01) {
             return;
         }
         float far = event.getFarPlaneDistance();
@@ -277,6 +364,15 @@ public final class LocalWeather {
     }
 
     public static void onFogColor(ViewportEvent.ComputeFogColor event) {
+        if (whiteout >= 0.01) {
+            // Blowing snow scatters the light into a flat, bluish white, as bright as the day allows.
+            float brightest = Math.max(event.getRed(), Math.max(event.getGreen(), event.getBlue()));
+            float grey = Math.min(0.92F, brightest * 1.3F + 0.04F);
+            float w = (float) Math.min(1.0, whiteout * 1.3);
+            event.setRed(Noise.lerpF(event.getRed(), grey * 0.95F, w));
+            event.setGreen(Noise.lerpF(event.getGreen(), grey * 0.97F, w));
+            event.setBlue(Noise.lerpF(event.getBlue(), grey, w));
+        }
         if (dust < 0.01) {
             return;
         }

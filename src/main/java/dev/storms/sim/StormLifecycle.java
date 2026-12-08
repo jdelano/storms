@@ -75,6 +75,38 @@ public final class StormLifecycle {
         return s;
     }
 
+    /**
+     * Creates a developing blizzard: wide (300 to 450 blocks across its snow), slow, with a low
+     * cloud deck, and long-lived.
+     *
+     * @param heading direction of motion in radians (0 = +x east, π/2 = +z south)
+     */
+    public static StormState createBlizzard(int id, long seed, double x, double z, double heading, Environment env) {
+        RandomGenerator r = env.random();
+        Settings cfg = env.settings();
+        StormState s = new StormState();
+        s.kind = StormKind.BLIZZARD;
+        s.id = id;
+        s.seed = seed;
+        s.x = x;
+        s.z = z;
+        double speed = (4.0 + 4.0 * r.nextDouble()) * cfg.speedMultiplier();
+        s.vx = Math.cos(heading) * speed;
+        s.vz = Math.sin(heading) * speed;
+        s.cloudBaseY = blizzardCloudBase(env.groundHeight(x, z), r.nextDouble());
+        s.radius = (300.0 + 150.0 * r.nextDouble()) * Math.sqrt(cfg.sizeMultiplier());
+        s.precipitation = 1.0;
+        s.phase = StormPhase.DEVELOPING;
+        s.phaseDuration = scaled(900 + r.nextInt(600), cfg.lifetimeMultiplier());
+        s.intensity = 0.05;
+        return s;
+    }
+
+    /** A blizzard's deck hangs low over the ground, 26 to 40 blocks up. */
+    static double blizzardCloudBase(double ground, double rnd) {
+        return Noise.clamp(Math.max(ground, 63.0) + 26.0 + 14.0 * rnd, 90.0, 280.0);
+    }
+
     static double targetCloudBase(double ground, double rnd) {
         return Noise.clamp(Math.max(ground, 63.0) + 66.0 + 14.0 * rnd, 100.0, 250.0);
     }
@@ -202,7 +234,9 @@ public final class StormLifecycle {
         s.z += s.vz * DT;
 
         if ((s.age & 15) == 0) {
-            double target = targetCloudBase(env.groundHeight(s.x, s.z), 0.5 + 0.5 * Noise.smooth(s.seed + 3, s.age / 2000.0));
+            double rnd = 0.5 + 0.5 * Noise.smooth(s.seed + 3, s.age / 2000.0);
+            double ground = env.groundHeight(s.x, s.z);
+            double target = s.isBlizzard() ? blizzardCloudBase(ground, rnd) : targetCloudBase(ground, rnd);
             s.cloudBaseY += (target - s.cloudBaseY) * 0.05;
         }
 
@@ -213,12 +247,18 @@ public final class StormLifecycle {
                 if (p >= 1.0) {
                     s.phase = StormPhase.MATURE;
                     s.phaseTicks = 0;
-                    s.phaseDuration = scaled(4200 + r.nextInt(6000), cfg.lifetimeMultiplier());
+                    // Blizzards rage for longer: up to a whole in-game day.
+                    s.phaseDuration = s.isBlizzard()
+                        ? scaled(9000 + r.nextInt(12000), cfg.lifetimeMultiplier())
+                        : scaled(4200 + r.nextInt(6000), cfg.lifetimeMultiplier());
                 }
             }
             case MATURE -> {
-                s.intensity = Noise.clamp(0.9 + 0.1 * Noise.smooth(s.seed + 11, s.age / 400.0), 0.0, 1.0);
-                if (s.tornado == null && s.tornadoCooldown <= 0 && cfg.tornadoChance() > 0) {
+                s.intensity = s.isBlizzard()
+                    // A blizzard surges and slackens as bands of heavier snow pass through.
+                    ? Noise.clamp(0.82 + 0.18 * Noise.smooth(s.seed + 11, s.age / 300.0), 0.0, 1.0)
+                    : Noise.clamp(0.9 + 0.1 * Noise.smooth(s.seed + 11, s.age / 400.0), 0.0, 1.0);
+                if (!s.isBlizzard() && s.tornado == null && s.tornadoCooldown <= 0 && cfg.tornadoChance() > 0) {
                     // Spread the configured chance over roughly the first 2.5 minutes of maturity,
                     // so a storm usually produces at most one or two tornadoes.
                     double perTick = cfg.tornadoChance() / 3000.0;

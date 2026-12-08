@@ -128,7 +128,7 @@ public final class CloudParticle extends StormParticle {
             // Darkest under the heavy precipitation, with the faint green cast of a hail core.
             double rain = s.rainAt(x, z);
             double hail = s.hailAt(x, z);
-            sh *= (float) (1.0 - 0.3 * rain);
+            sh *= (float) (1.0 - (s.isBlizzard() ? 0.15 : 0.3) * rain);
             g += (float) (0.06 * hail);
             b -= (float) (0.02 * hail);
         } else if (kind == Kind.TOWER || kind == Kind.ANVIL) {

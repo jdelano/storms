@@ -128,6 +128,13 @@ public final class StormManager {
         return s;
     }
 
+    public StormState createBlizzard(double x, double z, double heading) {
+        StormState s = StormLifecycle.createBlizzard(data.nextId(), level.getRandom().nextLong(), x, z, heading, environment);
+        data.storms.add(s);
+        data.setDirty();
+        return s;
+    }
+
     /** Creates a mature storm with a tornado already touching down at (x, z). */
     public StormState createTornado(double x, double z, double heading, EnhancedFujita rating) {
         StormState s = createStorm(x, z, heading);
@@ -206,7 +213,11 @@ public final class StormManager {
             if (s.tornado != null) {
                 damage.tick(level, s.tornado, this);
             }
-            tickLightning(s);
+            if (s.isBlizzard()) {
+                SnowDrifts.tick(level, s);
+            } else {
+                tickLightning(s);
+            }
         }
         for (StormLifecycle.Event e : pendingEvents) {
             if (e.type() == StormLifecycle.EventType.TORNADO_FORMED) {
@@ -348,6 +359,28 @@ public final class StormManager {
         return r;
     }
 
+    /** Snow rate 0..1 from blizzards at a ground position. */
+    public double blizzardSnowAt(double x, double z) {
+        double r = 0;
+        for (StormState s : data.storms) {
+            if (s.isBlizzard()) {
+                r = Math.max(r, s.rainAt(x, z));
+            }
+        }
+        return r;
+    }
+
+    /** Rain intensity 0..1 from thunderstorms (not blizzards) at a ground position. */
+    public double thunderstormRainAt(double x, double z) {
+        double r = 0;
+        for (StormState s : data.storms) {
+            if (!s.isBlizzard()) {
+                r = Math.max(r, s.rainAt(x, z));
+            }
+        }
+        return r;
+    }
+
     public double hailAt(double x, double z) {
         double h = 0;
         for (StormState s : data.storms) {
@@ -380,6 +413,12 @@ public final class StormManager {
             return;
         }
         ServerPlayer target = players.get(random.nextInt(players.size()));
+        if (snowyClimate(target.blockPosition())) {
+            if (cfg.naturalBlizzards.get()) {
+                spawnBlizzardNear(target);
+            }
+            return;
+        }
         if (!suitableClimate(target.blockPosition())) {
             return;
         }
@@ -394,6 +433,29 @@ public final class StormManager {
         double z = target.getZ() - fz * dist - fx * offset;
         StormState s = createStorm(x, z, heading);
         Storms.LOGGER.debug("Supercell {} forming at {}, {} in {}", s.id, (int) x, (int) z, level.dimension().identifier());
+    }
+
+    /**
+     * A blizzard sweeps in from upstream of a player, mostly from the west and north-west as
+     * winter storms do, and is big enough to bury the player in snow for a while as it passes.
+     */
+    private void spawnBlizzardNear(ServerPlayer target) {
+        var random = level.getRandom();
+        double heading = Math.PI / 8.0 + random.nextGaussian() * 0.5;
+        double dist = 520.0 + random.nextDouble() * 160.0;
+        double offset = (random.nextDouble() - 0.5) * 240.0;
+        double fx = Math.cos(heading);
+        double fz = Math.sin(heading);
+        double x = target.getX() - fx * dist + fz * offset;
+        double z = target.getZ() - fz * dist - fx * offset;
+        StormState s = createBlizzard(x, z, heading);
+        Storms.LOGGER.debug("Blizzard {} forming at {}, {} in {}", s.id, (int) x, (int) z, level.dimension().identifier());
+    }
+
+    /** Where it snows rather than rains: snowy plains, taigas and peaks, frozen oceans. */
+    private boolean snowyClimate(BlockPos pos) {
+        Biome biome = level.getBiome(pos).value();
+        return biome.getPrecipitationAt(pos, level.getSeaLevel()) == Biome.Precipitation.SNOW;
     }
 
     private boolean suitableClimate(BlockPos pos) {

@@ -17,7 +17,9 @@ import org.jspecify.annotations.Nullable;
  * <ul>
  *   <li>In a chunk whose controller holds clear skies, it never rains.</li>
  *   <li>In a chunk whose controller holds rain or a thunderstorm, it always does.</li>
- *   <li>On the server, it also rains under a storm's rain core, even when the world's weather is clear.</li>
+ *   <li>In a chunk whose controller holds a snowstorm, it always snows, even in a warm biome.</li>
+ *   <li>On the server, it also rains under a storm's rain core, even when the world's weather is
+ *       clear, and it snows under a blizzard wherever it goes.</li>
  * </ul>
  */
 public final class LocalPrecipitation {
@@ -31,15 +33,29 @@ public final class LocalPrecipitation {
     public static Biome.@Nullable Precipitation override(Level level, BlockPos pos) {
         ChunkWeather weather = ChunkWeather.at(level, pos.getX(), pos.getZ());
         if (weather != null) {
-            if (weather.mode() == WeatherMode.CLEAR) {
-                return Biome.Precipitation.NONE;
-            }
-            return exposed(level, pos);
+            return switch (weather.mode()) {
+                case CLEAR -> Biome.Precipitation.NONE;
+                case SNOW -> snowOn(level, pos);
+                default -> exposed(level, pos);
+            };
         }
-        if (level instanceof ServerLevel server && !level.isRaining() && stormRainAt(server, pos) >= STORM_RAIN) {
-            return exposed(level, pos);
+        if (level instanceof ServerLevel server) {
+            if (blizzardSnowAt(server, pos) >= STORM_RAIN) {
+                return snowOn(level, pos);
+            }
+            if (!level.isRaining() && stormRainAt(server, pos) >= STORM_RAIN) {
+                return exposed(level, pos);
+            }
         }
         return null;
+    }
+
+    /** Snow, if {@code pos} is open to the sky. */
+    private static Biome.Precipitation snowOn(Level level, BlockPos pos) {
+        if (!level.canSeeSky(pos) || level.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING, pos).getY() > pos.getY()) {
+            return Biome.Precipitation.NONE;
+        }
+        return Biome.Precipitation.SNOW;
     }
 
     /** What falls on {@code pos} while it is raining there: the vanilla checks without the global one. */
@@ -50,12 +66,31 @@ public final class LocalPrecipitation {
         return level.getBiome(pos).value().getPrecipitationAt(pos, level.getSeaLevel());
     }
 
+    /** Rain or snow from any storm, blizzards included. */
     private static double stormRainAt(ServerLevel level, BlockPos pos) {
         if (!level.getServer().isSameThread()) {
             return 0.0;
         }
         StormManager manager = StormManager.existing(level);
         return manager == null ? 0.0 : manager.rainAt(pos.getX() + 0.5, pos.getZ() + 0.5);
+    }
+
+    /** Snow from blizzards. */
+    private static double blizzardSnowAt(ServerLevel level, BlockPos pos) {
+        if (!level.getServer().isSameThread()) {
+            return 0.0;
+        }
+        StormManager manager = StormManager.existing(level);
+        return manager == null ? 0.0 : manager.blizzardSnowAt(pos.getX() + 0.5, pos.getZ() + 0.5);
+    }
+
+    /** Rain from thunderstorms only: blizzards bring no lightning. */
+    private static double thunderstormRainAt(ServerLevel level, BlockPos pos) {
+        if (!level.getServer().isSameThread()) {
+            return 0.0;
+        }
+        StormManager manager = StormManager.existing(level);
+        return manager == null ? 0.0 : manager.thunderstormRainAt(pos.getX() + 0.5, pos.getZ() + 0.5);
     }
 
     /**
@@ -81,7 +116,7 @@ public final class LocalPrecipitation {
         if (weather != null) {
             return weather.mode() == WeatherMode.THUNDER;
         }
-        return (level.isThundering() && level.isRaining()) || stormRainAt(level, pos) >= STORM_RAIN;
+        return (level.isThundering() && level.isRaining()) || thunderstormRainAt(level, pos) >= STORM_RAIN;
     }
 
     /**
@@ -97,6 +132,6 @@ public final class LocalPrecipitation {
         if (weather != null) {
             return weather.mode() == WeatherMode.THUNDER;
         }
-        return stormRainAt(level, pos) >= STORM_RAIN || level.isThundering();
+        return thunderstormRainAt(level, pos) >= STORM_RAIN || level.isThundering();
     }
 }

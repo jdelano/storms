@@ -338,15 +338,10 @@ public final class AutoTest {
      * EF chip ({@code CALL_TORNADO + rating}) or the tornado button ({@link #TORNADO_BUTTON}).
      */
     private static double[] controlAt(WeatherControllerScreen screen, int control) {
-        int left = (screen.width - 210) / 2;
-        int top = (screen.height - 178) / 2;
-        if (control == TORNADO_BUTTON) {
-            return new double[]{left + 105, top + 160};
-        }
-        if (control >= WeatherControllerMenu.CALL_TORNADO) {
-            return new double[]{left + 8 + (control - WeatherControllerMenu.CALL_TORNADO) * 33 + 15, top + 136};
-        }
-        return new double[]{left + 8 + control * 50 + 23, top + 20 + 28};
+        int left = (screen.width - WeatherControllerScreen.WIDTH) / 2;
+        int top = (screen.height - WeatherControllerScreen.HEIGHT) / 2;
+        int[] at = WeatherControllerScreen.controlCenter(control);
+        return new double[]{left + at[0], top + at[1]};
     }
 
     /** Camera a few blocks south of the weather radar, looking at its screen. */

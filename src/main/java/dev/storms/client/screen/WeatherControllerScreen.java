@@ -26,17 +26,19 @@ import net.minecraft.world.entity.player.Inventory;
  * the button under that calls one. Calling takes two clicks, so it can't happen by accident.
  */
 public class WeatherControllerScreen extends AbstractContainerScreen<WeatherControllerMenu> {
-    private static final int WIDTH = 210;
-    private static final int HEIGHT = 178;
-    private static final int CARD_W = 46;
+    private static final int CARD_W = 42;
     private static final int CARD_H = 56;
     private static final int CARD_GAP = 4;
     private static final int CARD_X = 8;
     private static final int CARD_Y = 20;
+    /** Wide enough for a card per weather, with the same margin on each side. */
+    public static final int WIDTH = 2 * CARD_X + WeatherMode.values().length * (CARD_W + CARD_GAP) - CARD_GAP;
+    public static final int HEIGHT = 178;
     private static final int TEXT_Y = 84;
-    private static final int CHIP_W = 31;
-    private static final int CHIP_H = 16;
     private static final int CHIP_GAP = 2;
+    /** The EF chips span the same width as the cards. */
+    private static final int CHIP_W = (WIDTH - 2 * CARD_X - (EnhancedFujita.values().length - 1) * CHIP_GAP) / EnhancedFujita.values().length;
+    private static final int CHIP_H = 16;
     private static final int CHIP_Y = 128;
     private static final int BUTTON_Y = 150;
     /** How long the tornado button waits for the second, confirming click. */
@@ -147,6 +149,21 @@ public class WeatherControllerScreen extends AbstractContainerScreen<WeatherCont
         if (menu.clickMenuButton(minecraft.player, id)) {
             minecraft.gameMode.handleInventoryButtonClick(menu.containerId, id);
         }
+    }
+
+    /**
+     * The middle of a control, relative to the screen's top left corner: a weather card (its
+     * mode's ordinal), an EF chip ({@code CALL_TORNADO + rating}) or, for -1, the tornado button.
+     */
+    public static int[] controlCenter(int control) {
+        if (control < 0) {
+            return new int[]{WIDTH / 2, BUTTON_Y + 10};
+        }
+        if (control >= WeatherControllerMenu.CALL_TORNADO) {
+            int i = control - WeatherControllerMenu.CALL_TORNADO;
+            return new int[]{CARD_X + i * (CHIP_W + CHIP_GAP) + CHIP_W / 2, CHIP_Y + CHIP_H / 2};
+        }
+        return new int[]{CARD_X + control * (CARD_W + CARD_GAP) + CARD_W / 2, CARD_Y + CARD_H / 2};
     }
 
     private int cardX(int i) {

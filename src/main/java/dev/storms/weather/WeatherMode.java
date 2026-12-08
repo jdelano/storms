@@ -15,7 +15,12 @@ public enum WeatherMode implements StringRepresentable {
     /** Steady rain (or snow, in a cold biome). */
     RAIN("rain"),
     /** A thunderstorm with lightning. */
-    THUNDER("thunder");
+    THUNDER("thunder"),
+    /**
+     * A snowstorm: heavy snow that drifts deep and hides everything a few blocks away, even in a
+     * warm biome, and still water freezes over. (Added after the others, so it comes last.)
+     */
+    SNOW("snow");
 
     public static final Codec<WeatherMode> CODEC = StringRepresentable.fromEnum(WeatherMode::values);
     public static final StreamCodec<ByteBuf, WeatherMode> STREAM_CODEC = ByteBufCodecs.VAR_INT.map(i -> values()[i], WeatherMode::ordinal);
@@ -39,7 +44,8 @@ public enum WeatherMode implements StringRepresentable {
         return values()[(ordinal() + values().length - 1) % values().length];
     }
 
+    /** Whether rain or snow falls in the chunk. */
     public boolean isWet() {
-        return this == RAIN || this == THUNDER;
+        return this == RAIN || this == THUNDER || this == SNOW;
     }
 }

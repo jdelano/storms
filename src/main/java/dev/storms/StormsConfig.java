@@ -37,6 +37,8 @@ public final class StormsConfig {
         public final ModConfigSpec.ConfigValue<List<? extends Double>> efWeights;
         public final ModConfigSpec.IntValue maxEF;
         public final ModConfigSpec.BooleanValue tornadoWarnings;
+        public final ModConfigSpec.BooleanValue naturalBlizzards;
+        public final ModConfigSpec.IntValue blizzardSnowDepth;
 
         public final ModConfigSpec.BooleanValue blockDamage;
         public final ModConfigSpec.IntValue blockSamplesPerTick;
@@ -90,6 +92,12 @@ public final class StormsConfig {
                 .defineInRange("maxEF", 5, 0, 5);
             tornadoWarnings = b.comment("Send a chat warning to nearby players when a tornado touches down.")
                 .define("tornadoWarnings", true);
+            naturalBlizzards = b.comment("Whether blizzards form naturally near players in snowy places. They use the same spawn chances",
+                    "as supercells, which form in warmer places instead.")
+                .define("naturalBlizzards", true);
+            blizzardSnowDepth = b.comment("How deep snow drifts pile up under a blizzard, in snow layers (8 layers make a full block; 0 = no",
+                    "more than ordinary snowfall leaves). The gamerule maxSnowAccumulationHeight still applies to ordinary snow.")
+                .defineInRange("blizzardSnowDepth", 3, 0, 8);
             b.pop();
 
             b.comment("Damage to the world").push("damage");

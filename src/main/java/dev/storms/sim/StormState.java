@@ -20,6 +20,8 @@ import org.jspecify.annotations.Nullable;
 public final class StormState {
     public int id;
     public long seed;
+    /** A supercell (everything described above) or a blizzard (see {@link StormKind#BLIZZARD}). */
+    public StormKind kind = StormKind.SUPERCELL;
     /** Mesocyclone (main updraft) position. */
     public double x;
     public double z;
@@ -44,6 +46,10 @@ public final class StormState {
     public transient int unobservedTicks;
 
     public @Nullable TornadoState tornado;
+
+    public boolean isBlizzard() {
+        return kind == StormKind.BLIZZARD;
+    }
 
     public double speed() {
         return Math.sqrt(vx * vx + vz * vz);
@@ -86,12 +92,15 @@ public final class StormState {
         return Math.exp(-(a * a + b * b));
     }
 
-    /** Rain intensity 0..1 at a ground position. */
+    /** Rain intensity 0..1 at a ground position; for a blizzard, how hard it snows. */
     public double rainAt(double px, double pz) {
         double[] rel = new double[2];
         relative(px, pz, rel);
         double f = rel[0];
         double l = rel[1];
+        if (isBlizzard()) {
+            return snowAt(f, l);
+        }
         double s = radius / 220.0;
         // Forward-flank core: broad, heavy.
         double ffd = ellipse(f, l, 95 * s, 55 * s, 150 * s, 95 * s);
@@ -103,8 +112,24 @@ public final class StormState {
         return Noise.clamp(rain * intensity, 0.0, 1.0);
     }
 
+    /**
+     * Snowfall 0..1 of a blizzard at storm-relative coordinates: heavy across most of the storm,
+     * thinning toward its edges, and organised into bands that drift through with it.
+     */
+    private double snowAt(double f, double l) {
+        double base = ellipse(f, l, 0.1 * radius, 0.0, radius * 0.72, radius * 0.6);
+        if (base < 0.02) {
+            return 0.0;
+        }
+        double bands = Noise.fractal2(seed, (f * 0.8 + l * 0.6) / 70.0, (l * 0.8 - f * 0.6) / 170.0);
+        return Noise.clamp(base * 1.35 * (0.8 + 0.4 * bands) * intensity, 0.0, 1.0);
+    }
+
     /** Hail intensity 0..1: large hail falls just ahead of the updraft, along the edge of the core. */
     public double hailAt(double px, double pz) {
+        if (isBlizzard()) {
+            return 0.0;
+        }
         double[] rel = new double[2];
         relative(px, pz, rel);
         double s = radius / 220.0;
@@ -116,6 +141,11 @@ public final class StormState {
     public double coverageAt(double px, double pz) {
         double[] rel = new double[2];
         relative(px, pz, rel);
+        if (isBlizzard()) {
+            // One unbroken grey deck over the whole storm.
+            double deck = ellipse(rel[0], rel[1], 0.1 * radius, 0.0, radius * 0.95, radius * 0.8);
+            return Noise.clamp(deck * 2.0 * Math.max(0.2, intensity), 0.0, 1.0);
+        }
         double s = radius / 220.0;
         double base = ellipse(rel[0], rel[1], 40 * s, 10 * s, radius * 0.95, radius * 0.75);
         return Noise.clamp(base * 1.4 * Math.max(0.15, intensity), 0.0, 1.0);
@@ -123,6 +153,10 @@ public final class StormState {
 
     /** Angular velocity of the wall cloud / mesocyclone, rad/s (visible rotation). */
     public double mesoAngularVelocity() {
+        if (isBlizzard()) {
+            // A blizzard's deck barely turns: it is a broad winter low, not a rotating updraft.
+            return 0.008;
+        }
         return 0.035 + 0.06 * intensity;
     }
 
@@ -137,7 +171,14 @@ public final class StormState {
         out[0] = 0;
         out[1] = 0;
         out[2] = 0;
-        if (r > radius * 1.6 || r < 1e-3) {
+        if (r > radius * 1.6) {
+            return;
+        }
+        if (isBlizzard()) {
+            blizzardWind(px, py, pz, out);
+            return;
+        }
+        if (r < 1e-3) {
             return;
         }
         double mesoRc = 75.0;
@@ -160,6 +201,39 @@ public final class StormState {
         }
     }
 
+    /**
+     * A blizzard's wind: strong and steady, blowing a little to the left of the way the storm
+     * moves (it curls round the low pressure at the storm's heart), strongest where the snow is
+     * heaviest and easing off toward the edges. Gusts come from the turbulence added on top.
+     */
+    private void blizzardWind(double px, double py, double pz, double[] out) {
+        double[] rel = new double[2];
+        relative(px, pz, rel);
+        double reach = ellipse(rel[0], rel[1], 0.1 * radius, 0.0, radius * 0.85, radius * 0.75);
+        // A blizzard's wind is a near-surface gale: it weakens with height above the ground.
+        double low = Noise.clamp(1.0 - (py - cloudBaseY + 20.0) / 60.0, 0.35, 1.0);
+        double speed = (9.0 + 7.0 * snowAt(rel[0], rel[1])) * intensity * Math.min(1.0, reach * 2.2) * low;
+        double[] f = new double[2];
+        forward(f);
+        // 20 degrees to the left of the motion: left of (fx, fz) is (fz, -fx).
+        double c = Math.cos(Math.toRadians(20.0));
+        double sn = Math.sin(Math.toRadians(20.0));
+        out[0] = (f[0] * c + f[1] * sn) * speed;
+        out[2] = (f[1] * c - f[0] * sn) * speed;
+    }
+
+    /**
+     * How many layers of snow a blizzard piles up on a column, 1 to 8. Wind sweeps some places
+     * bare and heaps snow in others, so drifts come in uneven bands around the configured depth.
+     *
+     * @param heaviness 0..1 how heavy the snow is there
+     */
+    public static int snowDriftLayers(long seed, int x, int z, int depth, double heaviness) {
+        double drift = Noise.fractal2(seed + 77, x / 11.0, z / 23.0);
+        double layers = depth * heaviness * (1.0 + 0.5 * drift);
+        return Math.max(1, Math.min(8, (int) Math.round(layers)));
+    }
+
     public StormState copy() {
         StormState s = new StormState();
         s.copyFrom(this);
@@ -169,6 +243,7 @@ public final class StormState {
     public void copyFrom(StormState o) {
         id = o.id;
         seed = o.seed;
+        kind = o.kind;
         x = o.x;
         z = o.z;
         vx = o.vx;

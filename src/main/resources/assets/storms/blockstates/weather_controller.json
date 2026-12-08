@@ -11,6 +11,9 @@
     },
     "mode=thunder": {
       "model": "storms:block/weather_controller_thunder"
+    },
+    "mode=snow": {
+      "model": "storms:block/weather_controller_snow"
     }
   }
 }

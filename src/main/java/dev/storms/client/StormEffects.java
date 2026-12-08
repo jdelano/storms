@@ -1,6 +1,7 @@
 package dev.storms.client;
 
 import dev.storms.StormsConfig;
+import dev.storms.client.particle.BlowingSnowParticle;
 import dev.storms.client.particle.CloudParticle;
 import dev.storms.client.particle.DebrisChunkParticle;
 import dev.storms.client.particle.DustParticle;
@@ -66,6 +67,52 @@ public final class StormEffects {
         }
         EMITTERS.keySet().retainAll(alive);
         spawnHail(mc, level, cam);
+        spawnBlowingSnow(mc, level, cam);
+    }
+
+    /**
+     * Snow streaming past on the wind around the camera, in a blizzard or a chunk held in a
+     * snowstorm. Vanilla's falling snow is drawn too; this adds the driven snow that makes a
+     * blizzard, and goes with the whiteout fog.
+     */
+    private static void spawnBlowingSnow(Minecraft mc, ClientLevel level, Vec3 cam) {
+        double snow = LocalWeather.snowfall();
+        if (snow < 0.05) {
+            return;
+        }
+        double amount = switch (mc.options.particles().get()) {
+            case ALL -> 1.0;
+            case DECREASED -> 0.45;
+            case MINIMAL -> 0.12;
+        };
+        RandomSource random = level.getRandom();
+        double[] wind = LocalWeather.wind();
+        double wx = wind[0];
+        double wz = wind[2];
+        double speed = Math.hypot(wx, wz);
+        if (speed < 6.0) {
+            // Even a snowstorm held over one chunk has a wind to it.
+            double a = Math.PI / 8.0 + 0.4 * Noise.fractal(31, ClientStormManager.clientTicks() / 600.0);
+            double add = 6.0 - speed;
+            wx += Math.cos(a) * add;
+            wz += Math.sin(a) * add;
+        }
+        // m/s to blocks per tick.
+        wx *= 0.05;
+        wz *= 0.05;
+        int n = (int) (snow * 40.0 * amount + random.nextDouble());
+        for (int i = 0; i < n; i++) {
+            // Start upwind, so the flakes stream across the view instead of popping in beside it.
+            double x = cam.x + (random.nextDouble() - 0.5) * 28.0 - wx * 20.0;
+            double z = cam.z + (random.nextDouble() - 0.5) * 28.0 - wz * 20.0;
+            double y = cam.y + (random.nextDouble() - 0.35) * 14.0;
+            int bx = (int) Math.floor(x);
+            int bz = (int) Math.floor(z);
+            if (!level.hasChunk(bx >> 4, bz >> 4) || y <= level.getHeight(Heightmap.Types.MOTION_BLOCKING, bx, bz)) {
+                continue;
+            }
+            mc.particleEngine.add(new BlowingSnowParticle(level, x, y, z, wx, wz, StormSprites.hail(random)));
+        }
     }
 
     private static void spawnHail(Minecraft mc, ClientLevel level, Vec3 cam) {
@@ -123,9 +170,13 @@ public final class StormEffects {
             double cloudDetail = StormsConfig.CLIENT.cloudDetail.get();
             if (cloudDetail > 0.0) {
                 spawnBase(mc, level, s, cam, range, cloudDetail, random);
-                spawnWallCloud(mc, level, s, cloudDetail, random);
-                spawnTower(mc, level, s, cloudDetail, random);
-                spawnRainShafts(mc, level, s, cam, range, cloudDetail, random);
+                if (s.isBlizzard()) {
+                    spawnSnowVeils(mc, level, s, cam, range, cloudDetail, random);
+                } else {
+                    spawnWallCloud(mc, level, s, cloudDetail, random);
+                    spawnTower(mc, level, s, cloudDetail, random);
+                    spawnRainShafts(mc, level, s, cam, range, cloudDetail, random);
+                }
             }
             TornadoState t = s.tornado;
             if (t != null && Math.hypot(t.x - cam.x, t.z - cam.z) < range) {
@@ -151,7 +202,8 @@ public final class StormEffects {
         /**
          * The storm's base: a deck of flat slabs of cloud, plus rounder puffs on top. Each new
          * piece goes where the deck is thinnest (the best of several random spots), so it fills
-         * evenly instead of clumping and leaving holes of open sky.
+         * evenly instead of clumping and leaving holes of open sky. A blizzard's deck is low,
+         * flat and a paler grey: a blanket of snow cloud with no towers above it.
          */
         private void spawnBase(Minecraft mc, ClientLevel level, StormState s, Vec3 cam, double range, double detail, RandomSource random) {
             double sc = scale(s);
@@ -186,17 +238,18 @@ public final class StormEffects {
                     continue;
                 }
                 CloudParticle p;
-                if (random.nextDouble() < 0.78) {
+                boolean blizzard = s.isBlizzard();
+                if (random.nextDouble() < (blizzard ? 0.9 : 0.78)) {
                     // A slab, its flat underside on the cloud base.
                     float size = (float) ((32 + random.nextDouble() * 22) * Math.max(0.6, sc));
-                    float shade = 0.29F + random.nextFloat() * 0.09F;
+                    float shade = blizzard ? 0.5F + random.nextFloat() * 0.1F : 0.29F + random.nextFloat() * 0.09F;
                     p = new CloudParticle(level, s, CloudParticle.Kind.BASE, bestX - s.x, bestZ - s.z,
                         size * 0.28 + random.nextDouble() * 3.0, size, shade, 0.92F + random.nextFloat() * 0.08F,
                         900 + random.nextInt(600), StormSprites.slab(random)).level();
                 } else {
                     // A rounder puff heaped on the deck, so its top isn't flat too.
                     float size = (float) ((16 + random.nextDouble() * 16) * Math.max(0.6, sc));
-                    float shade = 0.34F + random.nextFloat() * 0.1F;
+                    float shade = blizzard ? 0.56F + random.nextFloat() * 0.1F : 0.34F + random.nextFloat() * 0.1F;
                     p = new CloudParticle(level, s, CloudParticle.Kind.BASE, bestX - s.x, bestZ - s.z,
                         size * 0.8 + random.nextDouble() * 6.0, size, shade, 0.88F + random.nextFloat() * 0.12F,
                         900 + random.nextInt(600), StormSprites.cloud(random));
@@ -332,6 +385,45 @@ public final class StormEffects {
                 int life = 300 + random.nextInt(250);
                 TextureAtlasSprite sprite = StormSprites.rain(random);
                 for (double y = ground + half * 0.8; y < top; y += step) {
+                    RainShaftParticle p = new RainShaftParticle(level, s, point[0] - s.x, point[1] - s.z, y, half, shade, alpha,
+                        life, sprite);
+                    mc.particleEngine.add(p.countIn(rain));
+                }
+                return;
+            }
+        }
+
+        /**
+         * Curtains of snow under a blizzard, seen from outside the whiteout: tall, pale, soft
+         * columns from the low deck to the ground that blur into one another.
+         */
+        private void spawnSnowVeils(Minecraft mc, ClientLevel level, StormState s, Vec3 cam, double range, double detail,
+                                    RandomSource random) {
+            int target = (int) (420 * detail * Noise.clamp(s.precipitation, 0.0, 1.5) * Noise.clamp(s.intensity * 1.4, 0.0, 1.0));
+            if (rain.count >= target) {
+                return;
+            }
+            for (int tries = 0; tries < 6; tries++) {
+                double f = 0.1 * s.radius + random.nextGaussian() * 0.42 * s.radius;
+                double l = random.nextGaussian() * 0.36 * s.radius;
+                s.stormPoint(f, l, point);
+                double intensity = s.rainAt(point[0], point[1]);
+                if (intensity < 0.25 || random.nextDouble() > intensity) {
+                    continue;
+                }
+                double dist = Math.hypot(point[0] - cam.x, point[1] - cam.z);
+                if (dist < 40 || dist > range) {
+                    continue;
+                }
+                double ground = surface(level, point[0], point[1], s.cloudBaseY - 30.0);
+                double top = s.cloudBaseY + 2.0;
+                float half = (float) (12 + random.nextDouble() * 10);
+                double step = half * 1.2;
+                float shade = 0.78F + random.nextFloat() * 0.1F;
+                float alpha = (float) (0.12 + 0.22 * intensity);
+                int life = 260 + random.nextInt(200);
+                TextureAtlasSprite sprite = StormSprites.cloud(random);
+                for (double y = ground + half * 0.6; y < top; y += step) {
                     RainShaftParticle p = new RainShaftParticle(level, s, point[0] - s.x, point[1] - s.z, y, half, shade, alpha,
                         life, sprite);
                     mc.particleEngine.add(p.countIn(rain));

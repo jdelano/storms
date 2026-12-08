@@ -1,6 +1,7 @@
 package dev.storms.network;
 
 import dev.storms.Storms;
+import dev.storms.sim.StormKind;
 import dev.storms.sim.StormPhase;
 import dev.storms.sim.StormState;
 import dev.storms.sim.TornadoStage;
@@ -30,6 +31,7 @@ public record StormSyncPayload(List<StormState> storms) implements CustomPacketP
         for (int i = 0; i < n; i++) {
             StormState s = list.get(i);
             buf.writeVarInt(s.id);
+            buf.writeByte(s.kind.ordinal());
             buf.writeLong(s.seed);
             buf.writeDouble(s.x);
             buf.writeDouble(s.z);
@@ -74,6 +76,7 @@ public record StormSyncPayload(List<StormState> storms) implements CustomPacketP
         for (int i = 0; i < n; i++) {
             StormState s = new StormState();
             s.id = buf.readVarInt();
+            s.kind = StormKind.byId(buf.readByte());
             s.seed = buf.readLong();
             s.x = buf.readDouble();
             s.z = buf.readDouble();

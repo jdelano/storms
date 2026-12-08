@@ -25,6 +25,7 @@ import net.minecraft.world.phys.Vec3;
  * <pre>
  * /storms tornado [EF0..EF5|random] [location]   touch down a tornado (default: 140 blocks ahead, heading your way)
  * /storms supercell [location]                    start a developing supercell that may produce tornadoes
+ * /storms blizzard [location]                     start a blizzard (default: just upwind, heading your way)
  * /storms list                                    list storms in this dimension
  * /storms info                                    details of the nearest tornado
  * /storms wind                                    wind speed where you stand
@@ -58,6 +59,11 @@ public final class StormsCommand {
                 .executes(c -> supercell(c, null))
                 .then(Commands.argument("location", Vec3Argument.vec3())
                     .executes(c -> supercell(c, Vec3Argument.getVec3(c, "location")))))
+            .then(Commands.literal("blizzard")
+                .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+                .executes(c -> blizzard(c, null))
+                .then(Commands.argument("location", Vec3Argument.vec3())
+                    .executes(c -> blizzard(c, Vec3Argument.getVec3(c, "location")))))
             .then(Commands.literal("dissipate")
                 .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
                 .executes(StormsCommand::dissipate))
@@ -130,6 +136,23 @@ public final class StormsCommand {
         return 1;
     }
 
+    private static int blizzard(CommandContext<CommandSourceStack> c, Vec3 location) throws CommandSyntaxException {
+        CommandSourceStack source = c.getSource();
+        StormManager manager = manager(source);
+        Vec3 origin = source.getPosition();
+        // Blizzards sweep in from the west-north-west; start this one close enough that its snow
+        // reaches you while it builds up.
+        double heading = Math.PI / 8.0;
+        Vec3 at = location;
+        if (at == null) {
+            at = origin.add(-Math.cos(heading) * 220.0, 0, -Math.sin(heading) * 220.0);
+        }
+        StormState s = manager.createBlizzard(at.x, at.z, heading);
+        final Vec3 where = at;
+        source.sendSuccess(() -> Component.translatable("storms.command.blizzard", s.id, (int) where.x, (int) where.z), true);
+        return 1;
+    }
+
     private static int list(CommandContext<CommandSourceStack> c) throws CommandSyntaxException {
         CommandSourceStack source = c.getSource();
         StormManager manager = manager(source);
@@ -140,6 +163,11 @@ public final class StormsCommand {
         for (StormState s : manager.storms()) {
             int dist = (int) Math.hypot(s.x - p.x, s.z - p.z);
             String dir = StormManager.compass(s.x - p.x, s.z - p.z);
+            if (s.isBlizzard()) {
+                source.sendSuccess(() -> Component.translatable("storms.command.list.blizzard", s.id,
+                    s.phase.name().toLowerCase(Locale.ROOT), dist, Component.translatable("storms.compass." + dir)), false);
+                continue;
+            }
             Component tornado = s.tornado == null
                 ? Component.translatable("storms.command.list.no_tornado").withStyle(ChatFormatting.GRAY)
                 : Component.translatable("storms.command.list.tornado", ratingName(s.tornado), s.tornado.stage.name().toLowerCase(Locale.ROOT))

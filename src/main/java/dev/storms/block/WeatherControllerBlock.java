@@ -4,6 +4,7 @@ import com.mojang.serialization.MapCodec;
 import dev.storms.StormsConfig;
 import dev.storms.menu.WeatherControllerMenu;
 import dev.storms.physics.EnhancedFujita;
+import dev.storms.server.SnowDrifts;
 import dev.storms.server.StormManager;
 import dev.storms.server.TornadoDamage;
 import dev.storms.sim.StormLifecycle;
@@ -186,6 +187,9 @@ public class WeatherControllerBlock extends Block {
                 && random.nextInt(LIGHTNING_ODDS) == 0) {
                 strike(level, pos, random);
             }
+            if (holds && mode == WeatherMode.SNOW) {
+                SnowDrifts.tickControlledChunk(level, pos, random);
+            }
         }
         level.scheduleTick(pos, this, TICK_INTERVAL);
     }
@@ -237,6 +241,12 @@ public class WeatherControllerBlock extends Block {
                 for (int i = 0; i < 2; i++) {
                     level.addParticle(ParticleTypes.ELECTRIC_SPARK, x + (random.nextDouble() - 0.5) * 1.1, pos.getY() + random.nextDouble(),
                         z + (random.nextDouble() - 0.5) * 1.1, (random.nextDouble() - 0.5) * 0.2, 0.05, (random.nextDouble() - 0.5) * 0.2);
+                }
+            }
+            case SNOW -> {
+                for (int i = 0; i < 3; i++) {
+                    level.addParticle(ParticleTypes.SNOWFLAKE, x + (random.nextDouble() - 0.5) * 1.0, y + 0.4 + random.nextDouble() * 0.6,
+                        z + (random.nextDouble() - 0.5) * 1.0, (random.nextDouble() - 0.5) * 0.05, -0.04, (random.nextDouble() - 0.5) * 0.05);
                 }
             }
             default -> {

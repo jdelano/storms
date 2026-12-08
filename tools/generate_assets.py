@@ -561,7 +561,7 @@ def charged_enderman_aura(w=64, h=32):
     save_rgba(os.path.join(ENTITY_TEX, "charged_enderman_aura.png"), np.clip(out, 0, 1), np.ones((h, w)))
 
 
-CONTROLLER_MODES = ("off", "clear", "rain", "thunder")
+CONTROLLER_MODES = ("off", "clear", "rain", "thunder", "snow")
 
 
 def metal_base(seed):
@@ -597,6 +597,16 @@ def controller_window(mode, w):
         rgb[cloud] = hexrgb("#5d6670")
         streaks = ~cloud & (((x + y * 0.4).astype(int) % 3) == 0) & ((y.astype(int) % 4) != 3)
         rgb[streaks] = hexrgb("#b8cde0")
+    elif mode == "snow":
+        # A whiteout: pale grey air thick with driven snow, over a snowdrift.
+        rgb = lerp_rgb(hexrgb("#9aa6b2"), hexrgb("#c9d3dc"), t)
+        cloud = y < 1.8 + 0.5 * np.sin(x * 1.2 + 2)
+        rgb[cloud] = hexrgb("#8a95a1")
+        drift = y > w - 2.6 + 0.9 * np.sin(x * 0.8 + 1)
+        rgb[drift] = hexrgb("#f4f8fc")
+        for (px, py) in [(1, 3), (4, 2), (7, 3), (2, 5), (6, 5), (9, 4), (3, 7), (8, 7), (5, 6), (0, 6)]:
+            if px < w and py < w and not drift[py, px]:
+                rgb[py, px] = hexrgb("#ffffff")
     else:
         rgb = lerp_rgb(hexrgb("#2b2f40"), hexrgb("#3d4359"), t)
         cloud = y < 2.6 + 0.7 * np.sin(x * 1.1 + 1)
@@ -632,7 +642,7 @@ def weather_controller():
         side[3:13, 3:13] = controller_window(mode, 10)
         for (px, py) in [(1, 1), (14, 1), (1, 14), (14, 14)]:
             side[py, px] = rivet
-        lamp = {"off": "#3a363a", "clear": "#ffd95a", "rain": "#6fb3ff", "thunder": "#c9a8ff"}[mode]
+        lamp = {"off": "#3a363a", "clear": "#ffd95a", "rain": "#6fb3ff", "thunder": "#c9a8ff", "snow": "#eaf6ff"}[mode]
         side[14, 7:9] = hexrgb(lamp)
         save_icon(os.path.join(BLOCK_TEX, f"weather_controller_side_{mode}.png"), side, np.ones((16, 16), bool))
 
@@ -646,6 +656,7 @@ def weather_controller():
             "clear": ("#fff6c8", "#e0a53a"),
             "rain": ("#d4ecff", "#3d7bc0"),
             "thunder": ("#ffffff", "#7a5bd6"),
+            "snow": ("#ffffff", "#8fb4d8"),
         }[mode]
         top[lens] = lerp_rgb(hexrgb(inner), hexrgb(outer), d / 4.6)[lens]
         if mode == "thunder":
@@ -654,6 +665,12 @@ def weather_controller():
         if mode == "rain":
             for (px, py) in [(6, 6), (9, 7), (7, 9), (10, 10), (5, 10)]:
                 top[py, px] = hexrgb("#ffffff")
+        if mode == "snow":
+            # A snowflake: six arms around the lens's middle.
+            for (px, py) in [(8, 5), (8, 6), (8, 7), (8, 8), (8, 9), (8, 10), (8, 11), (6, 6), (7, 7), (9, 9), (10, 10),
+                             (10, 6), (9, 7), (7, 9), (6, 10)]:
+                top[py, px] = hexrgb("#ffffff")
+            top[8, 8] = hexrgb("#dff0ff")
         top[5, 6] = hexrgb("#ffffff") if mode != "off" else hexrgb("#55535b")
         for (px, py) in [(1, 1), (13, 1), (1, 13), (13, 13)]:
             top[py:py + 2, px:px + 2] = copper

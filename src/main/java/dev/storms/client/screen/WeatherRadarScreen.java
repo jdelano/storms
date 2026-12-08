@@ -129,6 +129,8 @@ public class WeatherRadarScreen extends Screen {
     private final int[] cellColor = new int[GRID * GRID];
     private final float[] cellDbz = new float[GRID * GRID];
     private final float[] cellWind = new float[GRID * GRID];
+    /** Whether each cell's echo is mostly snow, drawn in the snow colours. */
+    private final boolean[] cellSnow = new boolean[GRID * GRID];
     private final int[] frame = new int[TEX * TEX];
     private final double[] approach = new double[2];
     private final double[] point = new double[2];
@@ -265,6 +267,7 @@ public class WeatherRadarScreen extends Screen {
         // The world's ordinary weather; storms are measured on their own.
         double rain = LocalWeather.worldRain(level);
         double thunder = LocalWeather.worldThunder(level);
+        boolean snow = false;
         BlockPos at = BlockPos.containing(x, level.getSeaLevel(), z);
         if (level.hasChunk(at.getX() >> 4, at.getZ() >> 4)) {
             // Where the game knows the ground, it knows the climate and any weather controller.
@@ -272,25 +275,32 @@ public class WeatherRadarScreen extends Screen {
             if (controlled != null) {
                 rain = controlled.mode() == WeatherMode.CLEAR ? 0.0 : 1.0;
                 thunder = controlled.mode() == WeatherMode.THUNDER ? 1.0 : 0.0;
-            } else if (rain > 0.0 && level.getBiome(at).value().getPrecipitationAt(at, level.getSeaLevel()) == Biome.Precipitation.NONE) {
-                rain = 0.0;
+                snow = controlled.mode() == WeatherMode.SNOW;
+            } else if (rain > 0.0) {
+                Biome.Precipitation falls = level.getBiome(at).value().getPrecipitationAt(at, level.getSeaLevel());
+                if (falls == Biome.Precipitation.NONE) {
+                    rain = 0.0;
+                }
+                snow = falls == Biome.Precipitation.SNOW;
             }
         }
-        double dbz = radar.reflectivity(storms, x, z, rain, thunder, level.getGameTime() / 20.0);
+        double dbz = radar.reflectivity(storms, x, z, rain, thunder, snow, level.getGameTime() / 20.0);
         if (!(dbz >= Radar.MIN_DBZ)) {
             cellDbz[cell] = Float.NaN;
             cellWind[cell] = Float.NaN;
             cellColor[cell] = 0;
+            cellSnow[cell] = false;
             return;
         }
         cellDbz[cell] = (float) dbz;
+        cellSnow[cell] = radar.snowShare() > 0.5;
         if (windMode) {
             double v = radar.radialVelocity(storms, rx, rz, x, z);
             cellWind[cell] = (float) v;
             cellColor[cell] = Radar.velocityColor(v);
         } else {
             cellWind[cell] = Float.NaN;
-            cellColor[cell] = Radar.reflectivityColor(dbz);
+            cellColor[cell] = cellSnow[cell] ? Radar.snowColor(dbz) : Radar.reflectivityColor(dbz);
         }
     }
 
@@ -699,7 +709,8 @@ public class WeatherRadarScreen extends Screen {
     private int describe(GuiGraphicsExtractor graphics, StormState s, int x, int y) {
         double d = Math.hypot(s.x - rx, s.z - rz);
         String where = StormManager.compass(s.x - rx, s.z - rz).toUpperCase(Locale.ROOT);
-        graphics.text(font, Component.translatable("gui.storms.radar.storm", s.id, (int) d, where), x, y, LABEL, false);
+        graphics.text(font, Component.translatable(s.isBlizzard() ? "gui.storms.radar.blizzard" : "gui.storms.radar.storm", s.id, (int) d, where),
+            x, y, LABEL, false);
         y += 10;
         String heading = StormManager.compass(s.vx, s.vz).toUpperCase(Locale.ROOT);
         graphics.text(font, Component.translatable("gui.storms.radar.moving", heading, String.format("%.0f", s.speed())), x + 4, y, FAINT, false);
@@ -717,7 +728,11 @@ public class WeatherRadarScreen extends Screen {
         TornadoState t = s.tornado;
         Component danger;
         int color;
-        if (t != null) {
+        if (s.isBlizzard()) {
+            danger = Component.translatable(s.phase == StormPhase.DEVELOPING ? "gui.storms.radar.danger.growing"
+                : s.phase == StormPhase.DISSIPATING ? "gui.storms.radar.danger.fading" : "gui.storms.radar.danger.snow");
+            color = s.phase == StormPhase.MATURE ? 0xFF2A63C6 : FAINT;
+        } else if (t != null) {
             EnhancedFujita rating = t.rating();
             danger = rating == null
                 ? Component.translatable("gui.storms.radar.danger.funnel")
@@ -741,6 +756,13 @@ public class WeatherRadarScreen extends Screen {
     }
 
     private void legend(GuiGraphicsExtractor graphics) {
+        boolean anySnow = false;
+        for (boolean snow : cellSnow) {
+            if (snow) {
+                anySnow = true;
+                break;
+            }
+        }
         int x = leftPos + SIDE_X;
         int y = topPos + HEIGHT - 39;
         if (windMode) {
@@ -756,11 +778,22 @@ public class WeatherRadarScreen extends Screen {
             Component away = Component.translatable("gui.storms.radar.legend.away");
             graphics.text(font, away, x + w * (2 * n - 1) - font.width(away), y + 23, FAINT, false);
         } else {
-            graphics.text(font, Component.translatable("gui.storms.radar.legend.rain"), x, y, LABEL, false);
             int n = Radar.reflectivitySteps();
             int w = SIDE_W / n;
-            for (int i = 0; i < n; i++) {
-                graphics.fill(x + i * w, y + 11, x + (i + 1) * w, y + 20, Radar.reflectivityColor(Radar.reflectivityStep(i)));
+            if (anySnow) {
+                // Snow has a scale of its own, drawn under the rain's: the same dBZ, in blues.
+                graphics.text(font, Component.translatable("gui.storms.radar.legend.rain_snow"), x, y, LABEL, false);
+                for (int i = 0; i < n; i++) {
+                    graphics.fill(x + i * w, y + 11, x + (i + 1) * w, y + 15, Radar.reflectivityColor(Radar.reflectivityStep(i)));
+                }
+                for (int i = 0; i < Radar.snowSteps(); i++) {
+                    graphics.fill(x + i * w, y + 16, x + (i + 1) * w, y + 20, Radar.snowColor(Radar.reflectivityStep(i)));
+                }
+            } else {
+                graphics.text(font, Component.translatable("gui.storms.radar.legend.rain"), x, y, LABEL, false);
+                for (int i = 0; i < n; i++) {
+                    graphics.fill(x + i * w, y + 11, x + (i + 1) * w, y + 20, Radar.reflectivityColor(Radar.reflectivityStep(i)));
+                }
             }
             graphics.text(font, Component.translatable("gui.storms.radar.legend.light"), x, y + 23, FAINT, false);
             Component heavy = Component.translatable("gui.storms.radar.legend.heavy");
@@ -793,6 +826,9 @@ public class WeatherRadarScreen extends Screen {
             float v = cellWind[cell];
             String key = Math.abs(v) < 3 ? "gui.storms.radar.echo.calm" : v < 0 ? "gui.storms.radar.echo.toward" : "gui.storms.radar.echo.away";
             lines.add(Component.translatable(key, (int) Math.round(Math.abs(v) * MS_TO_MPH)).withStyle(ChatFormatting.GRAY));
+        } else if (cellSnow[cell]) {
+            int level = Math.min(3, Math.max(0, (int) ((dbz - 10.0F) / 7.5F)));
+            lines.add(Component.translatable("gui.storms.radar.echo.snow." + level, (int) dbz).withStyle(ChatFormatting.GRAY));
         } else {
             int level = Math.min(7, Math.max(0, (int) ((dbz - 10.0F) / 10.0F)));
             lines.add(Component.translatable("gui.storms.radar.echo." + level, (int) dbz).withStyle(ChatFormatting.GRAY));

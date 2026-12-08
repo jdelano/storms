@@ -1257,6 +1257,11 @@ public final class AutoTest {
             BlockPos c = controller;
             controllerBiome = level.getBiome(c).unwrapKey().map(k -> k.identifier().toString()).orElse("minecraft:plains");
             int y = groundNear(level, 0, 0).getY();
+            // Put the player there on the server too: the camera only moves it on the client, and a
+            // long jump across the land can leave the server's copy stuck in the ground.
+            for (ServerPlayer sp : level.players()) {
+                sp.teleportTo(c.getX() + 0.5, y, c.getZ() + 0.5);
+            }
             var server = level.getServer();
             server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), String.format(
                 "fillbiome %d %d %d %d %d %d minecraft:desert", c.getX() - 12, y - 8, c.getZ() - 12, c.getX() + 12, y + 30, c.getZ() + 12));
@@ -1276,6 +1281,15 @@ public final class AutoTest {
                     kinds.merge(s.kind.id(), 1, Integer::sum);
                 }
                 LOG.info("[autotest] natural storms over the desert after 32 seconds at full chance: {}", kinds);
+                for (ServerPlayer sp : level.players()) {
+                    BlockPos at = sp.blockPosition();
+                    LOG.info("[autotest]   player {} at {} biome={} precipitation={} spectator={}", sp.getName().getString(), at,
+                        level.getBiome(at).unwrapKey().map(k -> k.identifier().toString()).orElse("?"),
+                        level.getBiome(at).value().getPrecipitationAt(at, level.getSeaLevel()), sp.isSpectator());
+                }
+                for (StormState s : StormManager.get(level).storms()) {
+                    LOG.info("[autotest]   {} {} at ({}, {}) age={}", s.kind.id(), s.id, (int) s.x, (int) s.z, s.age);
+                }
                 BlockPos c = controller;
                 int y = groundNear(level, 0, 0).getY();
                 var server = level.getServer();

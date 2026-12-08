@@ -10,6 +10,7 @@ import net.minecraft.client.renderer.state.level.QuadParticleRenderState;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.core.BlockPos;
 import net.minecraft.util.Mth;
+import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.Vec3;
 
 /**
@@ -131,6 +132,12 @@ public abstract class StormParticle extends SingleQuadParticle {
         BlockPos pos = BlockPos.containing(x, y, z);
         if (!level.hasChunkAt(pos)) {
             return FULL_BRIGHT_SKY;
+        }
+        // A big sprite whose middle happens to be inside a hill or a tree is still mostly out in
+        // the open: light it from the top of that column rather than black from inside the ground.
+        int top = level.getHeight(Heightmap.Types.MOTION_BLOCKING, pos.getX(), pos.getZ());
+        if (pos.getY() < top) {
+            pos = new BlockPos(pos.getX(), top, pos.getZ());
         }
         return LevelRenderer.getLightCoords(level, pos);
     }

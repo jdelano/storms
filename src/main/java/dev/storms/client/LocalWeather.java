@@ -172,7 +172,7 @@ public final class LocalWeather {
             if (s.isBlizzard()) {
                 // A blizzard's sky is a flat grey, never the near-black of a thunderstorm.
                 targetSnow = Math.max(targetSnow, precipitation);
-                targetThunder = Math.max(targetThunder, 0.4 * coverage * Noise.clamp(s.intensity, 0.0, 1.0));
+                targetThunder = Math.max(targetThunder, 0.25 * coverage * Noise.clamp(s.intensity, 0.0, 1.0));
                 continue;
             }
             targetThunder = Math.max(targetThunder, coverage * Noise.clamp(s.intensity * 1.2, 0.0, 1.0));
@@ -253,7 +253,7 @@ public final class LocalWeather {
                     }
                     case SNOW -> {
                         targetRain = Math.max(targetRain, reach);
-                        targetThunder = Math.max(targetThunder, 0.4F * reach);
+                        targetThunder = Math.max(targetThunder, 0.25F * reach);
                         targetSnow = Math.max(targetSnow, reach);
                     }
                     default -> {
@@ -348,10 +348,10 @@ public final class LocalWeather {
             // Snow hides the land and the sky alike, and the storm's clouds above it.
             float w = (float) whiteout;
             FogData fog = event.getFogData();
-            event.setFarPlaneDistance(Math.min(event.getFarPlaneDistance(), Noise.lerpF(event.getFarPlaneDistance(), WHITEOUT_VIEW, w)));
+            event.setFarPlaneDistance(closeIn(event.getFarPlaneDistance(), WHITEOUT_VIEW, w));
             event.setNearPlaneDistance(Math.min(event.getNearPlaneDistance(), Noise.lerpF(event.getNearPlaneDistance(), -2.0F, w)));
-            fog.skyEnd = Math.min(fog.skyEnd, Noise.lerpF(fog.skyEnd, WHITEOUT_VIEW * 1.5F, w));
-            fog.cloudEnd = Math.min(fog.cloudEnd, Noise.lerpF(fog.cloudEnd, WHITEOUT_VIEW * 2.0F, w));
+            fog.skyEnd = closeIn(fog.skyEnd, WHITEOUT_VIEW * 1.5F, w);
+            fog.cloudEnd = closeIn(fog.cloudEnd, WHITEOUT_VIEW * 2.0F, w);
         }
         if (dust < 0.01) {
             return;
@@ -363,11 +363,23 @@ public final class LocalWeather {
         event.setNearPlaneDistance(Noise.lerpF(near, -6.0F, d));
     }
 
+    /**
+     * Brings a fog distance in toward {@code to} as {@code w} goes from 0 to 1. The blend is
+     * geometric, so a far fog (hundreds of blocks) still closes in to a few dozen well before
+     * the thickest snow: visibility falls off the way it does in snow that grows heavier.
+     */
+    private static float closeIn(float from, float to, float w) {
+        if (from <= to) {
+            return from;
+        }
+        return (float) Math.exp(Noise.lerpF((float) Math.log(from), (float) Math.log(to), w));
+    }
+
     public static void onFogColor(ViewportEvent.ComputeFogColor event) {
         if (whiteout >= 0.01) {
             // Blowing snow scatters the light into a flat, bluish white, as bright as the day allows.
             float brightest = Math.max(event.getRed(), Math.max(event.getGreen(), event.getBlue()));
-            float grey = Math.min(0.92F, brightest * 1.3F + 0.04F);
+            float grey = Math.min(0.9F, brightest * 1.6F + 0.05F);
             float w = (float) Math.min(1.0, whiteout * 1.3);
             event.setRed(Noise.lerpF(event.getRed(), grey * 0.95F, w));
             event.setGreen(Noise.lerpF(event.getGreen(), grey * 0.97F, w));

@@ -46,6 +46,7 @@ public final class StormsConfig {
         public final ModConfigSpec.IntValue maxDebrisEntities;
         public final ModConfigSpec.DoubleValue debrisPlaceChance;
         public final ModConfigSpec.DoubleValue debrisDropChance;
+        public final ModConfigSpec.IntValue maxTornadoDrops;
         public final ModConfigSpec.DoubleValue twistChance;
 
         public final ModConfigSpec.BooleanValue affectEntities;
@@ -113,6 +114,11 @@ public final class StormsConfig {
                 .defineInRange("debrisPlaceChance", 0.35, 0.0, 1.0);
             debrisDropChance = b.comment("Chance that debris that does not land as a block drops as an item.")
                 .defineInRange("debrisDropChance", 0.12, 0.0, 1.0);
+            maxTornadoDrops = b.comment("The most dropped items tornadoes may leave lying around a dimension at once. Blocks they",
+                    "break beyond that, and the torches, flowers and crops on them, leave nothing behind, so tornadoes can't",
+                    "flood the world with items and make it lag. The items they do drop despawn after two minutes instead of five.",
+                    "What spills out of a chest or other container a tornado destroys is never thrown away. 0 = no drops at all.")
+                .defineInRange("maxTornadoDrops", 64, 0, 2000);
             twistChance = b.comment("When a tornado tears away a wooden block, the chance that each log or planks block it was",
                     "attached to is twisted where it stands, into a twisted log or twisted timber.")
                 .defineInRange("twistChance", 0.3, 0.0, 1.0);

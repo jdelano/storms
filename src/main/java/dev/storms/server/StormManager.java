@@ -195,6 +195,7 @@ public final class StormManager {
             return;
         }
         debrisCount = level.getEntities(net.minecraft.world.level.entity.EntityTypeTest.forClass(DebrisBlockEntity.class), e -> true).size();
+        TornadoDrops.tick(level);
 
         Iterator<StormState> it = data.storms.iterator();
         while (it.hasNext()) {
@@ -211,7 +212,8 @@ public final class StormManager {
                 continue;
             }
             if (s.tornado != null) {
-                damage.tick(level, s.tornado, this);
+                TornadoState t = s.tornado;
+                TornadoDrops.during(level, () -> damage.tick(level, t, this));
             }
             if (s.isBlizzard()) {
                 SnowDrifts.tick(level, s);

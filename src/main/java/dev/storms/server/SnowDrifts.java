@@ -28,7 +28,7 @@ import net.minecraft.world.level.material.Fluids;
  */
 public final class SnowDrifts {
     /** Columns sampled around each player per tick, at a blizzard's heaviest snow. */
-    private static final int SAMPLES = 10;
+    private static final int SAMPLES = 24;
     /** How far from a player snow piles up: snow further out is never seen, so it isn't worth placing. */
     private static final int REACH = 56;
     /** Snow rate, relative to the heaviest, below which no drifts form. */
@@ -75,7 +75,7 @@ public final class SnowDrifts {
         int depth = Math.max(1, StormsConfig.SERVER.blizzardSnowDepth.get());
         int minX = controller.getX() & ~15;
         int minZ = controller.getZ() & ~15;
-        for (int i = 0; i < 6; i++) {
+        for (int i = 0; i < 10; i++) {
             int x = minX + random.nextInt(16);
             int z = minZ + random.nextInt(16);
             if (!freeze(level, x, z)) {

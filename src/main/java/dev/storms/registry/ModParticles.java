@@ -19,6 +19,7 @@ public final class ModParticles {
     public static final DeferredHolder<ParticleType<?>, SimpleParticleType> DUST = PARTICLES.register("storm_dust", () -> new SimpleParticleType(true));
     public static final DeferredHolder<ParticleType<?>, SimpleParticleType> RAIN_SHAFT = PARTICLES.register("rain_shaft", () -> new SimpleParticleType(true));
     public static final DeferredHolder<ParticleType<?>, SimpleParticleType> HAIL = PARTICLES.register("hailstone", () -> new SimpleParticleType(false));
+    public static final DeferredHolder<ParticleType<?>, SimpleParticleType> SNOW = PARTICLES.register("snow", () -> new SimpleParticleType(false));
 
     private ModParticles() {
     }

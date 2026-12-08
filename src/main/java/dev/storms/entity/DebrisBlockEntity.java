@@ -8,6 +8,7 @@ import dev.storms.registry.ModEntities;
 import dev.storms.registry.ModSounds;
 import dev.storms.server.BodyProperties;
 import dev.storms.server.StormManager;
+import dev.storms.server.TornadoDrops;
 import dev.storms.sim.WindField;
 import java.util.List;
 import net.minecraft.core.BlockPos;
@@ -159,7 +160,7 @@ public class DebrisBlockEntity extends Entity {
         if (horizontalCollision) {
             double impact = before.horizontalDistance() * Aerodynamics.BT_TO_MS;
             if (impact > 15.0) {
-                smashFragileBlocks(level, before);
+                TornadoDrops.during(level, () -> smashFragileBlocks(level, before));
             }
             after = new Vec3(-before.x * 0.25, after.y, -before.z * 0.25);
         }
@@ -253,7 +254,7 @@ public class DebrisBlockEntity extends Entity {
         BlockState state = getBlockState();
         level.levelEvent(LevelEvent.PARTICLES_DESTROY_BLOCK, pos, Block.getId(state));
         if (random.nextDouble() < StormsConfig.SERVER.debrisDropChance.get()) {
-            spawnAtLocation(level, state.getBlock());
+            TornadoDrops.during(level, () -> spawnAtLocation(level, state.getBlock()));
         }
         discard();
     }

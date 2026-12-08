@@ -230,9 +230,17 @@ public final class TornadoDamage {
 
     private void remove(ServerLevel level, BlockPos pos, BlockState state, RandomSource random, StormManager manager) {
         StormsConfig.Server cfg = StormsConfig.SERVER;
-        if (state.hasBlockEntity() && !cfg.damageBlockEntities.get()) {
+        if (state.hasBlockEntity()) {
+            if (cfg.damageBlockEntities.get()) {
+                TornadoDrops.exempt(() -> tearAway(level, pos, state, random, manager));
+            }
             return;
         }
+        tearAway(level, pos, state, random, manager);
+    }
+
+    private void tearAway(ServerLevel level, BlockPos pos, BlockState state, RandomSource random, StormManager manager) {
+        StormsConfig.Server cfg = StormsConfig.SERVER;
         boolean flimsy = state.getCollisionShape(level, pos).isEmpty() || state.is(BlockTags.LEAVES)
             || state.is(Tags.Blocks.GLASS_PANES) || state.is(Tags.Blocks.GLASS_BLOCKS) || state.is(BlockTags.FLOWERS);
         if (flimsy) {

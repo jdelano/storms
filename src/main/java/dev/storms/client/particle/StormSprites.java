@@ -21,12 +21,16 @@ public final class StormSprites {
     private static SpriteSet dust;
     private static SpriteSet rain;
     private static SpriteSet hail;
+    /** snow_veil_0..1, then snowflake_0..2 (see particles/snow.json). */
+    private static SpriteSet snow;
+    private static final int SNOW_VEILS = 2;
+    private static final int SNOWFLAKES = 3;
 
     private StormSprites() {
     }
 
     public static boolean ready() {
-        return cloud != null && dust != null && rain != null && hail != null;
+        return cloud != null && dust != null && rain != null && hail != null && snow != null;
     }
 
     public static TextureAtlasSprite cloud(RandomSource random) {
@@ -58,6 +62,16 @@ public final class StormSprites {
         return hail.get(random);
     }
 
+    /** A soft, pale haze for a distant curtain of snow. */
+    public static TextureAtlasSprite snowVeil(RandomSource random) {
+        return snow.get(random.nextInt(SNOW_VEILS), SNOW_VEILS + SNOWFLAKES - 1);
+    }
+
+    /** A speck of driven snow. */
+    public static TextureAtlasSprite snowflake(RandomSource random) {
+        return snow.get(SNOW_VEILS + random.nextInt(SNOWFLAKES), SNOW_VEILS + SNOWFLAKES - 1);
+    }
+
     public static void registerProviders(RegisterParticleProvidersEvent event) {
         event.registerSpriteSet(ModParticles.CLOUD.get(), sprites -> {
             cloud = sprites;
@@ -77,6 +91,12 @@ public final class StormSprites {
         event.registerSpriteSet(ModParticles.HAIL.get(), sprites -> {
             hail = sprites;
             return new HailParticle.Provider(sprites);
+        });
+        event.registerSpriteSet(ModParticles.SNOW.get(), sprites -> {
+            snow = sprites;
+            // By command, a flake blown along by the speed given (or a breeze from the west).
+            return (type, level, x, y, z, xa, ya, za, random) -> new BlowingSnowParticle(level, x, y, z,
+                xa == 0 && za == 0 ? 0.3 : xa, za, snowflake(random));
         });
     }
 

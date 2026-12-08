@@ -73,6 +73,7 @@
   "particle.storms.storm_dust": "Storm Dust",
   "particle.storms.rain_shaft": "Rain Shaft",
   "particle.storms.hailstone": "Hailstone",
+  "particle.storms.snow": "Blowing Snow",
   "storms.warning.title": "⚠ TORNADO WARNING:",
   "storms.warning.tornado": "%1$s A tornado has touched down %2$s blocks to the %3$s, moving %4$s at %5$s km/h. Take shelter now!",
   "storms.compass.n": "north",

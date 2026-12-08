@@ -144,6 +144,16 @@ public final class AutoTest {
         }
     }
 
+    /** The far end of the atmospheric fog as last drawn, after every mod had its say. */
+    private static String lastFogEnd = "?";
+
+    @SubscribeEvent(priority = net.neoforged.bus.api.EventPriority.LOWEST)
+    public static void onFog(net.neoforged.neoforge.client.event.ViewportEvent.RenderFog event) {
+        if (event.getType() == net.minecraft.world.level.material.FogType.ATMOSPHERIC) {
+            lastFogEnd = String.format("%.0f", event.getFarPlaneDistance());
+        }
+    }
+
     @SubscribeEvent
     public static void onTick(ClientTickEvent.Post event) {
         if (!ENABLED) {
@@ -883,6 +893,86 @@ public final class AutoTest {
         }, atTick(30, AutoTest::hoverRadarTornado, radarCloseUp())));
         STEPS.add(new Step("storms_19e_radar_closed", 20, m -> m.setScreen(null), null));
 
+        // Snow: a controller held in a snowstorm, then a blizzard sweeping over the same place.
+        STEPS.add(new Step("storms_19f_controller_snow", 240, m -> {
+            command(m, "storms clear");
+            command(m, "weather clear");
+            onServer(m, level -> {
+                setControllerMode(level, WeatherMode.SNOW);
+                checkRain(level, "snow chunk, dry world");
+            });
+        }, m -> {
+            if (controller == null) {
+                return null;
+            }
+            // Standing in a corner of the snowstorm chunk, looking across it at the controller.
+            double cx = (controller.getX() & ~15) + 1.5;
+            double cz = (controller.getZ() & ~15) + 14.5;
+            double cy = ground(m, cx, cz) + 1.6;
+            return new double[]{cx, cy, cz, controller.getX() + 0.5, controller.getY() + 0.5, controller.getZ() + 0.5};
+        }));
+        STEPS.add(new Step("storms_19g_controller_snow_gui", 40, m -> {
+            onServer(m, level -> LOG.info("[autotest] snowstorm chunk after {} ticks: {}", 240, snowIn(level, controller, 8)));
+            command(m, "gamemode creative @a");
+            openController(m);
+        }, atTick(20, m -> {
+            WeatherControllerScreen screen = controllerScreen(m);
+            if (screen != null) {
+                double[] at = controlAt(screen, WeatherMode.SNOW.ordinal());
+                hover(m, at[0], at[1]);
+            }
+        }, controllerCloseUp(2.5, 3.0))));
+        STEPS.add(new Step("storms_19h_blizzard_inside", 400, m -> {
+            m.player.closeContainer();
+            command(m, "gamemode spectator @a");
+            onServer(m, level -> {
+                setControllerMode(level, WeatherMode.OFF);
+                // A grown blizzard whose heaviest snow is over the controller, moving east-south-east.
+                double heading = Math.PI / 8.0;
+                StormState b = StormManager.get(level).createBlizzard(controller.getX(), controller.getZ(), heading);
+                b.x -= Math.cos(heading) * (0.1 * b.radius + 60.0);
+                b.z -= Math.sin(heading) * (0.1 * b.radius + 60.0);
+                b.phase = dev.storms.sim.StormPhase.MATURE;
+                b.phaseDuration = 1_000_000;
+                b.intensity = 0.9;
+                LOG.info("[autotest] blizzard {} at ({}, {}) radius={} base={} snowAtController={}", b.id, (int) b.x, (int) b.z,
+                    (int) b.radius, (int) b.cloudBaseY, String.format("%.2f", b.rainAt(controller.getX(), controller.getZ())));
+            });
+        }, m -> {
+            if (controller == null) {
+                return null;
+            }
+            // On the ground beside the controller, looking out over open country.
+            double cx = controller.getX() + 6.5;
+            double cz = controller.getZ() - 4.5;
+            double cy = ground(m, cx, cz) + 1.6;
+            return new double[]{cx, cy, cz, cx + 30, cy + 1, cz + 12};
+        }));
+        STEPS.add(new Step("storms_19i_blizzard_radar", 50, m -> {
+            onServer(m, level -> {
+                BlockPos at = groundNear(level, 9, -6);
+                LOG.info("[autotest] under the blizzard: precipitationAt={} biome={} snow near controller={} stormy={}",
+                    level.precipitationAt(at), level.getBiome(at).value().getPrecipitationAt(at, level.getSeaLevel()),
+                    snowIn(level, controller, 40), dev.storms.weather.LocalPrecipitation.isStormyAt(level, at));
+            });
+            WeatherRadarScreen screen = new WeatherRadarScreen(radar);
+            m.setScreen(screen);
+            screen.setView(false, 1);
+        }, radarCloseUp()));
+        STEPS.add(new Step("storms_19j_blizzard_outside", 160, m -> m.setScreen(null), m -> {
+            StormState b = storm();
+            if (b == null) {
+                return null;
+            }
+            // Beyond its upwind edge, looking at the snow deck and curtains coming in.
+            double[] f = new double[2];
+            b.forward(f);
+            double cx = b.x - f[0] * (b.radius + 120.0) + f[1] * 60.0;
+            double cz = b.z - f[1] * (b.radius + 120.0) - f[0] * 60.0;
+            double cy = ground(m, cx, cz) + 22;
+            return new double[]{cx, cy, cz, b.x, b.cloudBaseY - 12, b.z};
+        }));
+
         // Lightning in a Bottle from a charged creeper; an enderman struck by lightning becomes charged.
         STEPS.add(new Step("storms_20_charged_creeper", 80, m -> {
             command(m, "storms clear");
@@ -946,6 +1036,13 @@ public final class AutoTest {
             STEPS.removeIf(st -> st.name().compareTo("storms_10") >= 0);
             LOG.info("[autotest] storm-only run: skipping the steps after the tornado");
         }
+        if (System.getenv("STORMS_AUTOTEST_SNOW_ONLY") != null) {
+            // The snow steps, and the ones that place the controller and the radar they use.
+            java.util.Set<String> keep = java.util.Set.of("storms_00_setup", "storms_10_controller_rain_outside", "storms_19b_radar_block",
+                "storms_19e_radar_closed");
+            STEPS.removeIf(st -> !keep.contains(st.name()) && (st.name().compareTo("storms_19f") < 0 || st.name().compareTo("storms_20") >= 0));
+            LOG.info("[autotest] snow-only run: {} steps", STEPS.size());
+        }
         stepIndex = 0;
         stepTick = 0;
     }
@@ -962,13 +1059,27 @@ public final class AutoTest {
             String.format("%.2f", mc.level.getRainLevel(1.0F)), String.format("%.2f", mc.level.getThunderLevel(1.0F)),
             String.format("%.2f", dev.storms.client.LocalWeather.cloudFade()), dev.storms.client.ClientStormManager.storms().size());
         ServerPlayer sp = server.getPlayerList().getPlayers().get(0);
-        LOG.info("[autotest]   hailstones on the ground={} (hail at server player ({}, {}): {})",
+        LOG.info("[autotest]   loose items={} hailstones on the ground={} (hail at server player ({}, {}): {})",
+            level.getEntities(net.minecraft.world.level.entity.EntityTypeTest.forClass(net.minecraft.world.entity.item.ItemEntity.class),
+                e -> true).size(),
             countItems(level, ModItems.HAILSTONE.get()),
             (int) sp.getX(), (int) sp.getZ(), String.format("%.2f", StormManager.get(level).hailAt(sp.getX(), sp.getZ())));
+        java.util.Map<String, Integer> kinds = new java.util.TreeMap<>();
+        for (net.minecraft.world.entity.item.ItemEntity item : level.getEntities(EntityType.ITEM, e -> true)) {
+            kinds.merge(net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(item.getItem().getItem()).getPath()
+                + (item.lifespan < 6000 ? "(tornado)" : ""), item.getItem().getCount(), Integer::sum);
+        }
+        if (!kinds.isEmpty()) {
+            LOG.info("[autotest]   item kinds: {}", kinds.entrySet().stream().sorted((a, b) -> b.getValue() - a.getValue()).limit(12).toList());
+        }
         if (controller != null) {
-            LOG.info("[autotest]   rain drawn: insideControlledChunk={} outside={}",
-                !dev.storms.client.LocalWeather.isDryColumn(mc.level, controller.offset(3, 0, 2)),
-                !dev.storms.client.LocalWeather.isDryColumn(mc.level, controller.offset(14, 0, 0)));
+            LOG.info("[autotest]   drawn falling: insideControlledChunk={} outside={}",
+                drawnAt(mc, controller.offset(3, 0, 2)), drawnAt(mc, controller.offset(14, 0, 0)));
+        }
+        if (dev.storms.client.LocalWeather.snowfall() > 0.01 || dev.storms.client.LocalWeather.whiteout() > 0.01) {
+            LOG.info("[autotest]   snow: snowfall={} whiteout={} fogEnd={}",
+                String.format("%.2f", dev.storms.client.LocalWeather.snowfall()),
+                String.format("%.2f", dev.storms.client.LocalWeather.whiteout()), lastFogEnd);
         }
         if (s != null) {
             LOG.info("[autotest]   storm id={} phase={} at ({}, {}) base={} intensity={}", s.id, s.phase,
@@ -980,6 +1091,33 @@ public final class AutoTest {
                 String.format("%.1f", t.vortex.funnelBottom()), (int) t.height(), (int) t.x, (int) t.z, (int) t.groundY);
             logFunnel(mc, t);
         }
+    }
+
+    /** Snow in the columns within {@code r} blocks of {@code center}: how many have any, and the deepest. */
+    private static String snowIn(ServerLevel level, BlockPos center, int r) {
+        int columns = 0;
+        int layers = 0;
+        int deepest = 0;
+        for (int dx = -r; dx <= r; dx++) {
+            for (int dz = -r; dz <= r; dz++) {
+                BlockPos top = level.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING, center.offset(dx, 0, dz));
+                BlockState state = level.getBlockState(top);
+                if (state.is(Blocks.SNOW)) {
+                    int n = state.getValue(net.minecraft.world.level.block.SnowLayerBlock.LAYERS);
+                    columns++;
+                    layers += n;
+                    deepest = Math.max(deepest, n);
+                }
+            }
+        }
+        int all = (2 * r + 1) * (2 * r + 1);
+        return columns + "/" + all + " columns, " + layers + " layers, deepest " + deepest;
+    }
+
+    /** What the weather renderer draws falling on a column: vanilla's choice unless the mod decides. */
+    private static String drawnAt(Minecraft mc, BlockPos pos) {
+        net.minecraft.world.level.biome.Biome.Precipitation p = dev.storms.client.LocalWeather.columnPrecipitation(mc.level, pos);
+        return p == null ? "biome:" + mc.level.getBiome(pos).value().getPrecipitationAt(pos, mc.level.getSeaLevel()) : p.toString();
     }
 
     /** How the funnel's patches are spread over its height, in fifths from the ground up. */

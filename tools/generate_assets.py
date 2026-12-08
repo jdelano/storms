@@ -189,6 +189,28 @@ def rain_shaft(i, size=128):
     save_rgba(os.path.join(TEX, f"rain_shaft_{i}.png"), np.dstack([bright, bright, bright]), alpha)
 
 
+def snow_veil(i, size=128):
+    """A curtain of snow seen from afar: a soft, pale haze, mottled rather than streaked."""
+    haze = fbm(size, octaves=4, base=3, stretch=(1.0, 0.6), seed=600 + i)
+    fine = fbm(size, octaves=3, base=8, seed=620 + i)
+    y, x = np.mgrid[0:size, 0:size] / (size - 1.0)
+    side = soft_window(np.abs(x - 0.5), 0.05, 0.5)
+    vert = ease(np.minimum(y, 1 - y), 0.0, 0.3)
+    alpha = (0.45 + 0.55 * ease(haze, 0.1, 0.9)) * (0.85 + 0.15 * fine) * side * vert
+    bright = 0.92 + 0.08 * fine
+    save_rgba(os.path.join(TEX, f"snow_veil_{i}.png"), np.dstack([bright, bright, bright]), alpha)
+
+
+def snowflake(i, size=8):
+    """A tiny clump of driven snow: a soft white speck with a ragged edge."""
+    local = np.random.default_rng(700 + i)
+    r = radial(size, local.uniform(0.45, 0.55), local.uniform(0.45, 0.55))
+    ragged = local.random((size, size)) * 0.12
+    alpha = np.clip((0.46 - r - ragged) * 5.0, 0, 1)
+    bright = np.clip(1.02 - r * 0.25, 0.9, 1.0)
+    save_rgba(os.path.join(TEX, f"snowflake_{i}.png"), np.dstack([bright * 0.97, bright * 0.99, bright]), alpha)
+
+
 def hail(size=8):
     r = radial(size, 0.5, 0.5)
     alpha = np.clip((0.55 - r) * 6.0, 0, 1)
@@ -1034,6 +1056,10 @@ def main():
     for i in range(2):
         rain_shaft(i)
     hail()
+    for i in range(2):
+        snow_veil(i)
+    for i in range(3):
+        snowflake(i)
     icons()
     logo()
     particle_json("storm_cloud", [f"cloud_{i}" for i in range(6)] + [f"funnel_{i}" for i in range(4)]
@@ -1041,6 +1067,7 @@ def main():
     particle_json("storm_dust", [f"dust_{i}" for i in range(4)])
     particle_json("rain_shaft", [f"rain_shaft_{i}" for i in range(2)])
     particle_json("hailstone", ["hailstone"])
+    particle_json("snow", [f"snow_veil_{i}" for i in range(2)] + [f"snowflake_{i}" for i in range(3)])
     tornado_roar()
     storm_wind()
     hail_clatter()

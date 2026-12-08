@@ -111,7 +111,7 @@ public final class StormEffects {
             if (!level.hasChunk(bx >> 4, bz >> 4) || y <= level.getHeight(Heightmap.Types.MOTION_BLOCKING, bx, bz)) {
                 continue;
             }
-            mc.particleEngine.add(new BlowingSnowParticle(level, x, y, z, wx, wz, StormSprites.hail(random)));
+            mc.particleEngine.add(new BlowingSnowParticle(level, x, y, z, wx, wz, StormSprites.snowflake(random)));
         }
     }
 
@@ -242,14 +242,14 @@ public final class StormEffects {
                 if (random.nextDouble() < (blizzard ? 0.9 : 0.78)) {
                     // A slab, its flat underside on the cloud base.
                     float size = (float) ((32 + random.nextDouble() * 22) * Math.max(0.6, sc));
-                    float shade = blizzard ? 0.5F + random.nextFloat() * 0.1F : 0.29F + random.nextFloat() * 0.09F;
+                    float shade = blizzard ? 0.62F + random.nextFloat() * 0.1F : 0.29F + random.nextFloat() * 0.09F;
                     p = new CloudParticle(level, s, CloudParticle.Kind.BASE, bestX - s.x, bestZ - s.z,
                         size * 0.28 + random.nextDouble() * 3.0, size, shade, 0.92F + random.nextFloat() * 0.08F,
                         900 + random.nextInt(600), StormSprites.slab(random)).level();
                 } else {
                     // A rounder puff heaped on the deck, so its top isn't flat too.
                     float size = (float) ((16 + random.nextDouble() * 16) * Math.max(0.6, sc));
-                    float shade = blizzard ? 0.56F + random.nextFloat() * 0.1F : 0.34F + random.nextFloat() * 0.1F;
+                    float shade = blizzard ? 0.68F + random.nextFloat() * 0.1F : 0.34F + random.nextFloat() * 0.1F;
                     p = new CloudParticle(level, s, CloudParticle.Kind.BASE, bestX - s.x, bestZ - s.z,
                         size * 0.8 + random.nextDouble() * 6.0, size, shade, 0.88F + random.nextFloat() * 0.12F,
                         900 + random.nextInt(600), StormSprites.cloud(random));
@@ -399,7 +399,7 @@ public final class StormEffects {
          */
         private void spawnSnowVeils(Minecraft mc, ClientLevel level, StormState s, Vec3 cam, double range, double detail,
                                     RandomSource random) {
-            int target = (int) (420 * detail * Noise.clamp(s.precipitation, 0.0, 1.5) * Noise.clamp(s.intensity * 1.4, 0.0, 1.0));
+            int target = (int) (560 * detail * Noise.clamp(s.precipitation, 0.0, 1.5) * Noise.clamp(s.intensity * 1.4, 0.0, 1.0));
             if (rain.count >= target) {
                 return;
             }
@@ -417,12 +417,12 @@ public final class StormEffects {
                 }
                 double ground = surface(level, point[0], point[1], s.cloudBaseY - 30.0);
                 double top = s.cloudBaseY + 2.0;
-                float half = (float) (12 + random.nextDouble() * 10);
-                double step = half * 1.2;
-                float shade = 0.78F + random.nextFloat() * 0.1F;
-                float alpha = (float) (0.12 + 0.22 * intensity);
+                float half = (float) (16 + random.nextDouble() * 12);
+                double step = half * 1.1;
+                float shade = 0.8F + random.nextFloat() * 0.1F;
+                float alpha = (float) (0.18 + 0.3 * intensity);
                 int life = 260 + random.nextInt(200);
-                TextureAtlasSprite sprite = StormSprites.cloud(random);
+                TextureAtlasSprite sprite = StormSprites.snowVeil(random);
                 for (double y = ground + half * 0.6; y < top; y += step) {
                     RainShaftParticle p = new RainShaftParticle(level, s, point[0] - s.x, point[1] - s.z, y, half, shade, alpha,
                         life, sprite);

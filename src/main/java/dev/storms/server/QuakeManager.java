@@ -3,6 +3,7 @@ package dev.storms.server;
 import dev.storms.StormsConfig;
 import dev.storms.network.QuakeSyncPayload;
 import dev.storms.physics.Noise;
+import dev.storms.registry.ModDamageTypes;
 import dev.storms.registry.ModTags;
 import dev.storms.sim.Earthquake;
 import dev.storms.sim.Tsunami;
@@ -21,6 +22,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.BlockTags;
+import net.minecraft.tags.FluidTags;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
@@ -114,10 +116,14 @@ public final class QuakeManager {
     }
 
     /** Stops every earthquake, aftershock and tsunami. A flood already ashore drains away. */
+    /** Who each tsunami's front has knocked down, by tsunami and wave. */
+    private final Map<Long, java.util.Set<java.util.UUID>> struckBy = new java.util.HashMap<>();
+
     public void clear() {
         data.quakes.clear();
         data.aftershocks.clear();
         data.tsunamis.clear();
+        struckBy.clear();
         // A rupture still running stops where it is; finished chasms stay.
         data.faults.removeIf(f -> !f.complete());
         deepening.clear();
@@ -778,6 +784,8 @@ public final class QuakeManager {
             }
             if (done) {
                 it.remove();
+                struckBy.remove(t.id * 2L);
+                struckBy.remove(t.id * 2L + 1);
                 data.setDirty();
                 continue;
             }
@@ -785,36 +793,89 @@ public final class QuakeManager {
         }
     }
 
-    /** The water rushing in carries things inland with it, and drags them back out to sea. */
+    /**
+     * The water carries off whatever is in it: players, animals, boats and debris are swept inland
+     * as it pours in, about as fast as the water runs for its depth, and dragged back out to sea as
+     * it drains. The front itself knocks people and animals off their feet, once a wave.
+     */
     private void sweepAlong(Tsunami t) {
+        int radius = StormsConfig.SERVER.floodRadius.get();
+        java.util.Set<Entity> done = new java.util.HashSet<>();
         for (ServerPlayer player : level.players()) {
-            if (t.riseAt(player.getX(), player.getZ()) < 0.5) {
+            double near = Math.hypot(player.getX() - t.x, player.getZ() - t.z);
+            if (t.frontDistance() < near - radius - 16.0 || t.passed(near + radius)) {
                 continue;
             }
-            AABB box = player.getBoundingBox().inflate(40.0, 20.0, 40.0);
-            for (Entity e : level.getEntities((Entity) null, box, e -> !e.isSpectator())) {
-                if (!e.isInWater() || (e instanceof ServerPlayer sp && (sp.isCreative() || sp.getAbilities().flying))) {
-                    continue;
-                }
-                double flow = t.flowAt(e.getX(), e.getZ());
-                if (Math.abs(flow) < 0.05) {
+            AABB box = new AABB(player.getX() - radius, player.getY() - 32.0, player.getZ() - radius,
+                player.getX() + radius, player.getY() + 32.0, player.getZ() + radius);
+            for (Entity e : level.getEntities((Entity) null, box, e -> !e.isSpectator() && e.isInWater())) {
+                if (!done.add(e) || e instanceof ServerPlayer sp && (sp.isCreative() || sp.getAbilities().flying)) {
                     continue;
                 }
                 double dx = e.getX() - t.x;
                 double dz = e.getZ() - t.z;
                 double d = Math.max(1.0, Math.hypot(dx, dz));
-                double push = (flow > 0 ? 0.09 : 0.05) * flow;
-                Vec3 v = e.getDeltaMovement().add(dx / d * push, 0.0, dz / d * push);
-                double h = v.horizontalDistance();
-                if (h > 0.7) {
-                    v = new Vec3(v.x * 0.7 / h, v.y, v.z * 0.7 / h);
+                double since = t.secondsSinceArrival(d, t.age);
+                double current = t.current(since);
+                if (Math.abs(current) < 0.03) {
+                    continue;
                 }
-                e.setDeltaMovement(v);
+                // Out at sea the water hardly moves for how deep it is: what counts is how far the
+                // tsunami has raised it.
+                double depth = Math.min(waterDepth(e), t.riseAt(e.getX(), e.getZ()) + 0.5);
+                if (depth < 0.4) {
+                    continue;
+                }
+                double speed = Tsunami.currentSpeed(depth) * current;
+                double ux = dx / d;
+                double uz = dz / d;
+                Vec3 v = e.getDeltaMovement();
+                double along = v.x * ux + v.z * uz;
+                double across = -v.x * uz + v.z * ux;
+                along += (speed - along) * 0.5;
+                across *= 0.75;
+                double up = v.y;
+                int wave = t.waveAt(since);
+                double sinceWave = wave == 1 ? since - t.secondWaveSeconds() : since;
+                if (e instanceof LivingEntity living && current > 0.5 && sinceWave < t.riseSeconds() && depth >= 1.0) {
+                    java.util.Set<java.util.UUID> hit = struckBy.computeIfAbsent(t.id * 2L + wave, k -> new java.util.HashSet<>());
+                    if (hit.add(e.getUUID())) {
+                        up += 0.25 + 0.03 * depth;
+                        living.hurtServer(level, level.damageSources().source(ModDamageTypes.TSUNAMI), (float) Math.min(10.0, 0.5 * depth));
+                    }
+                }
+                e.setDeltaMovement(along * ux - across * uz, up, along * uz + across * ux);
                 if (e instanceof ServerPlayer) {
                     e.hurtMarked = true;
                 }
             }
         }
+    }
+
+    /** How deep the water is where an entity is, from the bottom up to the surface, blocks. */
+    private double waterDepth(Entity e) {
+        BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+        int x = (int) Math.floor(e.getX());
+        int z = (int) Math.floor(e.getZ());
+        int y0 = (int) Math.floor(e.getY());
+        int surface = y0 + 24;
+        for (int y = y0; y < y0 + 24; y++) {
+            pos.set(x, y, z);
+            if (!level.getFluidState(pos).is(FluidTags.WATER)) {
+                surface = y;
+                break;
+            }
+        }
+        int bottom = y0 - 24;
+        for (int y = y0; y > y0 - 24; y--) {
+            pos.set(x, y, z);
+            BlockState state = level.getBlockState(pos);
+            if (state.blocksMotion() && state.getFluidState().isEmpty()) {
+                bottom = y + 1;
+                break;
+            }
+        }
+        return surface - bottom;
     }
 
     // ------------------------------------------------------------------------------------------

@@ -97,4 +97,52 @@ class TsunamiTest {
         StormState supercell = StormLifecycle.createStorm(3, 9, 0, 0, 0.0, env);
         assertEquals(0.0, StormSurge.at(supercell, 10, 0, 0, 1));
     }
+
+    @Test
+    void waterRunsInThenOutAndFasterWhenDeeper() {
+        Tsunami t = new Tsunami(1, 7, 0, 0, 10.0);
+        assertEquals(0.0, t.current(-1.0));
+        assertEquals(-1, t.waveAt(-1.0));
+        // Rushing in as it comes ashore, still running in while the sea holds high.
+        assertEquals(1.0, t.current(1.0), 1e-9);
+        double holding = t.current(t.riseSeconds() + 0.5 * t.holdSeconds());
+        assertTrue(holding > 0.5 && holding < 1.0, "holding: " + holding);
+        // Pouring back out as it drains.
+        double draining = t.current(t.riseSeconds() + t.holdSeconds() + 0.5 * t.recedeSeconds());
+        assertTrue(draining < -0.7, "draining: " + draining);
+        // Then the second, smaller wave.
+        assertEquals(0, t.waveAt(t.secondWaveSeconds() - 1.0));
+        assertEquals(1, t.waveAt(t.secondWaveSeconds() + 1.0));
+        double second = t.current(t.secondWaveSeconds() + 1.0);
+        assertTrue(second > 0.5 && second < 1.0, "second wave: " + second);
+
+        assertEquals(0.16, Tsunami.currentSpeed(1.0), 1e-9);
+        assertTrue(Tsunami.currentSpeed(9.0) > 2.5 * Tsunami.currentSpeed(1.0));
+        assertTrue(Tsunami.currentSpeed(100.0) <= 0.55);
+    }
+
+    @Test
+    void deeperWaterBreaksStrongerBlocks() {
+        // Failure wind speeds as the tornado damage gives them.
+        double leaves = 30;
+        double planks = 46;
+        double logs = 54;
+        double stoneBricks = 63;
+        assertEquals(0.0, Tsunami.failureChance(0.0, leaves, false));
+        assertTrue(Tsunami.failureChance(1.0, leaves, false) >= 0.99);
+        // A wooden wall stands in a block of water, gives way in three.
+        assertEquals(0.0, Tsunami.failureChance(1.0, planks, false));
+        assertTrue(Tsunami.failureChance(3.0, planks, false) > 0.8);
+        // A tree trunk in about four.
+        assertTrue(Tsunami.failureChance(3.0, logs, false) < 0.1);
+        assertTrue(Tsunami.failureChance(4.5, logs, false) >= 0.99);
+        // A lone stone wall in five or six; with something solid behind it, it holds in eight.
+        assertTrue(Tsunami.failureChance(3.0, stoneBricks, false) == 0.0);
+        assertTrue(Tsunami.failureChance(6.0, stoneBricks, false) >= 0.99);
+        assertEquals(0.0, Tsunami.failureChance(8.0, stoneBricks, true));
+        // Always more likely the deeper it is.
+        for (double d = 0.5; d < 12; d += 0.5) {
+            assertTrue(Tsunami.failureChance(d + 0.5, planks, false) >= Tsunami.failureChance(d, planks, false));
+        }
+    }
 }

@@ -18,6 +18,8 @@ public final class Tsunami {
     public static final double SPEED = 0.6;
     public static final double MAX_HEIGHT = 30.0;
     public static final double REFERENCE_DISTANCE = 400.0;
+    /** Height flood water loses for each block it runs inland over the land (storm surge's too). */
+    public static final double INLAND_LOSS = 0.05;
     /** Height of the second wave, relative to the first. */
     public static final double SECOND_WAVE = 0.55;
 
@@ -111,6 +113,64 @@ public final class Tsunami {
         }
         double u = (t - rise - hold) / recede;
         return u >= 1.0 ? 0.0 : 0.5 + 0.5 * Math.cos(Math.PI * u);
+    }
+
+    /** Which wave is at a place {@code t} seconds after the first arrived: 0, 1 for the second, or −1 for none yet. */
+    public int waveAt(double t) {
+        return t < 0 ? -1 : t >= secondWaveSeconds() ? 1 : 0;
+    }
+
+    /**
+     * Which way the water runs at a place {@code t} seconds after the first wave arrived there: +1
+     * rushing inland, −1 pouring back out to sea. It runs in hard as the wave comes ashore and
+     * keeps running in, slackening, while the sea holds high; then it all pours back out.
+     */
+    public double current(double t) {
+        if (t <= 0) {
+            return 0.0;
+        }
+        double first = currentOf(t, riseSeconds(), holdSeconds(), recedeSeconds(), 1.0);
+        double t2 = t - secondWaveSeconds();
+        if (t2 <= 0) {
+            return first;
+        }
+        double second = currentOf(t2, riseSeconds(), 0.6 * holdSeconds(), 0.7 * recedeSeconds(), Math.sqrt(SECOND_WAVE));
+        return Math.abs(second) > Math.abs(first) ? second : first;
+    }
+
+    private static double currentOf(double t, double rise, double hold, double recede, double scale) {
+        if (t < rise) {
+            return scale;
+        }
+        if (t < rise + hold) {
+            return scale * (1.0 - 0.6 * (t - rise) / hold);
+        }
+        double u = (t - rise - hold) / recede;
+        return u >= 1.0 ? 0.0 : -scale * 0.8 * Math.sin(Math.PI * u);
+    }
+
+    /**
+     * How fast water {@code depth} blocks deep runs over the land, blocks per tick: about √(g·depth),
+     * as for a real tsunami coming ashore (3 m/s in a metre of water, 10 in ten).
+     */
+    public static double currentSpeed(double depth) {
+        return Noise.clamp(0.16 * Math.sqrt(Math.max(depth, 0.0)), 0.0, 0.55);
+    }
+
+    /**
+     * Chance a block gives way to running water {@code depth} blocks deep over it. The force grows
+     * with the depth; {@code threshold} is how strong the block is, as the wind speed that tears it
+     * away (see the tornado damage): leaves, plants and glass go in a block or two of water, a
+     * wooden wall in two to three, a tree trunk in four, a lone stone wall in five or six. A block
+     * with something solid behind it, holding it up against the water, is half as strong again.
+     */
+    public static double failureChance(double depth, double threshold, boolean backed) {
+        if (depth <= 0.0) {
+            return 0.0;
+        }
+        double force = 30.0 + 6.5 * depth;
+        double strength = backed ? 1.5 * threshold : threshold;
+        return Noise.clamp(0.5 + (force - strength) / 10.0, 0.0, 1.0);
     }
 
     /** Seconds since the first wave reached a point {@code distance} blocks from the source. */

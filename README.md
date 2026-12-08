@@ -117,7 +117,7 @@ swirling dust cloud.
 | Item | How to get it |
 |---|---|
 | **Twisted Logs and Twisted Timber** | Blocks left standing where a tornado tore through wood (see below). Look through what's left of a house or a wood after a tornado. |
-| **Hailstone** | Falls around you while you stand in a supercell's hail core, the band of big hail just ahead of the updraft. Hailstones melt after a minute on the ground, so pick them up quickly (and wear a helmet: big hail hurts). Hail that falls into water sinks. |
+| **Hailstone** | Falls around you while you stand in a supercell's hail core, the band of big hail just ahead of the updraft. Hailstones melt after three minutes on the ground, so pick them up before then (and wear a helmet: big hail hurts). Hail that falls into water sinks. |
 | **Bottled Rain** | Stand out in a storm's rain and use an empty glass bottle on the rain, the way you'd collect dragon's breath. Ordinary rain doesn't count: it has to be a supercell's rain core, a thunderstorm, or a chunk whose weather controller is set to thunderstorm. Using the bottle on water still fills it with water. |
 | **Lightning in a Bottle** | Use an empty glass bottle on a charged creeper (one that's been struck by lightning). The bottle takes its charge, and the creeper, now an ordinary creeper, comes after you. Get away before it blows up! |
 | **Charged Ender Pearl** | Dropped by a charged enderman when a player kills it (see below). |

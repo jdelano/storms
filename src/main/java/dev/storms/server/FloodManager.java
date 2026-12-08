@@ -1,7 +1,6 @@
 package dev.storms.server;
 
 import dev.storms.StormsConfig;
-import dev.storms.physics.Noise;
 import dev.storms.registry.ModTags;
 import dev.storms.sim.StormState;
 import dev.storms.sim.StormSurge;
@@ -23,7 +22,6 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.BiomeTags;
 import net.minecraft.tags.BlockTags;
-import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.DoorBlock;
@@ -50,7 +48,7 @@ import org.jetbrains.annotations.Nullable;
 public final class FloodManager {
     private static final Map<ServerLevel, FloodManager> MANAGERS = new WeakHashMap<>();
     /** Height the flood loses per block it runs inland. */
-    static final double LOSS = 0.05;
+    static final double LOSS = Tsunami.INLAND_LOSS;
     /** How far below sea level a flood fills hollows in the land it runs over. */
     private static final int HOLLOW_DEPTH = 6;
     /** Width of the band at the edge of the flooded area over which the flood level falls away. */
@@ -58,6 +56,8 @@ public final class FloodManager {
     private static final int COLUMNS_PER_TICK = 3000;
     private static final int DRAIN_CHECKS_PER_TICK = 12000;
     private static final int NONE = Integer.MIN_VALUE;
+    /** How hard storm surge water pushes, for its depth, next to a tsunami's. */
+    private static final double SURGE_FORCE = 0.75;
 
     private final ServerLevel level;
     private final FloodSavedData data;
@@ -98,6 +98,11 @@ public final class FloodManager {
     private int radius;
     private boolean changed;
 
+    // What the water does to what stands in it.
+    private final FloodDamage damage;
+    /** The deepest the water has been in each column since it last pushed on what's there. */
+    private final Long2IntOpenHashMap struck = new Long2IntOpenHashMap();
+
     /** A player the flood is worked out around, and which way the open sea is from them. */
     private record Anchor(double x, double z, double seaX, double seaZ) {
     }
@@ -110,6 +115,8 @@ public final class FloodManager {
         inlandNext.defaultReturnValue(-1);
         riseCache.defaultReturnValue(Double.NaN);
         tsunamiCache.defaultReturnValue(Double.NaN);
+        struck.defaultReturnValue(NONE);
+        damage = new FloodDamage(level);
     }
 
     public static FloodManager get(ServerLevel level) {
@@ -174,6 +181,7 @@ public final class FloodManager {
             sweeping = false;
             inland.clear();
             inlandNext.clear();
+            struck.clear();
         }
         drain(active);
         if (!active && data.placed.isEmpty()) {
@@ -386,8 +394,13 @@ public final class FloodManager {
         }
         boolean wet = sea;
         int floor = seaLevel - 1 - HOLLOW_DEPTH;
-        RandomSource random = level.getRandom();
-        double force = -1;
+        if (!sea && top > struck.get(c)) {
+            if (budget <= 0) {
+                return false;
+            }
+            strike(x, z, top, floor, pos);
+            struck.put(c, top);
+        }
         for (int y = top; y >= floor; y--) {
             pos.set(x, y, z);
             long key = pos.asLong();
@@ -410,17 +423,6 @@ public final class FloodManager {
                     return false;
                 }
                 place(pos, state);
-                wet = true;
-                continue;
-            }
-            if (force < 0) {
-                force = washForce(x, z);
-            }
-            if (force > 0 && washAway(state, pos, force, random)) {
-                if (budget <= 0) {
-                    return false;
-                }
-                place(pos, Blocks.AIR.defaultBlockState());
                 wet = true;
                 continue;
             }
@@ -473,35 +475,64 @@ public final class FloodManager {
     }
 
     /**
-     * How hard a tsunami hits at this column, as the failure wind speed of the sturdiest block it
-     * tears away (see {@link TornadoDamage#threshold}): 0 if no tsunami is coming ashore here.
-     * Leaves, glass and plants at a couple of blocks; fences, doors and wooden walls at five;
-     * stone at ten.
+     * The water pushes on what stands in the column, now that it is deeper there than when it last
+     * did (see {@link FloodDamage}): a tsunami at full force, a storm surge less hard.
      */
-    private double washForce(int x, int z) {
-        if (tsunamis.isEmpty() || !StormsConfig.SERVER.tsunamiDamage.get()) {
-            return 0;
+    private void strike(int x, int z, int top, int floor, BlockPos.MutableBlockPos pos) {
+        StormsConfig.Server cfg = StormsConfig.SERVER;
+        Tsunami pushing = null;
+        double highest = 0.0;
+        for (Tsunami t : tsunamis) {
+            double r = t.riseAt(x + 0.5, z + 0.5);
+            if (r > highest) {
+                highest = r;
+                pushing = t;
+            }
         }
-        double h = tsunamiRise(x, z);
-        return h < 1.0 ? 0 : 30.0 + 4.0 * h;
-    }
-
-    private boolean washAway(BlockState state, BlockPos pos, double force, RandomSource random) {
-        if (state.hasBlockEntity() || !state.getFluidState().isEmpty() || state.is(ModTags.QUAKE_PROOF)
-            || state.is(ModTags.TORNADO_PROOF) || isTerrain(state)) {
-            return false;
+        double fx;
+        double fz;
+        double scale;
+        if (pushing != null && highest >= 1.0) {
+            if (!cfg.tsunamiDamage.get()) {
+                return;
+            }
+            // Away from where the tsunami came from.
+            double d = Math.max(1.0, Math.hypot(x + 0.5 - pushing.x, z + 0.5 - pushing.z));
+            fx = (x + 0.5 - pushing.x) / d;
+            fz = (z + 0.5 - pushing.z) / d;
+            scale = 1.0;
+        } else {
+            Anchor a = hurricanes.isEmpty() || !cfg.surgeDamage.get() ? null : nearest(x + 0.5, z + 0.5);
+            if (a == null || a.seaX == 0 && a.seaZ == 0) {
+                return;
+            }
+            fx = -a.seaX;
+            fz = -a.seaZ;
+            scale = SURGE_FORCE;
         }
-        double threshold = TornadoDamage.threshold(state, level, pos);
-        double p = Noise.clamp((force - threshold) / 20.0, 0.0, 1.0) * 0.5;
-        if (p <= 0 || random.nextDouble() >= p) {
-            return false;
+        // The ground under the water: the first natural block down, or water that was there before.
+        int ground = floor;
+        for (int y = top; y > floor; y--) {
+            pos.set(x, y, z);
+            BlockState state = level.getBlockState(pos);
+            FluidState fluid = state.getFluidState();
+            if (isTerrain(state) || fluid.isSource() && fluid.is(FluidTags.WATER) && !data.placed.contains(pos.asLong())) {
+                ground = y;
+                break;
+            }
         }
-        TornadoDamage.breakBlock(level, pos, state, random.nextInt(10) == 0, random);
-        return true;
+        if (top - ground < 1) {
+            return;
+        }
+        int broken = damage.strike(x, z, ground, top, fx, fz, scale, level.getSeed());
+        if (broken > 0) {
+            budget -= broken;
+            changed = true;
+        }
     }
 
     /** The ground itself, which the water runs over rather than tearing away. */
-    private static boolean isTerrain(BlockState state) {
+    static boolean isTerrain(BlockState state) {
         return state.is(BlockTags.DIRT) || state.is(BlockTags.SAND) || state.is(BlockTags.BASE_STONE_OVERWORLD)
             || state.is(Tags.Blocks.GRAVELS) || state.is(BlockTags.TERRACOTTA) || state.is(Tags.Blocks.SANDSTONE_BLOCKS)
             || state.is(Tags.Blocks.ORES) || state.is(Tags.Blocks.STONES) || state.is(Blocks.CLAY) || state.is(BlockTags.ICE)

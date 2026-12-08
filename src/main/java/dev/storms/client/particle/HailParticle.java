@@ -15,12 +15,18 @@ import net.minecraft.world.level.material.FluidState;
 
 /**
  * A falling hailstone. Hail falls at close to its terminal velocity (about 20–30 m/s for
- * golf-ball sized stones), bounces off the ground and comes to rest. Into water it plunges with a
- * little splash and sinks; into lava it hisses away.
+ * golf-ball sized stones), bounces off the ground and comes to rest, and lies there a while
+ * (heavy hail whitens the ground) before it melts away. Into water it plunges with a little
+ * splash and sinks; into lava it hisses away.
  */
 public final class HailParticle extends SingleQuadParticle {
+    /** Ticks a hailstone lies on the ground, at least, and the last of them it spends melting. */
+    private static final int REST = 300;
+    private static final int MELT = 100;
+
     private int bounces;
     private boolean resting;
+    private float size;
 
     public HailParticle(ClientLevel level, double x, double y, double z, double vx, double vy, double vz, TextureAtlasSprite sprite) {
         super(level, x, y, z, sprite);
@@ -52,6 +58,10 @@ public final class HailParticle extends SingleQuadParticle {
             return;
         }
         if (resting) {
+            int left = lifetime - age;
+            if (left < MELT) {
+                quadSize = size * (float) Math.sqrt(left / (double) MELT);
+            }
             return;
         }
         yd = Math.max(yd - 0.04, -1.4);
@@ -88,7 +98,8 @@ public final class HailParticle extends SingleQuadParticle {
                 xd = 0;
                 yd = 0;
                 zd = 0;
-                lifetime = Math.min(lifetime, age + 30 + random.nextInt(30));
+                lifetime = age + REST + random.nextInt(200);
+                size = quadSize;
             }
         }
         setPos(nx, ny, nz);

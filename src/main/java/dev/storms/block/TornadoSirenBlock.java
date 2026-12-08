@@ -42,8 +42,8 @@ public class TornadoSirenBlock extends Block {
 
     /** Ticks between looks around while quiet: once a second. */
     private static final int POLL_INTERVAL = 20;
-    /** The length of one wail, the siren's sound: ten seconds, up and back down. */
-    public static final int WAIL_TICKS = 200;
+    /** The length of one wail, the siren's sound: sixteen seconds, up, holding, and back down. */
+    public static final int WAIL_TICKS = 320;
     /** The wail is heard 16 blocks away per unit of volume: 192 blocks. */
     public static final float VOLUME = 12.0F;
 

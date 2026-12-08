@@ -1141,19 +1141,25 @@ def debris_impact(i):
 
 def siren_wail():
     """
-    One wail of a two-tone outdoor warning siren, ten seconds: its rotor winds up, holds its
-    pitch while the horn turns past, and coasts back down. The two tones a minor third apart give
-    the eerie chord. Played back to back, wail after wail, it rises and falls as a siren does.
+    One wail of a two-tone outdoor warning siren, sixteen seconds: its rotor winds up, holds its
+    full blaring pitch while the horn turns past, then slows steadily and long, not dying away,
+    to where the next wail picks it up again. The two tones a minor third apart give the eerie
+    chord. Played back to back, wail after wail, it rises and falls as a siren does.
     """
-    sec = 10.0
+    sec = 16.0
     t = np.arange(int(SR * sec)) / SR
     peak = 470.0
-    up = 1.0 - np.exp(-t / 1.1)
-    down = np.exp(-np.maximum(t - 6.0, 0.0) / 1.6)
-    speed = np.where(t < 6.0, up, (1.0 - np.exp(-6.0 / 1.1)) * down)
+    low = 0.45
+    rise, hold = 3.5, 10.0
+    # Winding up from where the last wail left off, quickly at first and settling at full speed.
+    up = low + (1.0 - low) * (1.0 - np.exp(-t / 0.9)) / (1.0 - np.exp(-rise / 0.9))
+    # Easing off the power: a long, even slide back down, not a sudden droop.
+    u = np.clip((t - hold) / (sec - hold), 0.0, 1.0)
+    down = 1.0 - (1.0 - low) * u * u * (3.0 - 2.0 * u)
+    speed = np.where(t < rise, up, np.where(t < hold, 1.0, down))
     f = peak * speed
     phase = 2 * np.pi * np.cumsum(f) / SR
-    loud = speed ** 1.6
+    loud = speed ** 1.3
     sig = np.zeros_like(t)
     for ratio, gain in ((1.0, 1.0), (1.2, 0.8)):
         p = phase * ratio
@@ -1168,7 +1174,7 @@ def siren_wail():
     for delay, gain in ((0.23, 0.22), (0.61, 0.14), (1.07, 0.07)):
         k = int(SR * delay)
         out[k:] += gain * sig[:-k]
-    fade = np.minimum(1.0, np.minimum(t / 0.05, (sec - t) / 0.3))
+    fade = np.minimum(1.0, np.minimum(t / 0.05, (sec - t) / 0.05))
     write_ogg("siren_wail", out * fade)
 
 

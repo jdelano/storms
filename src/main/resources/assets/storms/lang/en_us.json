@@ -65,6 +65,8 @@
   "death.attack.storms.flyingDebris.player": "%1$s was struck by flying debris while fighting %2$s",
   "death.attack.storms.hail": "%1$s was pelted to death by giant hail",
   "death.attack.storms.hail.player": "%1$s was pelted to death by giant hail while fighting %2$s",
+  "death.attack.storms.tsunami": "%1$s was swept away by a tsunami",
+  "death.attack.storms.tsunami.player": "%1$s was swept away by a tsunami while fighting %2$s",
   "subtitles.storms.tornado.roar": "Tornado roars",
   "subtitles.storms.storm.wind": "Wind howls",
   "subtitles.storms.storm.hail": "Hail clatters",

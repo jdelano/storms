@@ -85,6 +85,7 @@ public final class StormsConfig {
         public final ModConfigSpec.DoubleValue tsunamiMinMagnitude;
         public final ModConfigSpec.BooleanValue tsunamiDamage;
         public final ModConfigSpec.BooleanValue stormSurge;
+        public final ModConfigSpec.BooleanValue surgeDamage;
         public final ModConfigSpec.IntValue floodRadius;
         public final ModConfigSpec.IntValue floodBlocksPerTick;
 
@@ -238,12 +239,16 @@ public final class StormsConfig {
                 .define("tsunamis", true);
             tsunamiMinMagnitude = b.comment("The smallest earthquake that makes a tsunami.")
                 .defineInRange("tsunamiMinMagnitude", 6.5, 5.0, 10.0);
-            tsunamiDamage = b.comment("A tsunami tears weak blocks out of its way: leaves, plants, glass, fences, doors and wooden walls, and",
-                    "stone too if it is tall enough.")
+            tsunamiDamage = b.comment("A tsunami's water pushes on what it floods, harder the deeper the water over a block: plants, leaves",
+                    "and glass go in a block or two of water, wooden walls in two or three, tree trunks in four, a lone stone",
+                    "wall in five or six. What stood on a block that gave way comes down with it. A wall or hill higher",
+                    "than the water stops it.")
                 .define("tsunamiDamage", true);
             stormSurge = b.comment("A hurricane coming ashore piles the sea up over low-lying coasts: a couple of blocks for a category 1,",
                     "six or seven for a category 5, highest on its right-hand side.")
                 .define("stormSurge", true);
+            surgeDamage = b.comment("Storm surge water pushes on what it floods as a tsunami's does, but less hard for its depth.")
+                .define("surgeDamage", true);
             floodRadius = b.comment("Tsunamis and storm surge flood the land this many blocks around each player. The water drains away",
                     "again afterwards, or when players leave.")
                 .defineInRange("floodRadius", 80, 16, 256);

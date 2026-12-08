@@ -172,6 +172,8 @@ public final class StormEffects {
                 spawnBase(mc, level, s, cam, range, cloudDetail, random);
                 if (s.isBlizzard()) {
                     spawnSnowVeils(mc, level, s, cam, range, cloudDetail, random);
+                } else if (s.isRainstorm()) {
+                    spawnRainShafts(mc, level, s, cam, range, cloudDetail, random);
                 } else {
                     spawnWallCloud(mc, level, s, cloudDetail, random);
                     spawnTower(mc, level, s, cloudDetail, random);
@@ -239,17 +241,20 @@ public final class StormEffects {
                 }
                 CloudParticle p;
                 boolean blizzard = s.isBlizzard();
-                if (random.nextDouble() < (blizzard ? 0.9 : 0.78)) {
+                boolean showers = s.isRainstorm();
+                if (random.nextDouble() < (blizzard ? 0.9 : showers ? 0.85 : 0.78)) {
                     // A slab, its flat underside on the cloud base.
                     float size = (float) ((32 + random.nextDouble() * 22) * Math.max(0.6, sc));
-                    float shade = blizzard ? 0.62F + random.nextFloat() * 0.1F : 0.29F + random.nextFloat() * 0.09F;
+                    float shade = blizzard ? 0.62F + random.nextFloat() * 0.1F
+                        : showers ? 0.4F + random.nextFloat() * 0.1F : 0.29F + random.nextFloat() * 0.09F;
                     p = new CloudParticle(level, s, CloudParticle.Kind.BASE, bestX - s.x, bestZ - s.z,
                         size * 0.28 + random.nextDouble() * 3.0, size, shade, 0.92F + random.nextFloat() * 0.08F,
                         900 + random.nextInt(600), StormSprites.slab(random)).level();
                 } else {
                     // A rounder puff heaped on the deck, so its top isn't flat too.
                     float size = (float) ((16 + random.nextDouble() * 16) * Math.max(0.6, sc));
-                    float shade = blizzard ? 0.68F + random.nextFloat() * 0.1F : 0.34F + random.nextFloat() * 0.1F;
+                    float shade = blizzard ? 0.68F + random.nextFloat() * 0.1F
+                        : showers ? 0.46F + random.nextFloat() * 0.1F : 0.34F + random.nextFloat() * 0.1F;
                     p = new CloudParticle(level, s, CloudParticle.Kind.BASE, bestX - s.x, bestZ - s.z,
                         size * 0.8 + random.nextDouble() * 6.0, size, shade, 0.88F + random.nextFloat() * 0.12F,
                         900 + random.nextInt(600), StormSprites.cloud(random));
@@ -364,8 +369,9 @@ public final class StormEffects {
                 return;
             }
             for (int tries = 0; tries < 6; tries++) {
-                double f = 80 * sc + random.nextGaussian() * 110 * sc;
-                double l = 40 * sc + random.nextGaussian() * 90 * sc;
+                // A supercell's rain falls ahead and left of its updraft; a rain storm's all over.
+                double f = s.isRainstorm() ? 0.05 * s.radius + random.nextGaussian() * 0.45 * s.radius : 80 * sc + random.nextGaussian() * 110 * sc;
+                double l = s.isRainstorm() ? random.nextGaussian() * 0.4 * s.radius : 40 * sc + random.nextGaussian() * 90 * sc;
                 s.stormPoint(f, l, point);
                 double intensity = s.rainAt(point[0], point[1]);
                 if (intensity < 0.3 || random.nextDouble() > intensity) {

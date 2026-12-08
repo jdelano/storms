@@ -709,8 +709,12 @@ public class WeatherRadarScreen extends Screen {
     private int describe(GuiGraphicsExtractor graphics, StormState s, int x, int y) {
         double d = Math.hypot(s.x - rx, s.z - rz);
         String where = StormManager.compass(s.x - rx, s.z - rz).toUpperCase(Locale.ROOT);
-        graphics.text(font, Component.translatable(s.isBlizzard() ? "gui.storms.radar.blizzard" : "gui.storms.radar.storm", s.id, (int) d, where),
-            x, y, LABEL, false);
+        String title = switch (s.kind) {
+            case BLIZZARD -> "gui.storms.radar.blizzard";
+            case RAINSTORM -> s.thundery() ? "gui.storms.radar.thunderstorm" : "gui.storms.radar.rainstorm";
+            default -> "gui.storms.radar.storm";
+        };
+        graphics.text(font, Component.translatable(title, s.id, (int) d, where), x, y, LABEL, false);
         y += 10;
         String heading = StormManager.compass(s.vx, s.vz).toUpperCase(Locale.ROOT);
         graphics.text(font, Component.translatable("gui.storms.radar.moving", heading, String.format("%.0f", s.speed())), x + 4, y, FAINT, false);
@@ -747,6 +751,9 @@ public class WeatherRadarScreen extends Screen {
         } else if (s.phase == StormPhase.DISSIPATING) {
             danger = Component.translatable("gui.storms.radar.danger.fading");
             color = FAINT;
+        } else if (s.isRainstorm() && s.thundery()) {
+            danger = Component.translatable("gui.storms.radar.danger.thunder");
+            color = 0xFF2F5E9E;
         } else {
             danger = Component.translatable("gui.storms.radar.danger.rain");
             color = 0xFF2F5E9E;

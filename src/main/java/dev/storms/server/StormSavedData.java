@@ -57,7 +57,7 @@ public final class StormSavedData extends SavedData {
     static CompoundTag writeStorm(StormState s) {
         CompoundTag t = new CompoundTag();
         t.putInt("id", s.id);
-        t.putString("kind", s.kind.name().toLowerCase(java.util.Locale.ROOT));
+        t.putString("kind", s.kind.id());
         t.putLong("seed", s.seed);
         t.putDouble("x", s.x);
         t.putDouble("z", s.z);
@@ -104,7 +104,7 @@ public final class StormSavedData extends SavedData {
     static StormState readStorm(CompoundTag t) {
         StormState s = new StormState();
         s.id = t.getIntOr("id", 0);
-        s.kind = "blizzard".equals(t.getStringOr("kind", "supercell")) ? StormKind.BLIZZARD : StormKind.SUPERCELL;
+        s.kind = StormKind.byName(t.getStringOr("kind", "supercell"));
         s.seed = t.getLongOr("seed", 0L);
         s.x = t.getDoubleOr("x", 0);
         s.z = t.getDoubleOr("z", 0);

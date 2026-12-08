@@ -794,6 +794,66 @@ def weather_radar():
         write_json(os.path.join(BLOCK_TEX, name + ".png.mcmeta"), {"animation": {"frametime": 3 if warning else 2}})
 
 
+def siren_metal(seed):
+    """Galvanised steel, a little mottled by the weather."""
+    local = np.random.default_rng(seed)
+    base, light, dark = hexrgb("#9da3a8"), hexrgb("#b4b9bd"), hexrgb("#868c92")
+    n = local.random((16, 16))
+    rgb = np.where((n > 0.78)[..., None], light, base)
+    return np.where((n < 0.16)[..., None], dark, rgb)
+
+
+def siren_drum(shift):
+    """The siren's drum, safety yellow with its louvred ports, turned `shift` pixels round."""
+    local = np.random.default_rng(31)
+    x, y = pixel_grid()
+    rgb = lerp_rgb(hexrgb("#f0c845"), hexrgb("#c99a22"), np.clip((y - 4) / 7.0, 0, 1))
+    rgb = np.where((local.random((16, 16)) > 0.85)[..., None], rgb * 0.94, rgb)
+    rgb[4, :] = hexrgb("#f7dc7a")
+    rgb[10, :] = hexrgb("#8f6a12")
+    # Ports: a slot every four pixels, dark inside with a lit lower lip, round the drum.
+    col = (x.astype(int) + shift) % 4
+    ports = (col < 2) & (y >= 6) & (y <= 8)
+    rgb[ports] = hexrgb("#2a2410")
+    rgb[ports & (col == 1)] = hexrgb("#4a3c18")
+    lip = (col < 2) & (y == 9)
+    rgb[lip] = hexrgb("#ffe58f")
+    return rgb
+
+
+def tornado_siren():
+    metal = siren_metal(41)
+    for (px, py) in [(2, 2), (13, 2), (2, 13), (13, 13)]:
+        metal[py, px] = hexrgb("#5f6569")
+    save_icon(os.path.join(BLOCK_TEX, "tornado_siren_metal.png"), metal, np.ones((16, 16), bool))
+
+    save_icon(os.path.join(BLOCK_TEX, "tornado_siren_drum.png"), siren_drum(0), np.ones((16, 16), bool))
+    # Spinning: the drum turns, a port's width every other tick.
+    frames = 4
+    strip = np.zeros((16 * frames, 16, 3))
+    for f in range(frames):
+        strip[16 * f:16 * (f + 1)] = siren_drum(f)
+    save_icon(os.path.join(BLOCK_TEX, "tornado_siren_drum_spinning.png"), strip, np.ones((16 * frames, 16), bool))
+    write_json(os.path.join(BLOCK_TEX, "tornado_siren_drum_spinning.png.mcmeta"), {"animation": {"frametime": 2}})
+
+    # The beacon on top: a red lens, dark when quiet, flashing as it turns while the siren wails.
+    x, y = pixel_grid()
+    d = np.hypot(x - 7.5, y - 7.5)
+    off = lerp_rgb(hexrgb("#7a1d1d"), hexrgb("#4a1010"), np.clip(y / 15.0, 0, 1))
+    off[2:5, 6:8] = hexrgb("#a94545")
+    save_icon(os.path.join(BLOCK_TEX, "tornado_siren_lamp.png"), off, np.ones((16, 16), bool))
+    frames = 4
+    strip = np.zeros((16 * frames, 16, 3))
+    for f in range(frames):
+        glow = 0.55 + 0.45 * np.cos(2 * np.pi * (x / 16.0 - f / frames)) ** 2
+        rgb = lerp_rgb(hexrgb("#ff8a6a"), hexrgb("#e01e1e"), np.clip(d / 9.0, 0, 1)) * glow[..., None]
+        rgb = np.clip(rgb, 0, 1)
+        rgb[2:5, 6:8] = hexrgb("#fff0e8")
+        strip[16 * f:16 * (f + 1)] = rgb
+    save_icon(os.path.join(BLOCK_TEX, "tornado_siren_lamp_on.png"), strip, np.ones((16 * frames, 16), bool))
+    write_json(os.path.join(BLOCK_TEX, "tornado_siren_lamp_on.png.mcmeta"), {"animation": {"frametime": 2}})
+
+
 def write_json(path, data):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w") as f:
@@ -874,6 +934,40 @@ def models():
     write_json(os.path.join(ASSETS, "items", "weather_radar.json"),
                {"model": {"type": "minecraft:model", "model": "storms:block/weather_radar"}})
 
+    # The tornado siren: a yellow drum with louvred ports on a short post, and a beacon on top.
+    def box(frm, to, side, uv_side, top=None, bottom=None, cull_down=False):
+        w = to[0] - frm[0]
+        faces = {d: face(side, uv_side) for d in ("north", "south", "east", "west")}
+        lo, hi = 8 - w / 2, 8 + w / 2
+        faces["up"] = face(top or side, [lo, lo, hi, hi])
+        faces["down"] = face(bottom or top or side, [lo, lo, hi, hi], "down" if cull_down else None)
+        return {"from": frm, "to": to, "faces": faces}
+
+    for state in ("", "_sounding"):
+        write_json(os.path.join(ASSETS, "models", "block", f"tornado_siren{state}.json"), {
+            "parent": "minecraft:block/block",
+            "textures": {
+                "particle": "storms:block/tornado_siren_drum",
+                "drum": "storms:block/tornado_siren_drum" + ("_spinning" if state else ""),
+                "metal": "storms:block/tornado_siren_metal",
+                "lamp": "storms:block/tornado_siren_lamp" + ("_on" if state else ""),
+            },
+            "elements": [
+                box([2, 0, 2], [14, 2, 14], "#metal", [2, 14, 14, 16], cull_down=True),
+                box([6, 2, 6], [10, 5, 10], "#metal", [6, 6, 10, 9]),
+                box([2, 5, 2], [14, 12, 14], "#drum", [2, 4, 14, 11], top="#metal"),
+                box([3, 12, 3], [13, 13, 13], "#metal", [3, 3, 13, 4]),
+                box([5, 13, 5], [11, 14, 11], "#metal", [5, 7, 11, 8]),
+                box([6.5, 14, 6.5], [9.5, 16, 9.5], "#lamp", [5, 4, 11, 8]),
+            ],
+        })
+    write_json(os.path.join(ASSETS, "blockstates", "tornado_siren.json"), {"variants": {
+        "sounding=false": {"model": "storms:block/tornado_siren"},
+        "sounding=true": {"model": "storms:block/tornado_siren_sounding"},
+    }})
+    write_json(os.path.join(ASSETS, "items", "tornado_siren.json"),
+               {"model": {"type": "minecraft:model", "model": "storms:block/tornado_siren"}})
+
     # Twisted wood: a log that can lie in any direction, and two plain cubes.
     for suffix, parent in (("", "cube_column"), ("_horizontal", "cube_column_horizontal")):
         write_json(os.path.join(ASSETS, "models", "block", f"twisted_log{suffix}.json"), {
@@ -909,6 +1003,7 @@ def icons():
     charged_enderman_aura()
     weather_controller()
     weather_radar()
+    tornado_siren()
     models()
 
 
@@ -1044,6 +1139,39 @@ def debris_impact(i):
     write_ogg(f"debris_impact_{i}", thump * 0.9 + crack * 0.7)
 
 
+def siren_wail():
+    """
+    One wail of a two-tone outdoor warning siren, ten seconds: its rotor winds up, holds its
+    pitch while the horn turns past, and coasts back down. The two tones a minor third apart give
+    the eerie chord. Played back to back, wail after wail, it rises and falls as a siren does.
+    """
+    sec = 10.0
+    t = np.arange(int(SR * sec)) / SR
+    peak = 470.0
+    up = 1.0 - np.exp(-t / 1.1)
+    down = np.exp(-np.maximum(t - 6.0, 0.0) / 1.6)
+    speed = np.where(t < 6.0, up, (1.0 - np.exp(-6.0 / 1.1)) * down)
+    f = peak * speed
+    phase = 2 * np.pi * np.cumsum(f) / SR
+    loud = speed ** 1.6
+    sig = np.zeros_like(t)
+    for ratio, gain in ((1.0, 1.0), (1.2, 0.8)):
+        p = phase * ratio
+        # Air chopped by the rotor's ports: a rounded square wave, rich in odd harmonics.
+        sig += gain * (np.tanh(2.5 * np.sin(p)) + 0.25 * np.sin(2 * p))
+    # The horn turns: louder each time it points this way.
+    turning = 0.7 + 0.3 * np.cos(2 * np.pi * t / 4.5) ** 2
+    rush = shaped_noise(sec, lambda fr: band(fr, 400, 3500, 1.0), 51)
+    sig = (sig + 0.18 * rush) * loud * turning
+    # Echoes off the land around: a siren is heard from far away.
+    out = sig.copy()
+    for delay, gain in ((0.23, 0.22), (0.61, 0.14), (1.07, 0.07)):
+        k = int(SR * delay)
+        out[k:] += gain * sig[:-k]
+    fade = np.minimum(1.0, np.minimum(t / 0.05, (sec - t) / 0.3))
+    write_ogg("siren_wail", out * fade)
+
+
 def main():
     for d in (TEX, PARTICLES, SOUNDS):
         os.makedirs(d, exist_ok=True)
@@ -1073,6 +1201,7 @@ def main():
     hail_clatter()
     debris_impact(1)
     debris_impact(2)
+    siren_wail()
     print("assets generated")
 
 

@@ -87,6 +87,8 @@ public final class StormsClient {
             key = "weather_controller";
         } else if (stack.is(ModItems.WEATHER_RADAR.get())) {
             key = "weather_radar";
+        } else if (stack.is(ModItems.TORNADO_SIREN.get())) {
+            key = "tornado_siren";
         } else {
             return;
         }

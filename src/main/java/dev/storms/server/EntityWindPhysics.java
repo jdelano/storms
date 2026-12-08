@@ -3,12 +3,17 @@ package dev.storms.server;
 import dev.storms.StormsConfig;
 import dev.storms.entity.DebrisBlockEntity;
 import dev.storms.physics.Aerodynamics;
+import dev.storms.physics.FunnelRide;
 import dev.storms.physics.Noise;
 import dev.storms.registry.ModTags;
 import dev.storms.weather.ChunkWeather;
 import dev.storms.sim.StormState;
+import dev.storms.sim.TornadoState;
 import dev.storms.sim.WindField;
 import java.util.Collection;
+import java.util.Collections;
+import java.util.Map;
+import java.util.WeakHashMap;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.ExperienceOrb;
@@ -30,6 +35,9 @@ import net.minecraft.world.phys.Vec3;
  * overhead keeps the updraft from lifting anyone into it, so a player sheltering indoors stays
  * put until the tornado tears the shelter away, instead of being dragged along against the walls
  * and sucked out through any gap.
+ *
+ * <p>In a tornado's core the updraft takes hold ({@link FunnelRide}): a body is carried up the
+ * funnel, circling the axis, and thrown out sideways near the top, to sail clear before it falls.
  */
 public final class EntityWindPhysics {
     /** Below this wind speed (m/s) nothing is applied. */
@@ -37,6 +45,15 @@ public final class EntityWindPhysics {
     public static final double FULL_WIND = 16.0;
     /** How far upwind a wall still shelters, in blocks. */
     private static final int SHELTER_REACH = 3;
+    /** How quickly a body in a tornado's core takes up the climb: fraction of the difference per tick. */
+    private static final double RIDE_RESPONSE = 0.18;
+    /** Ticks a body thrown out of the top of a funnel sails before the wind takes hold of it again. */
+    private static final int SAIL_TICKS = 40;
+    /** Air drag on a body sailing out of a funnel, per tick: far less than vanilla's on a mob. */
+    private static final double SAIL_RETENTION = 0.985;
+
+    /** Bodies thrown out of a funnel, and the game time until which they sail. Both sides use it. */
+    private static final Map<Entity, Long> THROWN = Collections.synchronizedMap(new WeakHashMap<>());
 
     private static final ThreadLocal<Scratch> SCRATCH = ThreadLocal.withInitial(Scratch::new);
 
@@ -46,6 +63,12 @@ public final class EntityWindPhysics {
         final double[] vel = new double[3];
         final double[] delta = new double[3];
         final BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+        final double[] axis = new double[2];
+        final double[] ride = new double[3];
+        /** Offset from the axis of the tornado whose core holds the entity, and how firmly. */
+        double coreDx;
+        double coreDz;
+        double grip;
     }
 
     private EntityWindPhysics() {
@@ -108,17 +131,31 @@ public final class EntityWindPhysics {
         if (integrator == null) {
             return null;
         }
+        if (e.isNoGravity()) {
+            integrator = new Aerodynamics.Integrator(0.0, integrator.horizontalRetention(), integrator.verticalRetention());
+        }
+        Long sailing = THROWN.get(e);
+        if (sailing != null) {
+            if (gameTime < sailing && !e.onGround()) {
+                return sail(e, integrator);
+            }
+            THROWN.remove(e);
+        }
         Scratch s = SCRATCH.get();
         double cy = e.getY() + e.getBbHeight() * 0.5;
+        TornadoState core = coreHolding(e, storms, cy, s);
+        if (core != null && FunnelRide.atTop(cy - core.groundY, core.height()) && s.grip > 0.5) {
+            return throwOut(e, core, integrator, gameTime, s);
+        }
         s.field.sample(storms, e.getX(), cy, e.getZ(), s.wind);
         double speed = Math.sqrt(s.wind[0] * s.wind[0] + s.wind[1] * s.wind[1] + s.wind[2] * s.wind[2]);
-        if (speed < MIN_WIND) {
+        if (speed < MIN_WIND && core == null) {
             return null;
         }
         WindField.addTurbulence(e.getUUID().getLeastSignificantBits(), gameTime / 20.0, 0.24, s.wind);
         shelter(e, s.wind, s.pos);
         speed = Math.sqrt(s.wind[0] * s.wind[0] + s.wind[1] * s.wind[1] + s.wind[2] * s.wind[2]);
-        if (speed < MIN_WIND) {
+        if (speed < MIN_WIND && core == null) {
             return null;
         }
         double influence = Noise.smoothstep(MIN_WIND, FULL_WIND, speed);
@@ -131,13 +168,15 @@ public final class EntityWindPhysics {
         w[0] *= Aerodynamics.MS_TO_BT;
         w[1] *= Aerodynamics.MS_TO_BT;
         w[2] *= Aerodynamics.MS_TO_BT;
-        if (e.isNoGravity()) {
-            integrator = new Aerodynamics.Integrator(0.0, integrator.horizontalRetention(), integrator.verticalRetention());
-        }
         Aerodynamics.step(BodyProperties.of(e), integrator, s.vel, w, !e.onGround(), influence, s.delta);
         s.vel[0] += s.delta[0];
         s.vel[1] += s.delta[1];
         s.vel[2] += s.delta[2];
+        if (core != null) {
+            // In the core the climb up the funnel takes over from the plain drag of the wind.
+            climb(e, core, integrator, v, s);
+            influence = Math.max(influence, s.grip);
+        }
         Aerodynamics.clampSpeed(s.vel);
         Vec3 nv = new Vec3(s.vel[0], s.vel[1], s.vel[2]);
         e.setDeltaMovement(nv);
@@ -156,6 +195,94 @@ public final class EntityWindPhysics {
             }
         }
         return new Applied(influence, speed, nv);
+    }
+
+    /**
+     * The tornado whose core holds the entity, or null. Sets {@code s.grip} and the entity's offset
+     * from that tornado's axis. A roof overhead keeps the updraft from taking hold.
+     */
+    private static TornadoState coreHolding(Entity e, Collection<StormState> storms, double cy, Scratch s) {
+        TornadoState best = null;
+        s.grip = 0.0;
+        for (StormState storm : storms) {
+            TornadoState t = storm.tornado;
+            if (t == null || cy < t.groundY - 2.0) {
+                continue;
+            }
+            t.axisCenter(cy, s.axis);
+            double dx = e.getX() - s.axis[0];
+            double dz = e.getZ() - s.axis[1];
+            double grip = FunnelRide.grip(t.vortex, Math.sqrt(dx * dx + dz * dz));
+            if (grip > s.grip) {
+                best = t;
+                s.grip = grip;
+                s.coreDx = dx;
+                s.coreDz = dz;
+            }
+        }
+        if (best != null && roofed(e.level(), e, e.getY() + Math.max(0.3, e.getBbHeight() - 0.2), s.pos)) {
+            s.grip = 0.0;
+            return null;
+        }
+        return best;
+    }
+
+    /**
+     * Steers the velocity in {@code s.vel} (already pushed by the wind) toward the climb up the
+     * funnel, as firmly as the core grips. {@code before} is the velocity before the wind.
+     */
+    private static void climb(Entity e, TornadoState t, Aerodynamics.Integrator integrator, Vec3 before, Scratch s) {
+        FunnelRide.rideVelocity(t.vortex, s.coreDx, s.coreDz, s.ride);
+        double tx = (s.ride[0] + t.vx) * Aerodynamics.MS_TO_BT;
+        double ty = s.ride[1] * Aerodynamics.MS_TO_BT;
+        double tz = (s.ride[2] + t.vz) * Aerodynamics.MS_TO_BT;
+        double ux = before.x + (tx - before.x) * RIDE_RESPONSE;
+        double uy = before.y + (ty - before.y) * RIDE_RESPONSE;
+        double uz = before.z + (tz - before.z) * RIDE_RESPONSE;
+        compensate(e, integrator, ux, uy, uz, s.ride);
+        double g = s.grip;
+        s.vel[0] += (s.ride[0] - s.vel[0]) * g;
+        s.vel[1] += (s.ride[1] - s.vel[1]) * g;
+        s.vel[2] += (s.ride[2] - s.vel[2]) * g;
+    }
+
+    /** Throws the entity out of the top of the funnel, to sail clear for a couple of seconds. */
+    private static Applied throwOut(Entity e, TornadoState t, Aerodynamics.Integrator integrator, long gameTime, Scratch s) {
+        FunnelRide.ejectVelocity(t.vortex, s.coreDx, s.coreDz, s.ride);
+        double speed = Math.sqrt(s.ride[0] * s.ride[0] + s.ride[1] * s.ride[1] + s.ride[2] * s.ride[2]);
+        compensate(e, integrator, (s.ride[0] + t.vx) * Aerodynamics.MS_TO_BT, s.ride[1] * Aerodynamics.MS_TO_BT,
+            (s.ride[2] + t.vz) * Aerodynamics.MS_TO_BT, s.vel);
+        Aerodynamics.clampSpeed(s.vel);
+        Vec3 nv = new Vec3(s.vel[0], s.vel[1], s.vel[2]);
+        e.setDeltaMovement(nv);
+        e.needsSync = true;
+        e.resetFallDistance();
+        THROWN.put(e, gameTime + SAIL_TICKS);
+        return new Applied(1.0, speed, nv);
+    }
+
+    /**
+     * A body thrown out of a funnel sails on, slowed by the air far less than vanilla slows a
+     * falling mob, so it lands well clear of the tornado.
+     */
+    private static Applied sail(Entity e, Aerodynamics.Integrator integrator) {
+        Vec3 v = e.getDeltaMovement();
+        double keep = SAIL_RETENTION / integrator.horizontalRetention();
+        Vec3 nv = new Vec3(v.x * keep, v.y, v.z * keep);
+        e.setDeltaMovement(nv);
+        e.needsSync = true;
+        return new Applied(1.0, nv.length() * Aerodynamics.BT_TO_MS, nv);
+    }
+
+    /**
+     * The velocity (blocks/tick) to give an entity now so that, after vanilla applies gravity and
+     * air drag this tick, it moves at {@code (ux, uy, uz)}: drag and gravity are paid in advance.
+     */
+    private static void compensate(Entity e, Aerodynamics.Integrator integrator, double ux, double uy, double uz, double[] out) {
+        double h = e.onGround() ? 1.0 : integrator.horizontalRetention();
+        out[0] = ux / h;
+        out[1] = uy / integrator.verticalRetention() + integrator.gravity();
+        out[2] = uz / h;
     }
 
     /**

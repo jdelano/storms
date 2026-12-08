@@ -20,7 +20,10 @@ import org.jspecify.annotations.Nullable;
 public final class StormState {
     public int id;
     public long seed;
-    /** A supercell (everything described above) or a blizzard (see {@link StormKind#BLIZZARD}). */
+    /**
+     * A supercell (everything described above), a blizzard ({@link StormKind#BLIZZARD}) or an
+     * ordinary rain storm ({@link StormKind#RAINSTORM}).
+     */
     public StormKind kind = StormKind.SUPERCELL;
     /** Mesocyclone (main updraft) position. */
     public double x;
@@ -49,6 +52,22 @@ public final class StormState {
 
     public boolean isBlizzard() {
         return kind == StormKind.BLIZZARD;
+    }
+
+    public boolean isRainstorm() {
+        return kind == StormKind.RAINSTORM;
+    }
+
+    /**
+     * Whether this storm brings thunder and lightning. Every supercell does; about two rain storms
+     * in three do, and the rest are just rain.
+     */
+    public boolean thundery() {
+        return switch (kind) {
+            case SUPERCELL -> true;
+            case BLIZZARD -> false;
+            case RAINSTORM -> ((seed >>> 20) & 0xFF) < 170;
+        };
     }
 
     public double speed() {
@@ -101,6 +120,9 @@ public final class StormState {
         if (isBlizzard()) {
             return snowAt(f, l);
         }
+        if (isRainstorm()) {
+            return showersAt(f, l);
+        }
         double s = radius / 220.0;
         // Forward-flank core: broad, heavy.
         double ffd = ellipse(f, l, 95 * s, 55 * s, 150 * s, 95 * s);
@@ -125,9 +147,24 @@ public final class StormState {
         return Noise.clamp(base * 1.35 * (0.8 + 0.4 * bands) * intensity, 0.0, 1.0);
     }
 
+    /**
+     * Rain 0..1 of an ordinary rain storm at storm-relative coordinates: steady rain across the
+     * storm, with heavier cells a few dozen blocks across that drift back through it as it moves
+     * on, and lighter rain between them.
+     */
+    private double showersAt(double f, double l) {
+        double base = ellipse(f, l, 0.05 * radius, 0.0, radius * 0.7, radius * 0.55);
+        if (base < 0.02) {
+            return 0.0;
+        }
+        double cells = Noise.fractal2(seed + 5, f / 55.0 + age / 3600.0, l / 55.0);
+        double rain = base * (0.55 + 0.95 * Math.max(0.0, cells) - 0.3 * Math.max(0.0, -cells));
+        return Noise.clamp(rain * intensity, 0.0, 1.0);
+    }
+
     /** Hail intensity 0..1: large hail falls just ahead of the updraft, along the edge of the core. */
     public double hailAt(double px, double pz) {
-        if (isBlizzard()) {
+        if (!kind.rotates()) {
             return 0.0;
         }
         double[] rel = new double[2];
@@ -141,7 +178,7 @@ public final class StormState {
     public double coverageAt(double px, double pz) {
         double[] rel = new double[2];
         relative(px, pz, rel);
-        if (isBlizzard()) {
+        if (!kind.rotates()) {
             // One unbroken grey deck over the whole storm.
             double deck = ellipse(rel[0], rel[1], 0.1 * radius, 0.0, radius * 0.95, radius * 0.8);
             return Noise.clamp(deck * 2.0 * Math.max(0.2, intensity), 0.0, 1.0);
@@ -153,8 +190,8 @@ public final class StormState {
 
     /** Angular velocity of the wall cloud / mesocyclone, rad/s (visible rotation). */
     public double mesoAngularVelocity() {
-        if (isBlizzard()) {
-            // A blizzard's deck barely turns: it is a broad winter low, not a rotating updraft.
+        if (!kind.rotates()) {
+            // A blizzard's or a rain storm's deck barely turns: there is no rotating updraft.
             return 0.008;
         }
         return 0.035 + 0.06 * intensity;
@@ -176,6 +213,10 @@ public final class StormState {
         }
         if (isBlizzard()) {
             blizzardWind(px, py, pz, out);
+            return;
+        }
+        if (isRainstorm()) {
+            outflow(px, py, pz, out);
             return;
         }
         if (r < 1e-3) {
@@ -220,6 +261,23 @@ public final class StormState {
         double sn = Math.sin(Math.toRadians(20.0));
         out[0] = (f[0] * c + f[1] * sn) * speed;
         out[2] = (f[1] * c - f[0] * sn) * speed;
+    }
+
+    /**
+     * A rain storm's wind: rain-cooled air pouring out from under the heavier cells, mostly the
+     * way the storm moves, gusting hardest where it rains hardest. Calm where it is dry.
+     */
+    private void outflow(double px, double py, double pz, double[] out) {
+        double rain = rainAt(px, pz);
+        if (rain < 0.05) {
+            return;
+        }
+        double low = Noise.clamp(1.0 - (py - cloudBaseY + 30.0) / 60.0, 0.3, 1.0);
+        double gust = (3.0 + 10.0 * rain) * intensity * low;
+        double[] f = new double[2];
+        forward(f);
+        out[0] = f[0] * gust;
+        out[2] = f[1] * gust;
     }
 
     /**

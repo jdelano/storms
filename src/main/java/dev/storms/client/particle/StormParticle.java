@@ -10,6 +10,7 @@ import net.minecraft.client.renderer.state.level.QuadParticleRenderState;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.core.BlockPos;
 import net.minecraft.util.Mth;
+import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.Vec3;
 
@@ -138,6 +139,11 @@ public abstract class StormParticle extends SingleQuadParticle {
         int top = level.getHeight(Heightmap.Types.MOTION_BLOCKING, pos.getX(), pos.getZ());
         if (pos.getY() < top) {
             pos = new BlockPos(pos.getX(), top, pos.getZ());
+        }
+        // Open sky is never dark to sky light (night dims it elsewhere). Zero there means the
+        // chunk's light hasn't arrived yet, as at the edge of the view distance: don't draw black.
+        if (level.getBrightness(LightLayer.SKY, pos) == 0) {
+            return FULL_BRIGHT_SKY;
         }
         return LevelRenderer.getLightCoords(level, pos);
     }

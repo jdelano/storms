@@ -5,13 +5,18 @@ import net.minecraft.client.particle.ParticleProvider;
 import net.minecraft.client.particle.SingleQuadParticle;
 import net.minecraft.client.particle.SpriteSet;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.core.particles.SimpleParticleType;
+import net.minecraft.tags.FluidTags;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.level.material.FluidState;
 
 /**
  * A falling hailstone. Hail falls at close to its terminal velocity (about 20–30 m/s for
- * golf-ball sized stones), bounces off the ground and comes to rest.
+ * golf-ball sized stones), bounces off the ground and comes to rest. Into water it plunges with a
+ * little splash and sinks; into lava it hisses away.
  */
 public final class HailParticle extends SingleQuadParticle {
     private int bounces;
@@ -53,8 +58,25 @@ public final class HailParticle extends SingleQuadParticle {
         double nx = x + xd;
         double ny = y + yd;
         double nz = z + zd;
-        int ground = level.getHeight(Heightmap.Types.MOTION_BLOCKING, (int) Math.floor(nx), (int) Math.floor(nz));
+        int bx = (int) Math.floor(nx);
+        int bz = (int) Math.floor(nz);
+        int ground = level.getHeight(Heightmap.Types.MOTION_BLOCKING, bx, bz);
         if (ny <= ground + 0.05 && yd < 0) {
+            // The heightmap counts water as solid: a stone landing on it goes in, not off.
+            FluidState fluid = level.getFluidState(new BlockPos(bx, ground - 1, bz));
+            if (!fluid.isEmpty()) {
+                double surface = ground - 1 + fluid.getHeight(level, new BlockPos(bx, ground - 1, bz));
+                if (fluid.is(FluidTags.WATER)) {
+                    for (int i = 0; i < 3; i++) {
+                        level.addParticle(ParticleTypes.SPLASH, nx, surface + 0.05, nz, (random.nextDouble() - 0.5) * 0.1, 0.12,
+                            (random.nextDouble() - 0.5) * 0.1);
+                    }
+                } else {
+                    level.addParticle(ParticleTypes.SMOKE, nx, surface + 0.1, nz, 0.0, 0.05, 0.0);
+                }
+                remove();
+                return;
+            }
             ny = ground + 0.05;
             if (yd < -0.15 && bounces < 2) {
                 bounces++;

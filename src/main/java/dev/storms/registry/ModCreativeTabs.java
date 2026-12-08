@@ -25,6 +25,7 @@ public final class ModCreativeTabs {
             output.accept(ModItems.STORM_CORE.get());
             output.accept(ModItems.WEATHER_CONTROLLER.get());
             output.accept(ModItems.WEATHER_RADAR.get());
+            output.accept(ModItems.TORNADO_SIREN.get());
             output.accept(ModItems.CHARGED_ENDERMAN_SPAWN_EGG.get());
         })
         .build());

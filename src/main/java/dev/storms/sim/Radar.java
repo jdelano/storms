@@ -59,6 +59,8 @@ public final class Radar {
                 double echo = blizzardEcho(s, x, z);
                 zSum += echo;
                 zSnow += echo;
+            } else if (s.isRainstorm()) {
+                zSum += showerEcho(s, x, z);
             } else {
                 zSum += stormEcho(s, x, z);
             }
@@ -101,6 +103,22 @@ public final class Radar {
     }
 
     /** Linear reflectivity Z (mm⁶/m³) of one storm at a ground position. */
+    /** A rain storm's echo: its rain, ragged at the edges, with the faint echo of its deck around it. */
+    private double showerEcho(StormState s, double x, double z) {
+        double n = Noise.fractal2(s.seed, x / 34.0, z / 34.0);
+        double rain = s.rainAt(x, z) * (1.0 + 0.4 * n);
+        double total = 0.0;
+        if (rain > 0.004) {
+            double rate = 60.0 * Math.pow(Math.min(rain, 1.4), 2.0);
+            total += 200.0 * Math.pow(rate, 1.6);
+        }
+        double cover = s.coverageAt(x, z) * (1.0 + 0.5 * n);
+        if (cover > 0.12) {
+            total += dbzToZ(6.0 + 12.0 * Math.min(cover, 1.0));
+        }
+        return total;
+    }
+
     private double stormEcho(StormState s, double x, double z) {
         double sc = s.radius / 220.0;
         s.relative(x, z, rel);

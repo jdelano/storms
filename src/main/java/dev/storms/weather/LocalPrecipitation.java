@@ -84,7 +84,7 @@ public final class LocalPrecipitation {
         return manager == null ? 0.0 : manager.blizzardSnowAt(pos.getX() + 0.5, pos.getZ() + 0.5);
     }
 
-    /** Rain from thunderstorms only: blizzards bring no lightning. */
+    /** Rain from storms that thunder: blizzards and plain rain storms bring no lightning. */
     private static double thunderstormRainAt(ServerLevel level, BlockPos pos) {
         if (!level.getServer().isSameThread()) {
             return 0.0;
@@ -108,7 +108,7 @@ public final class LocalPrecipitation {
 
     /**
      * Whether a thunderstorm is raging over a column: a chunk held in a thunderstorm by its
-     * controller, a world-wide thunderstorm, or a supercell's rain core. A chunk held clear or in
+     * controller, a world-wide thunderstorm, or the rain of a storm that thunders. A chunk held clear or in
      * plain rain is never stormy.
      */
     public static boolean isStormyAt(ServerLevel level, BlockPos pos) {

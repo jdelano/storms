@@ -175,6 +175,11 @@ public final class LocalWeather {
                 targetThunder = Math.max(targetThunder, 0.25 * coverage * Noise.clamp(s.intensity, 0.0, 1.0));
                 continue;
             }
+            if (s.isRainstorm()) {
+                // Grey and gloomy, but never the near-black under a supercell; darker if it thunders.
+                targetThunder = Math.max(targetThunder, (s.thundery() ? 0.6 : 0.35) * coverage * Noise.clamp(s.intensity, 0.0, 1.0));
+                continue;
+            }
             targetThunder = Math.max(targetThunder, coverage * Noise.clamp(s.intensity * 1.2, 0.0, 1.0));
             TornadoState t = s.tornado;
             if (t != null) {

@@ -100,6 +100,8 @@ public final class AutoTest {
     private static Vec3 origin;
     private static final double[] AXIS = new double[2];
     private static final double[] POINT = new double[2];
+    /** Scratch for axis positions worked out on the server thread. */
+    private static final double[] AXIS_SERVER = new double[2];
     /** Where the weather controller under test stands. */
     private static BlockPos controller;
     private static BlockPos radar;
@@ -112,10 +114,33 @@ public final class AutoTest {
     private static Vec3 cowInsideStart;
     private static Vec3 cowOutsideStart;
     private static int stormsBeforeCall;
+    private static double naturalChance;
+    /** The tornado siren beside the first tornado's path. */
+    private static BlockPos siren;
+    /** Cows set in the tornado's path to be carried up the funnel. */
+    private static final List<Rider> RIDERS = new ArrayList<>();
+    private static double[] lastRiderCamera;
     private static Creeper testCreeper;
     private static EnderMan testEnderman;
 
     private AutoTest() {
+    }
+
+    /** A cow in the tornado's path, and how high and how far it was carried. */
+    private static final class Rider {
+        final net.minecraft.world.entity.animal.cow.Cow cow;
+        final Vec3 start;
+        double maxRise;
+        /** Distance from the tornado's axis when it was highest, and the most since. */
+        double axisAtTop;
+        double axisAfterTop;
+        double lastY;
+
+        Rider(net.minecraft.world.entity.animal.cow.Cow cow) {
+            this.cow = cow;
+            this.start = cow.position();
+            this.lastY = start.y;
+        }
     }
 
     /** A camera placement held for some ticks, optionally ending with a screenshot. */
@@ -620,6 +645,14 @@ public final class AutoTest {
                 command(m, String.format("fill %d %d %d %d %d %d minecraft:oak_planks hollow", bx - 16, by, bz - 4, bx + 16, by + 4, bz + 4));
                 command(m, String.format("fill %d %d %d %d %d %d minecraft:spruce_slab", bx - 16, by + 5, bz - 4, bx + 16, by + 5, bz + 4));
                 command(m, "execute positioned " + gx + " " + ground(m, gx, gz) + " " + gz + " run storms tornado EF4 ~ ~ ~-260");
+                onServer(m, level -> {
+                    BlockPos at = BlockPos.containing(gx + 60, 0, gz + 20);
+                    level.getChunkAt(at);
+                    siren = level.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, at);
+                    level.setBlock(siren.below(), Blocks.STONE_BRICKS.defaultBlockState(), Block.UPDATE_ALL);
+                    level.setBlock(siren, ModBlocks.TORNADO_SIREN.get().defaultBlockState(), Block.UPDATE_ALL);
+                    LOG.info("[autotest] tornado siren placed at {}", siren);
+                });
             },
             m -> {
                 double y = ground(m, gx, gz) + 45;
@@ -636,6 +669,19 @@ public final class AutoTest {
                 return null;
             }
             return new double[]{gx, y, gz, t.x, t.groundY + t.height() * 0.4, t.z};
+        }));
+        // The siren, wailing, with the tornado behind it.
+        STEPS.add(new Step("storms_02b_siren", 30, m -> onServer(m, level -> logSiren(level, "tornado near")), m -> {
+            TornadoState t = tornado();
+            if (siren == null || t == null) {
+                return null;
+            }
+            double dx = siren.getX() + 0.5 - t.x;
+            double dz = siren.getZ() + 0.5 - t.z;
+            double d = Math.max(1.0, Math.hypot(dx, dz));
+            double cx = siren.getX() + 0.5 + dx / d * 3.2 + dz / d * 1.2;
+            double cz = siren.getZ() + 0.5 + dz / d * 3.2 - dx / d * 1.2;
+            return new double[]{cx, siren.getY() + 1.6, cz, siren.getX() + 0.5, siren.getY() + 0.7, siren.getZ() + 0.5};
         }));
         STEPS.add(new Step("storms_03_side_far", 120, null, side(230, 8, 0.4)));
         STEPS.add(new Step("storms_04_side_near", 100, null, side(80, 4, 0.35)));
@@ -738,6 +784,17 @@ public final class AutoTest {
         }));
         STEPS.add(new Step("storms_09d_shelter_check", 1, m -> onServer(m, level -> checkShelterTest(level)), null));
 
+        // The funnel ride: cows in the tornado's path are carried up the funnel and thrown out of the top.
+        STEPS.add(new Step("storms_09e_ride", 170, m -> onServer(m, level -> placeRiders(level)), m -> {
+            onServer(m, AutoTest::trackRiders);
+            return riderCamera(m);
+        }));
+        STEPS.add(new Step("storms_09f_ride_thrown", 100, null, m -> {
+            onServer(m, AutoTest::trackRiders);
+            return riderCamera(m);
+        }));
+        STEPS.add(new Step("storms_09g_ride_check", 1, m -> onServer(m, level -> checkRiders(level)), null));
+
         // Weather controller: a rain chunk in a dry world, then a clear chunk in a world-wide storm.
         if (System.getenv("STORMS_AUTOTEST_QUICK") != null) {
             STEPS.removeIf(st -> !st.name().equals("storms_00_setup"));
@@ -749,8 +806,9 @@ public final class AutoTest {
             command(m, "time set 6000");
             command(m, "weather clear");
             onServer(m, level -> {
+                logSiren(level, "storms cleared");
                 LOG.info("[autotest] hailstones on the ground after the tornado: {}", countItems(level, ModItems.HAILSTONE.get()));
-                for (String id : new String[]{"storm_core", "weather_controller", "twisted_planks"}) {
+                for (String id : new String[]{"storm_core", "weather_controller", "twisted_planks", "tornado_siren"}) {
                     ResourceKey<Recipe<?>> key = ResourceKey.create(Registries.RECIPE, Identifier.fromNamespaceAndPath(Storms.MODID, id));
                     LOG.info("[autotest] recipe storms:{} present={}", id, level.getServer().getRecipeManager().byKey(key).isPresent());
                 }
@@ -775,6 +833,7 @@ public final class AutoTest {
         }));
         STEPS.add(new Step("storms_11_controller_rain", 140, null, controllerCloseUp(3.5, 4.5)));
         STEPS.add(new Step("storms_12_controller_thunder", 160, m -> onServer(m, level -> {
+            logSiren(level, "15 seconds after the storms cleared");
             setControllerMode(level, WeatherMode.THUNDER);
             checkRain(level, "thunder chunk, dry world");
             tryBottleRain(m, level);
@@ -992,6 +1051,75 @@ public final class AutoTest {
             return new double[]{cx, cy, cz, b.x, b.cloudBaseY - 12, b.z};
         }));
 
+        // An ordinary rain storm grown over the controller: from under it, on the radar, and from outside.
+        STEPS.add(new Step("storms_19k_rainstorm_under", 240, m -> {
+            command(m, "storms clear");
+            onServer(m, level -> {
+                double heading = -Math.PI / 6.0;
+                StormState r = StormManager.get(level).createRainstorm(controller.getX(), controller.getZ(), heading);
+                r.phase = dev.storms.sim.StormPhase.MATURE;
+                r.phaseDuration = 1_000_000;
+                r.intensity = 0.9;
+                LOG.info("[autotest] rain storm {} at ({}, {}) radius={} base={} thundery={} rainAtController={}", r.id, (int) r.x, (int) r.z,
+                    (int) r.radius, (int) r.cloudBaseY, r.thundery(), String.format("%.2f", r.rainAt(controller.getX(), controller.getZ())));
+            });
+        }, m -> {
+            if (controller == null) {
+                return null;
+            }
+            double cx = controller.getX() + 6.5;
+            double cz = controller.getZ() - 4.5;
+            double cy = ground(m, cx, cz) + 1.6;
+            return new double[]{cx, cy, cz, cx + 30, cy + 4, cz + 12};
+        }));
+        STEPS.add(new Step("storms_19l_rainstorm_radar", 50, m -> {
+            onServer(m, level -> {
+                BlockPos at = groundNear(level, 9, -6);
+                StormState r = StormManager.get(level).storms().stream().findFirst().orElse(null);
+                LOG.info("[autotest] under the rain storm: precipitationAt={} stormy={} catchStormRain={} hail={} tornado={} kind={}",
+                    level.precipitationAt(at), dev.storms.weather.LocalPrecipitation.isStormyAt(level, at),
+                    dev.storms.weather.LocalPrecipitation.canCatchStormRain(level, at),
+                    String.format("%.2f", StormManager.get(level).hailAt(at.getX(), at.getZ())), r == null ? null : r.tornado,
+                    r == null ? null : r.kind);
+            });
+            WeatherRadarScreen screen = new WeatherRadarScreen(radar);
+            m.setScreen(screen);
+            screen.setView(false, 1);
+        }, radarCloseUp()));
+        STEPS.add(new Step("storms_19m_rainstorm_outside", 160, m -> m.setScreen(null), m -> {
+            StormState r = storm();
+            if (r == null) {
+                return null;
+            }
+            double[] f = new double[2];
+            r.forward(f);
+            double cx = r.x + f[0] * (r.radius + 160.0) + f[1] * 80.0;
+            double cz = r.z + f[1] * (r.radius + 160.0) - f[0] * 80.0;
+            double cy = ground(m, cx, cz) + 18;
+            return new double[]{cx, cy, cz, r.x, r.cloudBaseY - 25, r.z};
+        }));
+        // Natural spawning with the chance turned up: rain storms form alongside the supercells.
+        STEPS.add(new Step("storms_19n_natural_storms", 640, m -> {
+            command(m, "storms clear");
+            command(m, "gamemode creative @a");
+            onServer(m, level -> {
+                naturalChance = StormsConfig.SERVER.spawnChanceClear.get();
+                StormsConfig.SERVER.spawnChanceClear.set(1.0);
+            });
+        }, null));
+        STEPS.add(new Step("storms_19o_natural_check", 1, m -> {
+            command(m, "gamemode spectator @a");
+            onServer(m, level -> {
+                StormsConfig.SERVER.spawnChanceClear.set(naturalChance);
+                java.util.Map<String, Integer> kinds = new java.util.TreeMap<>();
+                for (StormState s : StormManager.get(level).storms()) {
+                    kinds.merge(s.kind.id(), 1, Integer::sum);
+                }
+                LOG.info("[autotest] natural storms after 30 seconds at full chance: {} (max {} of each)", kinds,
+                    StormsConfig.SERVER.maxStormsPerDimension.get());
+            });
+        }, null));
+
         // Lightning in a Bottle from a charged creeper; an enderman struck by lightning becomes charged.
         STEPS.add(new Step("storms_20_charged_creeper", 80, m -> {
             command(m, "storms clear");
@@ -1062,6 +1190,15 @@ public final class AutoTest {
             STEPS.removeIf(st -> !keep.contains(st.name()) && (st.name().compareTo("storms_19f") < 0 || st.name().compareTo("storms_20") >= 0));
             LOG.info("[autotest] snow-only run: {} steps", STEPS.size());
         }
+        String only = System.getenv("STORMS_AUTOTEST_ONLY");
+        if (only != null) {
+            // The named steps (by prefix), and the ones that place the controller and the radar they use.
+            List<String> prefixes = List.of(only.split(","));
+            java.util.Set<String> keep = java.util.Set.of("storms_00_setup", "storms_10_controller_rain_outside", "storms_19b_radar_block",
+                "storms_19e_radar_closed");
+            STEPS.removeIf(st -> !keep.contains(st.name()) && prefixes.stream().noneMatch(st.name()::startsWith));
+            LOG.info("[autotest] selected steps only: {} steps", STEPS.size());
+        }
         stepIndex = 0;
         stepTick = 0;
     }
@@ -1131,6 +1268,115 @@ public final class AutoTest {
         }
         int all = (2 * r + 1) * (2 * r + 1);
         return columns + "/" + all + " columns, " + layers + " layers, deepest " + deepest;
+    }
+
+    private static void logSiren(ServerLevel level, String when) {
+        if (siren == null) {
+            return;
+        }
+        BlockState state = level.getBlockState(siren);
+        if (!state.is(ModBlocks.TORNADO_SIREN.get())) {
+            LOG.info("[autotest] siren ({}): gone, now {}", when, describe(level, siren));
+            return;
+        }
+        TornadoState t = null;
+        for (StormState s : StormManager.get(level).storms()) {
+            if (s.tornado != null) {
+                t = s.tornado;
+            }
+        }
+        LOG.info("[autotest] siren ({}): sounding={} armed={} light={} tornado {} blocks away", when,
+            state.getValue(dev.storms.block.TornadoSirenBlock.SOUNDING), state.getValue(dev.storms.block.TornadoSirenBlock.ARMED),
+            level.getBrightness(net.minecraft.world.level.LightLayer.BLOCK, siren),
+            t == null ? "-" : (int) Math.hypot(t.x - siren.getX(), t.z - siren.getZ()));
+    }
+
+    private static TornadoState serverTornado(ServerLevel level) {
+        for (StormState s : StormManager.get(level).storms()) {
+            if (s.tornado != null) {
+                return s.tornado;
+            }
+        }
+        return null;
+    }
+
+    /** Three cows on open ground in the tornado's path, a few seconds ahead of it. */
+    private static void placeRiders(ServerLevel level) {
+        RIDERS.clear();
+        TornadoState t = serverTornado(level);
+        if (t == null) {
+            LOG.warn("[autotest] ride test: no tornado");
+            return;
+        }
+        double sp = Math.max(1e-3, Math.hypot(t.vx, t.vz));
+        double fx = t.vx / sp;
+        double fz = t.vz / sp;
+        for (int i = 0; i < 3; i++) {
+            double ahead = sp * 3.0 + 4.0 * i;
+            double side = (i - 1) * 6.0;
+            BlockPos at = BlockPos.containing(t.x + fx * ahead - fz * side, 0, t.z + fz * ahead + fx * side);
+            level.getChunkAt(at);
+            at = level.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, at);
+            var cow = EntityType.COW.create(level, EntitySpawnReason.COMMAND);
+            cow.snapTo(at.getX() + 0.5, at.getY(), at.getZ() + 0.5);
+            cow.setPersistenceRequired();
+            level.addFreshEntity(cow);
+            RIDERS.add(new Rider(cow));
+        }
+        LOG.info("[autotest] ride test: {} cows {} blocks ahead of an {} tornado (core radius {}, cloud base {} up)", RIDERS.size(),
+            (int) (sp * 3.0), t.rating(), (int) t.coreRadius, (int) t.height());
+    }
+
+    private static void trackRiders(ServerLevel level) {
+        TornadoState t = serverTornado(level);
+        for (Rider r : RIDERS) {
+            var cow = r.cow;
+            if (cow.isRemoved()) {
+                continue;
+            }
+            double rise = cow.getY() - r.start.y;
+            double axis = Double.NaN;
+            if (t != null) {
+                t.axisCenter(cow.getY(), AXIS_SERVER);
+                axis = Math.hypot(cow.getX() - AXIS_SERVER[0], cow.getZ() - AXIS_SERVER[1]);
+            }
+            if (rise > r.maxRise) {
+                r.maxRise = rise;
+                r.axisAtTop = axis;
+                r.axisAfterTop = axis;
+            } else if (r.maxRise > 10 && axis > r.axisAfterTop) {
+                r.axisAfterTop = axis;
+            }
+            r.lastY = cow.getY();
+        }
+    }
+
+    /** Beside the cow that has risen highest, level with it. */
+    private static double[] riderCamera(Minecraft mc) {
+        Rider best = null;
+        for (Rider r : RIDERS) {
+            if (!r.cow.isRemoved() && (best == null || r.lastY - r.start.y > best.lastY - best.start.y)) {
+                best = r;
+            }
+        }
+        TornadoState t = tornado();
+        if (best == null || t == null) {
+            return lastRiderCamera;
+        }
+        double cy = best.lastY;
+        double sp = Math.max(1e-3, t.translationSpeed());
+        double cx = t.x - t.vz / sp * 90.0 - t.vx / sp * 30.0;
+        double cz = t.z + t.vx / sp * 90.0 - t.vz / sp * 30.0;
+        lastRiderCamera = new double[]{cx, Math.max(cy, ground(mc, cx, cz) + 3), cz, t.x, Math.max(cy, t.groundY + 5), t.z};
+        return lastRiderCamera;
+    }
+
+    private static void checkRiders(ServerLevel level) {
+        for (Rider r : RIDERS) {
+            LOG.info("[autotest] ride test: cow rose {} blocks, {} from the axis at the top, thrown out to {}; now alive={} {} blocks from where it started",
+                String.format("%.1f", r.maxRise), String.format("%.1f", r.axisAtTop), String.format("%.1f", r.axisAfterTop),
+                r.cow.isAlive(), (int) r.cow.position().distanceTo(r.start));
+        }
     }
 
     private static void buildShelterTest(ServerLevel level) {

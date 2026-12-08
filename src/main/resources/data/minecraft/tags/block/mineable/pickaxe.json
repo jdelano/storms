@@ -1,6 +1,7 @@
 {
   "values": [
     "storms:weather_controller",
-    "storms:weather_radar"
+    "storms:weather_radar",
+    "storms:tornado_siren"
   ]
 }

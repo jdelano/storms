@@ -102,6 +102,38 @@ public final class StormLifecycle {
         return s;
     }
 
+    /**
+     * Creates a developing rain storm: a cluster of showers and thunderstorms 160 to 280 blocks
+     * across its rain, moving a little faster than a supercell, under a lower, flatter deck.
+     *
+     * @param heading direction of motion in radians (0 = +x east, π/2 = +z south)
+     */
+    public static StormState createRainstorm(int id, long seed, double x, double z, double heading, Environment env) {
+        RandomGenerator r = env.random();
+        Settings cfg = env.settings();
+        StormState s = new StormState();
+        s.kind = StormKind.RAINSTORM;
+        s.id = id;
+        s.seed = seed;
+        s.x = x;
+        s.z = z;
+        double speed = (6.0 + 6.0 * r.nextDouble()) * cfg.speedMultiplier();
+        s.vx = Math.cos(heading) * speed;
+        s.vz = Math.sin(heading) * speed;
+        s.cloudBaseY = rainstormCloudBase(env.groundHeight(x, z), r.nextDouble());
+        s.radius = (160.0 + 120.0 * r.nextDouble()) * Math.sqrt(cfg.sizeMultiplier());
+        s.precipitation = 1.0;
+        s.phase = StormPhase.DEVELOPING;
+        s.phaseDuration = scaled(500 + r.nextInt(500), cfg.lifetimeMultiplier());
+        s.intensity = 0.05;
+        return s;
+    }
+
+    /** A rain storm's base is lower than a supercell's: 48 to 62 blocks up. */
+    static double rainstormCloudBase(double ground, double rnd) {
+        return Noise.clamp(Math.max(ground, 63.0) + 48.0 + 14.0 * rnd, 95.0, 260.0);
+    }
+
     /** A blizzard's deck hangs low over the ground, 26 to 40 blocks up. */
     static double blizzardCloudBase(double ground, double rnd) {
         return Noise.clamp(Math.max(ground, 63.0) + 26.0 + 14.0 * rnd, 90.0, 280.0);
@@ -223,7 +255,7 @@ public final class StormLifecycle {
         }
 
         // Motion: supercells drift slowly to the right of the mean wind ("right movers").
-        double turn = 0.00025 * Noise.smooth(s.seed, s.age / 900.0) + 0.00004;
+        double turn = s.kind.rotates() ? 0.00025 * Noise.smooth(s.seed, s.age / 900.0) + 0.00004 : 0.0;
         double c = Math.cos(turn);
         double sn = Math.sin(turn);
         double nvx = s.vx * c - s.vz * sn;
@@ -236,7 +268,11 @@ public final class StormLifecycle {
         if ((s.age & 15) == 0) {
             double rnd = 0.5 + 0.5 * Noise.smooth(s.seed + 3, s.age / 2000.0);
             double ground = env.groundHeight(s.x, s.z);
-            double target = s.isBlizzard() ? blizzardCloudBase(ground, rnd) : targetCloudBase(ground, rnd);
+            double target = switch (s.kind) {
+                case BLIZZARD -> blizzardCloudBase(ground, rnd);
+                case RAINSTORM -> rainstormCloudBase(ground, rnd);
+                default -> targetCloudBase(ground, rnd);
+            };
             s.cloudBaseY += (target - s.cloudBaseY) * 0.05;
         }
 
@@ -248,17 +284,22 @@ public final class StormLifecycle {
                     s.phase = StormPhase.MATURE;
                     s.phaseTicks = 0;
                     // Blizzards rage for longer: up to a whole in-game day.
-                    s.phaseDuration = s.isBlizzard()
-                        ? scaled(9000 + r.nextInt(12000), cfg.lifetimeMultiplier())
-                        : scaled(4200 + r.nextInt(6000), cfg.lifetimeMultiplier());
+                    s.phaseDuration = switch (s.kind) {
+                        case BLIZZARD -> scaled(9000 + r.nextInt(12000), cfg.lifetimeMultiplier());
+                        case RAINSTORM -> scaled(3000 + r.nextInt(5000), cfg.lifetimeMultiplier());
+                        default -> scaled(4200 + r.nextInt(6000), cfg.lifetimeMultiplier());
+                    };
                 }
             }
             case MATURE -> {
-                s.intensity = s.isBlizzard()
+                s.intensity = switch (s.kind) {
                     // A blizzard surges and slackens as bands of heavier snow pass through.
-                    ? Noise.clamp(0.82 + 0.18 * Noise.smooth(s.seed + 11, s.age / 300.0), 0.0, 1.0)
-                    : Noise.clamp(0.9 + 0.1 * Noise.smooth(s.seed + 11, s.age / 400.0), 0.0, 1.0);
-                if (!s.isBlizzard() && s.tornado == null && s.tornadoCooldown <= 0 && cfg.tornadoChance() > 0) {
+                    case BLIZZARD -> Noise.clamp(0.82 + 0.18 * Noise.smooth(s.seed + 11, s.age / 300.0), 0.0, 1.0);
+                    // A rain storm waxes and wanes as its cells grow and rain themselves out.
+                    case RAINSTORM -> Noise.clamp(0.78 + 0.2 * Noise.smooth(s.seed + 11, s.age / 300.0), 0.0, 1.0);
+                    default -> Noise.clamp(0.9 + 0.1 * Noise.smooth(s.seed + 11, s.age / 400.0), 0.0, 1.0);
+                };
+                if (s.kind.rotates() && s.tornado == null && s.tornadoCooldown <= 0 && cfg.tornadoChance() > 0) {
                     // Spread the configured chance over roughly the first 2.5 minutes of maturity,
                     // so a storm usually produces at most one or two tornadoes.
                     double perTick = cfg.tornadoChance() / 3000.0;

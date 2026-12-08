@@ -1,6 +1,7 @@
 package dev.storms.registry;
 
 import dev.storms.Storms;
+import dev.storms.block.TornadoSirenBlock;
 import dev.storms.block.TwistedLogBlock;
 import dev.storms.block.TwistedWoodBlock;
 import dev.storms.block.WeatherControllerBlock;
@@ -32,6 +33,16 @@ public final class ModBlocks {
             .requiresCorrectToolForDrops()
             .strength(3.5F, 6.0F)
             .sound(SoundType.METAL)
+            .noOcclusion());
+
+    /** An outdoor warning siren that wails while a tornado is near. */
+    public static final DeferredBlock<TornadoSirenBlock> TORNADO_SIREN = BLOCKS.registerBlock(
+        "tornado_siren", TornadoSirenBlock::new,
+        p -> p.mapColor(MapColor.COLOR_YELLOW)
+            .requiresCorrectToolForDrops()
+            .strength(3.5F, 6.0F)
+            .sound(SoundType.METAL)
+            .lightLevel(state -> state.getValue(TornadoSirenBlock.SOUNDING) ? 10 : 0)
             .noOcclusion());
 
     /** A log a tornado wrenched but couldn't tear away. */

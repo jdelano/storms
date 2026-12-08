@@ -1,0 +1,10 @@
+{
+  "variants": {
+    "sounding=false": {
+      "model": "storms:block/tornado_siren"
+    },
+    "sounding=true": {
+      "model": "storms:block/tornado_siren_sounding"
+    }
+  }
+}

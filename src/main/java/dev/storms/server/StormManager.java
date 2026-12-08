@@ -135,6 +135,13 @@ public final class StormManager {
         return s;
     }
 
+    public StormState createRainstorm(double x, double z, double heading) {
+        StormState s = StormLifecycle.createRainstorm(data.nextId(), level.getRandom().nextLong(), x, z, heading, environment);
+        data.storms.add(s);
+        data.setDirty();
+        return s;
+    }
+
     /** Creates a mature storm with a tornado already touching down at (x, z). */
     public StormState createTornado(double x, double z, double heading, EnhancedFujita rating) {
         StormState s = createStorm(x, z, heading);
@@ -277,18 +284,30 @@ public final class StormManager {
 
     private void tickLightning(StormState s) {
         StormsConfig.Server cfg = StormsConfig.SERVER;
-        if (!cfg.lightning.get() || s.intensity < 0.35) {
+        if (!cfg.lightning.get() || s.intensity < 0.35 || !s.thundery()) {
             return;
         }
         var random = level.getRandom();
         double rate = 0.011 * s.intensity * s.intensity * Math.min(1.5, s.precipitation);
+        if (s.isRainstorm()) {
+            // An ordinary thunderstorm flashes less often than a supercell.
+            rate *= 0.5;
+        }
         if (random.nextDouble() > rate) {
             return;
         }
         // Cloud-to-ground strikes cluster in and around the precipitation core.
         double[] p = new double[2];
         double scale = s.radius / 220.0;
-        s.stormPoint((40.0 + random.nextGaussian() * 70.0) * scale, (30.0 + random.nextGaussian() * 70.0) * scale, p);
+        if (s.isRainstorm()) {
+            // A rain storm's strikes come out of its cells, anywhere under the deck.
+            s.stormPoint(random.nextGaussian() * 0.35 * s.radius, random.nextGaussian() * 0.3 * s.radius, p);
+            if (s.rainAt(p[0], p[1]) < 0.3) {
+                return;
+            }
+        } else {
+            s.stormPoint((40.0 + random.nextGaussian() * 70.0) * scale, (30.0 + random.nextGaussian() * 70.0) * scale, p);
+        }
         int x = (int) Math.floor(p[0]);
         int z = (int) Math.floor(p[1]);
         if (!level.hasChunk(x >> 4, z >> 4)) {
@@ -372,11 +391,14 @@ public final class StormManager {
         return r;
     }
 
-    /** Rain intensity 0..1 from thunderstorms (not blizzards) at a ground position. */
+    /**
+     * Rain intensity 0..1 from storms that thunder at a ground position: supercells and the rain
+     * storms with lightning in them, not blizzards or rain storms that are only rain.
+     */
     public double thunderstormRainAt(double x, double z) {
         double r = 0;
         for (StormState s : data.storms) {
-            if (!s.isBlizzard()) {
+            if (s.thundery()) {
                 r = Math.max(r, s.rainAt(x, z));
             }
         }
@@ -396,7 +418,7 @@ public final class StormManager {
 
     private void trySpawnNaturally() {
         StormsConfig.Server cfg = StormsConfig.SERVER;
-        if (!cfg.naturalStorms.get() || !supportsStorms(level) || data.storms.size() >= cfg.maxStormsPerDimension.get()) {
+        if (!supportsStorms(level)) {
             return;
         }
         List<ServerPlayer> players = new ArrayList<>();
@@ -411,6 +433,20 @@ public final class StormManager {
         var random = level.getRandom();
         double chance = level.isThundering() ? cfg.spawnChanceThunder.get()
             : level.isRaining() ? cfg.spawnChanceRain.get() : cfg.spawnChanceClear.get();
+        int rainstorms = (int) data.storms.stream().filter(StormState::isRainstorm).count();
+        // Ordinary rain storms form on top of the supercells, on their own chance and with their
+        // own room: they never make tornadoes, and they take no supercell's place, so tornadoes
+        // come as often as they would without them.
+        if (cfg.naturalRainstorms.get() && rainstorms < cfg.maxStormsPerDimension.get()
+            && random.nextDouble() < chance * cfg.rainstormFrequency.get()) {
+            ServerPlayer target = players.get(random.nextInt(players.size()));
+            if (rainyClimate(target.blockPosition())) {
+                spawnRainstormNear(target);
+            }
+        }
+        if (!cfg.naturalStorms.get() || data.storms.size() - rainstorms >= cfg.maxStormsPerDimension.get()) {
+            return;
+        }
         if (random.nextDouble() >= chance) {
             return;
         }
@@ -452,6 +488,29 @@ public final class StormManager {
         double z = target.getZ() - fz * dist - fx * offset;
         StormState s = createBlizzard(x, z, heading);
         Storms.LOGGER.debug("Blizzard {} forming at {}, {} in {}", s.id, (int) x, (int) z, level.dimension().identifier());
+    }
+
+    /**
+     * A rain storm drifts in from upstream of a player, from the south-west or west like most
+     * weather, and passes over or near them.
+     */
+    private void spawnRainstormNear(ServerPlayer target) {
+        var random = level.getRandom();
+        double heading = -Math.PI / 6.0 + random.nextGaussian() * 0.5;
+        double dist = 380.0 + random.nextDouble() * 200.0;
+        double offset = (random.nextDouble() - 0.5) * 260.0;
+        double fx = Math.cos(heading);
+        double fz = Math.sin(heading);
+        double x = target.getX() - fx * dist + fz * offset;
+        double z = target.getZ() - fz * dist - fx * offset;
+        StormState s = createRainstorm(x, z, heading);
+        Storms.LOGGER.debug("Rain storm {} forming at {}, {} in {}", s.id, (int) x, (int) z, level.dimension().identifier());
+    }
+
+    /** Wherever the biome's weather falls as rain, at any temperature. */
+    private boolean rainyClimate(BlockPos pos) {
+        Biome biome = level.getBiome(pos).value();
+        return biome.getPrecipitationAt(pos, level.getSeaLevel()) == Biome.Precipitation.RAIN;
     }
 
     /** Where it snows rather than rains: snowy plains, taigas and peaks, frozen oceans. */

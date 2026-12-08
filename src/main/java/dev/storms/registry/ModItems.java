@@ -45,6 +45,8 @@ public final class ModItems {
 
     public static final DeferredItem<BlockItem> WEATHER_RADAR = ITEMS.registerSimpleBlockItem(ModBlocks.WEATHER_RADAR);
 
+    public static final DeferredItem<BlockItem> TORNADO_SIREN = ITEMS.registerSimpleBlockItem(ModBlocks.TORNADO_SIREN);
+
     private ModItems() {
     }
 }

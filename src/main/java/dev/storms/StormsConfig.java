@@ -38,6 +38,8 @@ public final class StormsConfig {
         public final ModConfigSpec.IntValue maxEF;
         public final ModConfigSpec.BooleanValue tornadoWarnings;
         public final ModConfigSpec.BooleanValue naturalBlizzards;
+        public final ModConfigSpec.BooleanValue naturalRainstorms;
+        public final ModConfigSpec.DoubleValue rainstormFrequency;
         public final ModConfigSpec.IntValue blizzardSnowDepth;
 
         public final ModConfigSpec.BooleanValue blockDamage;
@@ -65,6 +67,7 @@ public final class StormsConfig {
         public final ModConfigSpec.BooleanValue controllerTornadoes;
         public final ModConfigSpec.IntValue controllerMaxEF;
         public final ModConfigSpec.IntValue radarWarningRange;
+        public final ModConfigSpec.IntValue sirenRange;
 
         Server(ModConfigSpec.Builder b) {
             b.comment("Storm spawning and behaviour").push("storms");
@@ -96,6 +99,13 @@ public final class StormsConfig {
             naturalBlizzards = b.comment("Whether blizzards form naturally near players in snowy places. They use the same spawn chances",
                     "as supercells, which form in warmer places instead.")
                 .define("naturalBlizzards", true);
+            naturalRainstorms = b.comment("Whether ordinary rain storms form naturally near players: rain, some thunder and lightning, gusty",
+                    "wind, but no hail or tornadoes. They form on top of the supercells and don't count toward their maximum, so",
+                    "tornadoes come just as often either way.")
+                .define("naturalRainstorms", true);
+            rainstormFrequency = b.comment("How often rain storms form, relative to supercells: the supercell spawn chances above times this.",
+                    "Up to maxStormsPerDimension rain storms can be about at once.")
+                .defineInRange("rainstormFrequency", 3.0, 0.0, 50.0);
             blizzardSnowDepth = b.comment("How deep snow drifts pile up under a blizzard, in snow layers (8 layers make a full block; 0 = no",
                     "more than ordinary snowfall leaves). The gamerule maxSnowAccumulationHeight still applies to ordinary snow.")
                 .defineInRange("blizzardSnowDepth", 3, 0, 8);
@@ -159,10 +169,12 @@ public final class StormsConfig {
                 .defineInRange("controllerMaxEF", 5, 0, 5);
             b.pop();
 
-            b.comment("Weather radars").push("radar");
+            b.comment("Weather radars and tornado sirens").push("radar");
             radarWarningRange = b.comment("A weather radar warns of tornadoes within this many blocks: its front turns red and it gives off a",
                     "redstone signal, from 1 at this distance up to 15 when the tornado is on top of it.")
                 .defineInRange("radarWarningRange", 320, 16, 2048);
+            sirenRange = b.comment("A tornado siren wails while a tornado is within this many blocks. It is heard about 190 blocks away.")
+                .defineInRange("sirenRange", 320, 16, 2048);
             b.pop();
         }
 

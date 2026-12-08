@@ -1172,6 +1172,44 @@ def siren_wail():
     write_ogg("siren_wail", out * fade)
 
 
+def earthquake_rumble():
+    """
+    The ground shaking: a deep rumble felt as much as heard, a growl from the rock grinding, and
+    things rattling and creaking. Jolts come and go irregularly. Loops seamlessly.
+    """
+    sec = 10.0
+    n = int(SR * sec)
+    t = np.arange(n) / SR
+    rumble = shaped_noise(sec, lambda f: band(f, 14, 80, 2.0) / f ** 0.3, 61)
+    growl = shaped_noise(sec, lambda f: band(f, 70, 420, 1.5) / f ** 0.5, 62)
+    # Jolts: slow, irregular surges in strength (whole cycles, so the loop is seamless).
+    jolts = 0.65 + 0.2 * lfo(sec, 3, 0.7) + 0.1 * lfo(sec, 7, 2.1) + 0.05 * lfo(sec, 13, 0.3)
+    sig = 1.0 * rumble * jolts + 0.45 * growl * jolts ** 2
+    # Rattling and creaking: short knocks scattered through the loop.
+    r = np.random.default_rng(63)
+    knock = shaped_noise(0.05, lambda f: band(f, 500, 3500, 1.0), 64)
+    env = np.exp(-np.arange(len(knock)) / (SR * 0.008))
+    for _ in range(int(sec * 14)):
+        pos = r.integers(0, n - len(knock))
+        sig[pos:pos + len(knock)] += 0.25 * knock * env * r.uniform(0.2, 1.0) * jolts[pos]
+    write_ogg("earthquake_rumble", sig)
+
+
+def tsunami_roar():
+    """
+    A tsunami coming in: the roar of a wall of broken water, deeper and steadier than surf,
+    with the hiss of foam and surges as it smashes into things. Loops seamlessly.
+    """
+    sec = 12.0
+    rumble = shaped_noise(sec, lambda f: band(f, 25, 160, 1.5) / f ** 0.4, 71)
+    roar = shaped_noise(sec, lambda f: band(f, 120, 1600, 1.2) / f ** 0.3, 72)
+    hiss = shaped_noise(sec, lambda f: band(f, 2000, 9000, 1.0), 73)
+    surge = 0.75 + 0.15 * lfo(sec, 2, 0.4) + 0.1 * lfo(sec, 5, 1.9)
+    churn = 0.85 + 0.15 * lfo(sec, 31, 0.2) * lfo(sec, 4, 1.1)
+    sig = (0.9 * rumble + 0.8 * roar * churn + 0.3 * hiss * (0.6 + 0.4 * lfo(sec, 6, 0.8))) * surge
+    write_ogg("tsunami_roar", sig)
+
+
 def main():
     for d in (TEX, PARTICLES, SOUNDS):
         os.makedirs(d, exist_ok=True)
@@ -1202,6 +1240,8 @@ def main():
     debris_impact(1)
     debris_impact(2)
     siren_wail()
+    earthquake_rumble()
+    tsunami_roar()
     print("assets generated")
 
 

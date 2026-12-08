@@ -1,15 +1,20 @@
 package dev.storms.command;
 
 import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.arguments.DoubleArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.exceptions.SimpleCommandExceptionType;
 import dev.storms.physics.EnhancedFujita;
+import dev.storms.server.FloodManager;
+import dev.storms.server.QuakeManager;
 import dev.storms.server.StormManager;
+import dev.storms.sim.Earthquake;
 import dev.storms.sim.StormLifecycle;
 import dev.storms.sim.StormState;
 import dev.storms.sim.TornadoState;
+import dev.storms.sim.Tsunami;
 import java.util.Locale;
 import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandSourceStack;
@@ -29,6 +34,8 @@ import net.minecraft.world.phys.Vec3;
  * /storms rainstorm [location]                    start an ordinary rain storm (default: just upwind, heading your way)
  * /storms sandstorm [location]                    start a sand storm (default: a few hundred blocks off, heading your way)
  * /storms hurricane [1..5|random] [location]      start a hurricane (default: out to sea, or south-east, heading your way)
+ * /storms earthquake &lt;magnitude&gt; [location]      an earthquake, 1.0 to 10.0 (default: just in front of you, its fault across your view)
+ * /storms tsunami [height] [location]             send a tsunami ashore (default: 8 blocks high, from out to sea)
  * /storms list                                    list storms in this dimension
  * /storms info                                    details of the nearest tornado
  * /storms wind                                    wind speed where you stand
@@ -41,6 +48,7 @@ public final class StormsCommand {
     private static final SimpleCommandExceptionType NOT_HERE = new SimpleCommandExceptionType(Component.translatable("storms.command.not_here"));
     private static final SimpleCommandExceptionType BAD_RATING = new SimpleCommandExceptionType(Component.translatable("storms.command.bad_rating"));
     private static final SimpleCommandExceptionType BAD_CATEGORY = new SimpleCommandExceptionType(Component.translatable("storms.command.bad_category"));
+    private static final SimpleCommandExceptionType NO_SEA = new SimpleCommandExceptionType(Component.translatable("storms.command.no_sea"));
 
     private StormsCommand() {
     }
@@ -86,6 +94,19 @@ public final class StormsCommand {
                     .executes(c -> hurricane(c, StringArgumentType.getString(c, "category"), null))
                     .then(Commands.argument("location", Vec3Argument.vec3())
                         .executes(c -> hurricane(c, StringArgumentType.getString(c, "category"), Vec3Argument.getVec3(c, "location"))))))
+            .then(Commands.literal("earthquake")
+                .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+                .then(Commands.argument("magnitude", DoubleArgumentType.doubleArg(Earthquake.MIN_MAGNITUDE, Earthquake.MAX_MAGNITUDE))
+                    .executes(c -> earthquake(c, DoubleArgumentType.getDouble(c, "magnitude"), null))
+                    .then(Commands.argument("location", Vec3Argument.vec3())
+                        .executes(c -> earthquake(c, DoubleArgumentType.getDouble(c, "magnitude"), Vec3Argument.getVec3(c, "location"))))))
+            .then(Commands.literal("tsunami")
+                .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+                .executes(c -> tsunami(c, 8.0, null))
+                .then(Commands.argument("height", DoubleArgumentType.doubleArg(0.5, Tsunami.MAX_HEIGHT))
+                    .executes(c -> tsunami(c, DoubleArgumentType.getDouble(c, "height"), null))
+                    .then(Commands.argument("location", Vec3Argument.vec3())
+                        .executes(c -> tsunami(c, DoubleArgumentType.getDouble(c, "height"), Vec3Argument.getVec3(c, "location"))))))
             .then(Commands.literal("dissipate")
                 .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
                 .executes(StormsCommand::dissipate))
@@ -251,13 +272,78 @@ public final class StormsCommand {
         return 1;
     }
 
+    private static int earthquake(CommandContext<CommandSourceStack> c, double magnitude, Vec3 location) throws CommandSyntaxException {
+        CommandSourceStack source = c.getSource();
+        manager(source);
+        QuakeManager quakes = QuakeManager.get(source.getLevel());
+        Vec3 origin = source.getPosition();
+        Vec3 at = location;
+        double strike;
+        if (at == null) {
+            // In front of whoever ran it, with the fault running across their view: close enough
+            // to watch the ground split open, far enough not to fall in.
+            Vec3 look = Vec3.directionFromRotation(0, source.getRotation().y);
+            double away = 30.0 + 3.0 * new Earthquake(0, 0, 0, 0, magnitude, 0).maxHalfWidth();
+            at = origin.add(look.x * away, 0, look.z * away);
+            strike = Math.atan2(look.z, look.x) + Math.PI / 2.0;
+        } else {
+            strike = source.getLevel().getRandom().nextDouble() * Math.PI;
+        }
+        Earthquake q = quakes.startEarthquake(at.x, at.z, magnitude, strike, false);
+        final Vec3 where = at;
+        source.sendSuccess(() -> Component.translatable("storms.command.earthquake",
+            String.format(Locale.ROOT, "%.1f", q.magnitude), (int) where.x, (int) where.z,
+            (int) Math.round(q.faultLength()),
+            Component.translatable("storms.quake.mmi." + Earthquake.roman(Earthquake.faultIntensity(q.magnitude)))), true);
+        return 1;
+    }
+
+    private static int tsunami(CommandContext<CommandSourceStack> c, double height, Vec3 location) throws CommandSyntaxException {
+        CommandSourceStack source = c.getSource();
+        StormManager manager = manager(source);
+        Vec3 origin = source.getPosition();
+        Vec3 at = location;
+        if (at == null) {
+            double bearing = manager.openSeaBearing(origin.x, origin.z);
+            if (Double.isNaN(bearing)) {
+                throw NO_SEA.create();
+            }
+            at = origin.add(Math.cos(bearing) * Tsunami.REFERENCE_DISTANCE, 0, Math.sin(bearing) * Tsunami.REFERENCE_DISTANCE);
+        }
+        Tsunami t = QuakeManager.get(source.getLevel()).startTsunami(at.x, at.z, height);
+        final Vec3 where = at;
+        int seconds = (int) Math.round(Math.hypot(origin.x - where.x, origin.z - where.z) / Tsunami.SPEED / 20.0);
+        source.sendSuccess(() -> Component.translatable("storms.command.tsunami",
+            String.format(Locale.ROOT, "%.0f", t.height), (int) where.x, (int) where.z, seconds), true);
+        return 1;
+    }
+
     private static int list(CommandContext<CommandSourceStack> c) throws CommandSyntaxException {
         CommandSourceStack source = c.getSource();
         StormManager manager = manager(source);
-        if (manager.storms().isEmpty()) {
+        QuakeManager quakes = QuakeManager.get(source.getLevel());
+        int flooded = FloodManager.get(source.getLevel()).floodedBlocks();
+        if (manager.storms().isEmpty() && quakes.quakes().isEmpty() && quakes.tsunamis().isEmpty() && flooded == 0) {
             throw NO_STORMS.create();
         }
         Vec3 p = source.getPosition();
+        for (Earthquake q : quakes.quakes()) {
+            int dist = (int) Math.hypot(q.x - p.x, q.z - p.z);
+            String dir = StormManager.compass(q.x - p.x, q.z - p.z);
+            source.sendSuccess(() -> Component.translatable("storms.command.list.earthquake", q.id,
+                String.format(Locale.ROOT, "%.1f", q.magnitude), dist, Component.translatable("storms.compass." + dir),
+                Component.translatable("storms.quake.mmi." + Earthquake.roman(q.intensityAt(p.x, p.z)))), false);
+        }
+        for (Tsunami t : quakes.tsunamis()) {
+            int dist = (int) Math.hypot(t.x - p.x, t.z - p.z);
+            String dir = StormManager.compass(t.x - p.x, t.z - p.z);
+            source.sendSuccess(() -> Component.translatable("storms.command.list.tsunami", t.id,
+                String.format(Locale.ROOT, "%.0f", t.height), dist, Component.translatable("storms.compass." + dir),
+                (int) Math.round(t.frontDistance())), false);
+        }
+        if (flooded > 0) {
+            source.sendSuccess(() -> Component.translatable("storms.command.list.flood", flooded), false);
+        }
         for (StormState s : manager.storms()) {
             int dist = (int) Math.hypot(s.x - p.x, s.z - p.z);
             String dir = StormManager.compass(s.x - p.x, s.z - p.z);
@@ -276,7 +362,7 @@ public final class StormsCommand {
             source.sendSuccess(() -> Component.translatable("storms.command.list.entry", s.id,
                 s.phase.name().toLowerCase(Locale.ROOT), dist, Component.translatable("storms.compass." + dir), tornado), false);
         }
-        return manager.storms().size();
+        return manager.storms().size() + quakes.quakes().size() + quakes.tsunamis().size();
     }
 
     private static String ratingName(TornadoState t) {
@@ -346,8 +432,10 @@ public final class StormsCommand {
 
     private static int clear(CommandContext<CommandSourceStack> c) throws CommandSyntaxException {
         StormManager manager = manager(c.getSource());
-        int n = manager.storms().size();
+        QuakeManager quakes = QuakeManager.get(c.getSource().getLevel());
+        int n = manager.storms().size() + quakes.quakes().size() + quakes.tsunamis().size();
         manager.clear();
+        quakes.clear();
         c.getSource().sendSuccess(() -> Component.translatable("storms.command.clear", n), true);
         return n;
     }

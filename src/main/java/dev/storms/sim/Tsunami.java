@@ -1,0 +1,147 @@
+package dev.storms.sim;
+
+import dev.storms.physics.Noise;
+
+/**
+ * A tsunami: a series of long waves spreading out from where the sea floor moved. Out at sea it
+ * is barely noticeable; on reaching the coast the sea keeps rising, for many seconds, well above
+ * the highest tide, pours inland, holds there, drains back out, and does it all again with a
+ * smaller second wave.
+ *
+ * <p>Here the wave travels at 12 blocks a second, about how fast a real one comes ashore, and
+ * spreads in a ring from its source. Its height is given where it comes ashore about
+ * {@link #REFERENCE_DISTANCE} blocks from the source; further out it is lower, as the ring
+ * stretches it thinner.
+ */
+public final class Tsunami {
+    /** Blocks per tick. */
+    public static final double SPEED = 0.6;
+    public static final double MAX_HEIGHT = 30.0;
+    public static final double REFERENCE_DISTANCE = 400.0;
+    /** Height of the second wave, relative to the first. */
+    public static final double SECOND_WAVE = 0.55;
+
+    public int id;
+    public long seed;
+    /** Where it started: over the earthquake's fault, out at sea. */
+    public double x;
+    public double z;
+    /** Height above sea level where it comes ashore, blocks. */
+    public double height;
+    /** Ticks since it started. */
+    public int age;
+
+    public Tsunami() {
+    }
+
+    public Tsunami(int id, long seed, double x, double z, double height) {
+        this.id = id;
+        this.seed = seed;
+        this.x = x;
+        this.z = z;
+        this.height = Noise.clamp(height, 0.5, MAX_HEIGHT);
+    }
+
+    public Tsunami copy() {
+        Tsunami t = new Tsunami(id, seed, x, z, height);
+        t.age = age;
+        return t;
+    }
+
+    /**
+     * Height of the tsunami an earthquake of this magnitude sends ashore: a couple of blocks at
+     * 7, a wall of water at 9 and above. Below 6.5 there isn't one.
+     */
+    public static double heightFor(double magnitude) {
+        if (magnitude < Earthquake.RUPTURE_MAGNITUDE) {
+            return 0.0;
+        }
+        return Noise.clamp(2.0 * Math.pow(10.0, 0.5 * (magnitude - 7.0)), 0.5, MAX_HEIGHT);
+    }
+
+    public double riseSeconds() {
+        return 4.0;
+    }
+
+    public double holdSeconds() {
+        return 10.0 + 0.4 * height;
+    }
+
+    public double recedeSeconds() {
+        return 18.0 + 0.5 * height;
+    }
+
+    /** When the second wave arrives, seconds after the first. */
+    public double secondWaveSeconds() {
+        return riseSeconds() + holdSeconds() + recedeSeconds() + 10.0;
+    }
+
+    /** From the first wave arriving at a place to the sea being back to normal there, ticks. */
+    public int passTicks() {
+        double second = riseSeconds() + 0.6 * holdSeconds() + 0.7 * recedeSeconds();
+        return (int) Math.ceil((secondWaveSeconds() + second) * 20.0);
+    }
+
+    /** Height of the waves {@code distance} blocks from the source, blocks. */
+    public double heightAt(double distance) {
+        return height * Noise.clamp(Math.sqrt(REFERENCE_DISTANCE / Math.max(distance, 1.0)), 0.45, 1.0);
+    }
+
+    /**
+     * The shape of the waves at one place, 0..1 of their height, {@code t} seconds after the first
+     * arrives: it rises quickly, holds, drains away, and then comes the second wave.
+     */
+    public double pulse(double t) {
+        if (t <= 0) {
+            return 0.0;
+        }
+        double first = shape(t, riseSeconds(), holdSeconds(), recedeSeconds());
+        double t2 = t - secondWaveSeconds();
+        double second = t2 <= 0 ? 0.0
+            : SECOND_WAVE * shape(t2, riseSeconds(), 0.6 * holdSeconds(), 0.7 * recedeSeconds());
+        return Math.max(first, second);
+    }
+
+    private static double shape(double t, double rise, double hold, double recede) {
+        if (t < rise) {
+            return Noise.smoothstep(0.0, rise, t);
+        }
+        if (t < rise + hold) {
+            return 1.0;
+        }
+        double u = (t - rise - hold) / recede;
+        return u >= 1.0 ? 0.0 : 0.5 + 0.5 * Math.cos(Math.PI * u);
+    }
+
+    /** Seconds since the first wave reached a point {@code distance} blocks from the source. */
+    public double secondsSinceArrival(double distance, double ageTicks) {
+        return (ageTicks - distance / SPEED) / 20.0;
+    }
+
+    /** How far above sea level the tsunami has raised the water at a point now, blocks. */
+    public double riseAt(double px, double pz) {
+        double d = Math.hypot(px - x, pz - z);
+        return heightAt(d) * pulse(secondsSinceArrival(d, age));
+    }
+
+    /**
+     * Whether the water is rushing in (+1), pouring back out to sea (−1) or slack (0) at a
+     * point now: the rate the sea is rising there, scaled.
+     */
+    public double flowAt(double px, double pz) {
+        double d = Math.hypot(px - x, pz - z);
+        double t = secondsSinceArrival(d, age);
+        double rate = (pulse(t + 0.25) - pulse(t - 0.25)) / 0.5;
+        return Noise.clamp(rate * 12.0, -1.0, 1.0);
+    }
+
+    /** Distance the leading wave has travelled from the source, blocks. */
+    public double frontDistance() {
+        return age * SPEED;
+    }
+
+    /** Whether the waves have been and gone at a point {@code distance} blocks from the source. */
+    public boolean passed(double distance) {
+        return age > distance / SPEED + passTicks();
+    }
+}

@@ -11,6 +11,8 @@ import net.minecraft.world.level.block.Block;
 public final class ModTags {
     /** Blocks tornadoes never remove. */
     public static final TagKey<Block> TORNADO_PROOF = TagKey.create(Registries.BLOCK, Identifier.fromNamespaceAndPath(Storms.MODID, "tornado_proof"));
+    /** Blocks earthquakes never shake down or cut through, and floods never wash away. */
+    public static final TagKey<Block> QUAKE_PROOF = block("quake_proof");
     /** Wooden blocks: when a tornado tears one away, the solid wood it was attached to can be twisted. */
     public static final TagKey<Block> WOOD_FRAME = block("wood_frame");
     /** Blocks a tornado twists into twisted logs. */

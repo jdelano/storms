@@ -589,7 +589,7 @@ public final class StormManager {
     private void spawnHurricaneNear(ServerPlayer target) {
         var random = level.getRandom();
         double[] seaward = new double[2];
-        if (!coastal(target.getX(), target.getZ(), seaward)) {
+        if (!coastal(target.getX(), target.getZ(), seaward, this::warmSea)) {
             return;
         }
         double bearing = Math.atan2(seaward[1], seaward[0]);
@@ -621,7 +621,21 @@ public final class StormManager {
      */
     public double seawardBearing(double x, double z) {
         double[] seaward = new double[2];
-        return coastal(x, z, seaward) ? Math.atan2(seaward[1], seaward[0]) : Double.NaN;
+        return coastal(x, z, seaward, this::warmSea) ? Math.atan2(seaward[1], seaward[0]) : Double.NaN;
+    }
+
+    /**
+     * Like {@link #seawardBearing}, but any ocean counts, frozen or not: where a tsunami would
+     * come from.
+     */
+    public double openSeaBearing(double x, double z) {
+        double[] seaward = new double[2];
+        return coastal(x, z, seaward, this::openSea) ? Math.atan2(seaward[1], seaward[0]) : Double.NaN;
+    }
+
+    /** Whether a position is out at sea: an ocean biome, frozen or not. */
+    public boolean isOpenSea(double x, double z) {
+        return openSea(BlockPos.containing(x, level.getSeaLevel(), z));
     }
 
     /**
@@ -629,15 +643,15 @@ public final class StormManager {
      * sampled in rings 96, 240 and 480 blocks around it is warm enough sea for a hurricane. If so,
      * {@code seaward} is set to the mean direction of the sea (not normalised).
      */
-    private boolean coastal(double x, double z, double[] seaward) {
+    private boolean coastal(double x, double z, double[] seaward, java.util.function.Predicate<BlockPos> sea) {
         int[] rings = {96, 240, 480};
         int[] counts = {8, 12, 16};
         int samples = 1;
-        int sea = 0;
+        int seaCount = 0;
         double sx = 0;
         double sz = 0;
-        if (warmSea(BlockPos.containing(x, level.getSeaLevel(), z))) {
-            sea++;
+        if (sea.test(BlockPos.containing(x, level.getSeaLevel(), z))) {
+            seaCount++;
         }
         for (int ring = 0; ring < rings.length; ring++) {
             for (int i = 0; i < counts[ring]; i++) {
@@ -645,14 +659,14 @@ public final class StormManager {
                 double cx = Math.cos(ang);
                 double cz = Math.sin(ang);
                 samples++;
-                if (warmSea(BlockPos.containing(x + cx * rings[ring], level.getSeaLevel(), z + cz * rings[ring]))) {
-                    sea++;
+                if (sea.test(BlockPos.containing(x + cx * rings[ring], level.getSeaLevel(), z + cz * rings[ring]))) {
+                    seaCount++;
                     sx += cx;
                     sz += cz;
                 }
             }
         }
-        if (sea * 6 < samples) {
+        if (seaCount * 6 < samples) {
             return false;
         }
         if (sx * sx + sz * sz < 1e-6) {
@@ -664,6 +678,12 @@ public final class StormManager {
         seaward[0] = sx;
         seaward[1] = sz;
         return true;
+    }
+
+    /** Any ocean. */
+    private boolean openSea(BlockPos pos) {
+        var biome = level.getBiome(pos);
+        return biome.is(BiomeTags.IS_OCEAN) || biome.is(BiomeTags.IS_DEEP_OCEAN);
     }
 
     /** Open ocean that doesn't freeze: where hurricanes form and what keeps them going. */

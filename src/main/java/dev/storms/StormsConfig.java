@@ -73,6 +73,21 @@ public final class StormsConfig {
         public final ModConfigSpec.IntValue radarWarningRange;
         public final ModConfigSpec.IntValue sirenRange;
 
+        public final ModConfigSpec.BooleanValue naturalEarthquakes;
+        public final ModConfigSpec.DoubleValue earthquakeFrequency;
+        public final ModConfigSpec.DoubleValue maxNaturalMagnitude;
+        public final ModConfigSpec.BooleanValue faultRupture;
+        public final ModConfigSpec.BooleanValue earthquakeDamage;
+        public final ModConfigSpec.BooleanValue aftershocks;
+        public final ModConfigSpec.IntValue quakeBlocksPerTick;
+
+        public final ModConfigSpec.BooleanValue tsunamis;
+        public final ModConfigSpec.DoubleValue tsunamiMinMagnitude;
+        public final ModConfigSpec.BooleanValue tsunamiDamage;
+        public final ModConfigSpec.BooleanValue stormSurge;
+        public final ModConfigSpec.IntValue floodRadius;
+        public final ModConfigSpec.IntValue floodBlocksPerTick;
+
         Server(ModConfigSpec.Builder b) {
             b.comment("Storm spawning and behaviour").push("storms");
             naturalStorms = b.comment("Whether supercell thunderstorms form naturally near players.")
@@ -193,6 +208,47 @@ public final class StormsConfig {
                 .defineInRange("radarWarningRange", 320, 16, 2048);
             sirenRange = b.comment("A tornado siren wails while a tornado is within this many blocks. It is heard about 190 blocks away.")
                 .defineInRange("sirenRange", 320, 16, 2048);
+            b.pop();
+
+            b.comment("Earthquakes").push("earthquakes");
+            naturalEarthquakes = b.comment("Whether earthquakes strike naturally near players. Most are small enough only to rattle things.")
+                .define("naturalEarthquakes", true);
+            earthquakeFrequency = b.comment("How many earthquakes of magnitude 3 or more strike near each player in an average Minecraft day.",
+                    "Bigger ones are rarer, as in the real world: each step up in magnitude is about eight times rarer.")
+                .defineInRange("earthquakeFrequency", 1.0, 0.0, 100.0);
+            maxNaturalMagnitude = b.comment("The biggest earthquake that strikes naturally. From 6.5 the ground splits open along the fault, and",
+                    "a quake near the sea sends a tsunami ashore. /storms earthquake can make any magnitude up to 10.")
+                .defineInRange("maxNaturalMagnitude", 7.0, 1.0, 10.0);
+            faultRupture = b.comment("Earthquakes of magnitude 6.5 and up tear the ground open along their fault: a crack at 7, a chasm at 8,",
+                    "a gorge at 9 and a bottomless abyss at 10. The blocks along it fall in.")
+                .define("faultRupture", true);
+            earthquakeDamage = b.comment("Strong shaking near players brings down blocks with nothing under them (ceilings, roofs, bridges,",
+                    "overhangs and cave roofs) and breaks glass. Wood gives way from about intensity VIII, stone from IX. Blocks",
+                    "with block entities (chests, furnaces, signs...) are never shaken down.")
+                .define("earthquakeDamage", true);
+            aftershocks = b.comment("Earthquakes of magnitude 5 and up are followed by a few smaller aftershocks along the same fault.")
+                .define("aftershocks", true);
+            quakeBlocksPerTick = b.comment("The most blocks an opening chasm removes per tick (performance vs. how fast it deepens).")
+                .defineInRange("quakeBlocksPerTick", 6000, 100, 100000);
+            b.pop();
+
+            b.comment("Tsunamis and storm surge").push("flooding");
+            tsunamis = b.comment("Earthquakes in or near the sea send a tsunami ashore: the sea rises over the land, pours inland, holds,",
+                    "and drains back out, twice.")
+                .define("tsunamis", true);
+            tsunamiMinMagnitude = b.comment("The smallest earthquake that makes a tsunami.")
+                .defineInRange("tsunamiMinMagnitude", 6.5, 5.0, 10.0);
+            tsunamiDamage = b.comment("A tsunami tears weak blocks out of its way: leaves, plants, glass, fences, doors and wooden walls, and",
+                    "stone too if it is tall enough.")
+                .define("tsunamiDamage", true);
+            stormSurge = b.comment("A hurricane coming ashore piles the sea up over low-lying coasts: a couple of blocks for a category 1,",
+                    "six or seven for a category 5, highest on its right-hand side.")
+                .define("stormSurge", true);
+            floodRadius = b.comment("Tsunamis and storm surge flood the land this many blocks around each player. The water drains away",
+                    "again afterwards, or when players leave.")
+                .defineInRange("floodRadius", 80, 16, 256);
+            floodBlocksPerTick = b.comment("The most water blocks flooding places or drains per tick (performance vs. how fast the water moves).")
+                .defineInRange("floodBlocksPerTick", 2500, 50, 50000);
             b.pop();
         }
 

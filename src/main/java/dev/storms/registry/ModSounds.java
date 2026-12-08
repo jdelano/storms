@@ -15,6 +15,8 @@ public final class ModSounds {
     public static final DeferredHolder<SoundEvent, SoundEvent> HAIL = register("storm.hail");
     public static final DeferredHolder<SoundEvent, SoundEvent> DEBRIS_IMPACT = register("debris.impact");
     public static final DeferredHolder<SoundEvent, SoundEvent> SIREN_WAIL = register("siren.wail");
+    public static final DeferredHolder<SoundEvent, SoundEvent> EARTHQUAKE_RUMBLE = register("earthquake.rumble");
+    public static final DeferredHolder<SoundEvent, SoundEvent> TSUNAMI_ROAR = register("tsunami.roar");
 
     private static DeferredHolder<SoundEvent, SoundEvent> register(String name) {
         return SOUNDS.register(name, () -> SoundEvent.createVariableRangeEvent(Identifier.fromNamespaceAndPath(Storms.MODID, name)));

@@ -1,0 +1,559 @@
+package dev.storms.server;
+
+import dev.storms.StormsConfig;
+import dev.storms.physics.Noise;
+import dev.storms.registry.ModTags;
+import dev.storms.sim.StormState;
+import dev.storms.sim.StormSurge;
+import dev.storms.sim.Tsunami;
+import it.unimi.dsi.fastutil.ints.IntArrayFIFOQueue;
+import it.unimi.dsi.fastutil.longs.Long2DoubleOpenHashMap;
+import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
+import it.unimi.dsi.fastutil.longs.LongArrayFIFOQueue;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.WeakHashMap;
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.tags.BiomeTags;
+import net.minecraft.tags.BlockTags;
+import net.minecraft.util.RandomSource;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.DoorBlock;
+import net.minecraft.world.level.block.LiquidBlockContainer;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.material.FluidState;
+import net.minecraft.tags.FluidTags;
+import net.neoforged.neoforge.common.Tags;
+import org.jetbrains.annotations.Nullable;
+
+/**
+ * Floods low-lying land with real water when the sea rises: the storm surge of a hurricane
+ * coming ashore, and tsunamis. Around each player it works out how high the sea stands now along
+ * the coast, and spreads water inland from the open sea over everything below that level that the
+ * water can reach (through doorways, under trees, up rivers), losing a block of height every 20
+ * blocks inland as the ground slows it. As the sea falls again the water drains away, and every
+ * block a flood placed is remembered, so none of it is left behind.
+ *
+ * <p>The water is ordinary water, so it spills over the flood's edges and runs downhill like any
+ * other; but the water blocks a flood placed never make new water sources, so nothing it spills
+ * stays behind after it drains.
+ */
+public final class FloodManager {
+    private static final Map<ServerLevel, FloodManager> MANAGERS = new WeakHashMap<>();
+    /** Height the flood loses per block it runs inland. */
+    static final double LOSS = 0.05;
+    /** How far below sea level a flood fills hollows in the land it runs over. */
+    private static final int HOLLOW_DEPTH = 6;
+    /** Width of the band at the edge of the flooded area over which the flood level falls away. */
+    private static final int EDGE = 20;
+    private static final int COLUMNS_PER_TICK = 3000;
+    private static final int DRAIN_CHECKS_PER_TICK = 12000;
+    private static final int NONE = Integer.MIN_VALUE;
+
+    private final ServerLevel level;
+    private final FloodSavedData data;
+    private final int seaLevel;
+
+    // The current sweep outward from the sea.
+    private final LongArrayFIFOQueue queue = new LongArrayFIFOQueue();
+    private final IntArrayFIFOQueue queueInland = new IntArrayFIFOQueue();
+    private final LongOpenHashSet seen = new LongOpenHashSet();
+    /** Columns' distance inland from the sea in the last finished sweep, and in this one. */
+    private Long2IntOpenHashMap inland = new Long2IntOpenHashMap();
+    private Long2IntOpenHashMap inlandNext = new Long2IntOpenHashMap();
+    private boolean sweeping;
+
+    // What raises the sea, sampled on a 4-block grid and refreshed every few ticks.
+    private final Long2DoubleOpenHashMap riseCache = new Long2DoubleOpenHashMap();
+    private final Long2DoubleOpenHashMap tsunamiCache = new Long2DoubleOpenHashMap();
+    private List<StormState> hurricanes = List.of();
+    private List<Tsunami> tsunamis = List.of();
+    private final List<Anchor> anchors = new ArrayList<>();
+    private final Map<UUID, double[]> seaward = new HashMap<>();
+
+    // Draining.
+    private long[] drainList = new long[0];
+    private int drainCursor;
+    private int budget;
+    private int radius;
+    private boolean changed;
+
+    /** A player the flood is worked out around, and which way the open sea is from them. */
+    private record Anchor(double x, double z, double seaX, double seaZ) {
+    }
+
+    private FloodManager(ServerLevel level) {
+        this.level = level;
+        this.data = level.getDataStorage().computeIfAbsent(FloodSavedData.TYPE);
+        this.seaLevel = level.getSeaLevel();
+        inland.defaultReturnValue(-1);
+        inlandNext.defaultReturnValue(-1);
+        riseCache.defaultReturnValue(Double.NaN);
+        tsunamiCache.defaultReturnValue(Double.NaN);
+    }
+
+    public static FloodManager get(ServerLevel level) {
+        return MANAGERS.computeIfAbsent(level, FloodManager::new);
+    }
+
+    public static @Nullable FloodManager existing(ServerLevel level) {
+        return MANAGERS.get(level);
+    }
+
+    public static void forget(ServerLevel level) {
+        MANAGERS.remove(level);
+    }
+
+    /** Whether a flood placed the water at this position. */
+    public static boolean isFloodWater(ServerLevel level, BlockPos pos) {
+        FloodManager m = MANAGERS.get(level);
+        return m != null && !m.data.placed.isEmpty() && m.data.placed.contains(pos.asLong());
+    }
+
+    /** How many water blocks floods have placed and not yet drained. */
+    public int floodedBlocks() {
+        return data.placed.size();
+    }
+
+    /** The highest level the sea is raised to anywhere near (x, z) right now, blocks above sea level. */
+    public double riseAt(int x, int z) {
+        return rise(x, z);
+    }
+
+    public void tick() {
+        StormsConfig.Server cfg = StormsConfig.SERVER;
+        List<StormState> h = new ArrayList<>();
+        if (cfg.stormSurge.get()) {
+            StormManager storms = StormManager.existing(level);
+            if (storms != null) {
+                for (StormState s : storms.storms()) {
+                    if (s.isHurricane()) {
+                        h.add(s);
+                    }
+                }
+            }
+        }
+        hurricanes = h;
+        QuakeManager quakes = QuakeManager.existing(level);
+        tsunamis = quakes == null ? List.of() : quakes.tsunamis();
+        boolean active = !hurricanes.isEmpty() || !tsunamis.isEmpty();
+        if (!active && data.placed.isEmpty()) {
+            sweeping = false;
+            return;
+        }
+        radius = cfg.floodRadius.get();
+        budget = cfg.floodBlocksPerTick.get();
+        updateAnchors();
+        if ((level.getGameTime() & 3) == 0) {
+            riseCache.clear();
+            tsunamiCache.clear();
+        }
+        if (active && !anchors.isEmpty()) {
+            sweep();
+        } else {
+            sweeping = false;
+            inland.clear();
+            inlandNext.clear();
+        }
+        drain(active);
+        if (changed && level.getGameTime() % 100 == 0) {
+            data.setDirty();
+            changed = false;
+        }
+    }
+
+    private void updateAnchors() {
+        anchors.clear();
+        boolean needSea = !hurricanes.isEmpty();
+        long now = level.getGameTime();
+        for (ServerPlayer p : level.players()) {
+            if (p.isSpectator()) {
+                continue;
+            }
+            double sx = 0;
+            double sz = 0;
+            if (needSea) {
+                double[] cached = seaward.get(p.getUUID());
+                if (cached == null || now - (long) cached[2] > 200 || Math.hypot(cached[3] - p.getX(), cached[4] - p.getZ()) > 64) {
+                    double bearing = StormManager.get(level).openSeaBearing(p.getX(), p.getZ());
+                    cached = Double.isNaN(bearing)
+                        ? new double[]{0, 0, now, p.getX(), p.getZ()}
+                        : new double[]{Math.cos(bearing), Math.sin(bearing), now, p.getX(), p.getZ()};
+                    seaward.put(p.getUUID(), cached);
+                }
+                sx = cached[0];
+                sz = cached[1];
+            }
+            anchors.add(new Anchor(p.getX(), p.getZ(), sx, sz));
+        }
+    }
+
+    private @Nullable Anchor nearest(double x, double z) {
+        Anchor best = null;
+        double bestD = Double.MAX_VALUE;
+        for (Anchor a : anchors) {
+            double dx = a.x - x;
+            double dz = a.z - z;
+            double d = dx * dx + dz * dz;
+            if (d < bestD) {
+                bestD = d;
+                best = a;
+            }
+        }
+        return best;
+    }
+
+    private static long column(int x, int z) {
+        return ((long) x << 32) | (z & 0xFFFFFFFFL);
+    }
+
+    private static int columnX(long c) {
+        return (int) (c >> 32);
+    }
+
+    private static int columnZ(long c) {
+        return (int) c;
+    }
+
+    // ------------------------------------------------------------------------------------------
+    // How high the sea is
+
+    /** Height the sea is raised to near (x, z), blocks above sea level: the higher of surge and tsunami. */
+    private double rise(int x, int z) {
+        long cell = column(x >> 2, z >> 2);
+        double v = riseCache.get(cell);
+        if (!Double.isNaN(v)) {
+            return v;
+        }
+        double cx = (x & ~3) + 2.0;
+        double cz = (z & ~3) + 2.0;
+        double tsunami = 0;
+        for (Tsunami t : tsunamis) {
+            tsunami = Math.max(tsunami, t.riseAt(cx, cz));
+        }
+        double best = tsunami;
+        if (!hurricanes.isEmpty()) {
+            Anchor a = nearest(cx, cz);
+            double sx = a == null ? 0 : a.seaX;
+            double sz = a == null ? 0 : a.seaZ;
+            for (StormState s : hurricanes) {
+                best = Math.max(best, StormSurge.at(s, cx, cz, sx, sz));
+            }
+        }
+        riseCache.put(cell, best);
+        tsunamiCache.put(cell, tsunami);
+        return best;
+    }
+
+    private double tsunamiRise(int x, int z) {
+        rise(x, z);
+        double v = tsunamiCache.get(column(x >> 2, z >> 2));
+        return Double.isNaN(v) ? 0.0 : v;
+    }
+
+    /**
+     * The highest block the flood fills at a column {@code inland} blocks from the sea, or
+     * {@link #NONE} if it doesn't reach that far or is outside the flooded area round players.
+     */
+    private int floodTop(int x, int z, int inlandDist) {
+        Anchor a = nearest(x + 0.5, z + 0.5);
+        if (a == null) {
+            return NONE;
+        }
+        double r = Math.hypot(a.x - (x + 0.5), a.z - (z + 0.5));
+        if (r > radius) {
+            return NONE;
+        }
+        double fade = Math.max(0.0, r - (radius - EDGE)) * 0.35;
+        double height = rise(x, z) - LOSS * inlandDist - fade;
+        if (height < 1.0) {
+            return NONE;
+        }
+        return seaLevel - 1 + (int) Math.floor(height);
+    }
+
+    // ------------------------------------------------------------------------------------------
+    // Spreading inland
+
+    /** Open sea at the surface: where a flood starts from. */
+    private boolean isSeaSurface(int x, int z, BlockPos.MutableBlockPos pos) {
+        pos.set(x, seaLevel - 1, z);
+        BlockState state = level.getBlockState(pos);
+        FluidState fluid = state.getFluidState();
+        return fluid.is(FluidTags.WATER) && fluid.isSource() && !data.placed.contains(pos.asLong());
+    }
+
+    private void startSweep() {
+        seen.clear();
+        queue.clear();
+        queueInland.clear();
+        inlandNext.clear();
+        BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+        for (Anchor a : anchors) {
+            int ax = (int) Math.floor(a.x);
+            int az = (int) Math.floor(a.z);
+            for (int dx = -radius; dx <= radius; dx += 8) {
+                for (int dz = -radius; dz <= radius; dz += 8) {
+                    if (dx * dx + dz * dz > radius * radius) {
+                        continue;
+                    }
+                    int x = ax + dx;
+                    int z = az + dz;
+                    if (!level.hasChunk(x >> 4, z >> 4) || !isSeaSurface(x, z, pos)) {
+                        continue;
+                    }
+                    var biome = level.getBiome(pos);
+                    if (!biome.is(BiomeTags.IS_OCEAN) && !biome.is(BiomeTags.IS_DEEP_OCEAN) && !biome.is(BiomeTags.IS_BEACH)) {
+                        continue;
+                    }
+                    long c = column(x, z);
+                    if (seen.add(c)) {
+                        queue.enqueue(c);
+                        queueInland.enqueue(0);
+                    }
+                }
+            }
+        }
+        sweeping = true;
+    }
+
+    private void sweep() {
+        if (!sweeping) {
+            startSweep();
+        }
+        BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+        for (int n = 0; n < COLUMNS_PER_TICK && budget > 0 && !queue.isEmpty(); n++) {
+            long c = queue.dequeueLong();
+            int d = queueInland.dequeueInt();
+            if (!visit(c, d, pos)) {
+                // Out of water for this tick: carry on from here next tick.
+                queue.enqueueFirst(c);
+                queueInland.enqueueFirst(d);
+                break;
+            }
+        }
+        if (queue.isEmpty()) {
+            Long2IntOpenHashMap done = inlandNext;
+            inlandNext = inland;
+            inland = done;
+            sweeping = false;
+        }
+    }
+
+    /**
+     * Floods one column up to the level the sea reaches there, and passes the flood on to its
+     * neighbours if it is wet. Returns false if it ran out of this tick's budget part way.
+     */
+    private boolean visit(long c, int d, BlockPos.MutableBlockPos pos) {
+        int x = columnX(c);
+        int z = columnZ(c);
+        if (!level.hasChunk(x >> 4, z >> 4)) {
+            return true;
+        }
+        boolean sea = isSeaSurface(x, z, pos);
+        if (sea) {
+            d = 0;
+        }
+        inlandNext.put(c, d);
+        int top = floodTop(x, z, d);
+        if (top == NONE) {
+            return true;
+        }
+        boolean wet = sea;
+        int floor = seaLevel - 1 - HOLLOW_DEPTH;
+        RandomSource random = level.getRandom();
+        double force = -1;
+        for (int y = top; y >= floor; y--) {
+            pos.set(x, y, z);
+            long key = pos.asLong();
+            BlockState state = level.getBlockState(pos);
+            if (data.placed.contains(key)) {
+                if (state.is(Blocks.WATER)) {
+                    wet = true;
+                    continue;
+                }
+                data.placed.remove(key);
+            }
+            FluidState fluid = state.getFluidState();
+            if (fluid.is(FluidTags.WATER) && fluid.isSource()) {
+                // The sea, a river or a lake: water already.
+                wet = true;
+                break;
+            }
+            if (floodable(state)) {
+                if (budget <= 0) {
+                    return false;
+                }
+                place(pos, state);
+                wet = true;
+                continue;
+            }
+            if (force < 0) {
+                force = washForce(x, z);
+            }
+            if (force > 0 && washAway(state, pos, force, random)) {
+                if (budget <= 0) {
+                    return false;
+                }
+                place(pos, Blocks.AIR.defaultBlockState());
+                wet = true;
+                continue;
+            }
+            if (state.is(BlockTags.LEAVES)) {
+                // Water runs in under a tree's canopy.
+                continue;
+            }
+            break;
+        }
+        if (wet) {
+            enqueue(column(x + 1, z), d + 1);
+            enqueue(column(x - 1, z), d + 1);
+            enqueue(column(x, z + 1), d + 1);
+            enqueue(column(x, z - 1), d + 1);
+        }
+        return true;
+    }
+
+    private void enqueue(long c, int d) {
+        if (seen.add(c)) {
+            queue.enqueue(c);
+            queueInland.enqueue(d);
+        }
+    }
+
+    /** What water fills on its way in: air, running water, and what ordinary water washes away. */
+    private static boolean floodable(BlockState state) {
+        if (state.isAir() || state.is(Blocks.WATER)) {
+            return true;
+        }
+        if (state.hasBlockEntity() || !state.getFluidState().isEmpty() || state.blocksMotion()) {
+            return false;
+        }
+        Block block = state.getBlock();
+        return !(block instanceof LiquidBlockContainer) && !(block instanceof DoorBlock) && !state.is(BlockTags.SIGNS)
+            && !state.is(Blocks.LADDER) && !state.is(Blocks.SUGAR_CANE) && !state.is(Blocks.BUBBLE_COLUMN)
+            && !state.is(ModTags.QUAKE_PROOF);
+    }
+
+    private void place(BlockPos pos, BlockState replaced) {
+        if (!replaced.isAir() && !replaced.is(Blocks.WATER) && !replaced.is(BlockTags.REPLACEABLE)
+            && !replaced.is(BlockTags.REPLACEABLE_BY_TREES) && !replaced.is(BlockTags.FLOWERS)) {
+            // Torches, crops and the like wash out as items, as they would in ordinary water.
+            Block.dropResources(replaced, level, pos);
+        }
+        level.setBlock(pos, Blocks.WATER.defaultBlockState(), Block.UPDATE_ALL);
+        data.placed.add(pos.asLong());
+        budget--;
+        changed = true;
+    }
+
+    /**
+     * How hard a tsunami hits at this column, as the failure wind speed of the sturdiest block it
+     * tears away (see {@link TornadoDamage#threshold}): 0 if no tsunami is coming ashore here.
+     * Leaves, glass and plants at a couple of blocks; fences, doors and wooden walls at five;
+     * stone at ten.
+     */
+    private double washForce(int x, int z) {
+        if (tsunamis.isEmpty() || !StormsConfig.SERVER.tsunamiDamage.get()) {
+            return 0;
+        }
+        double h = tsunamiRise(x, z);
+        return h < 1.0 ? 0 : 30.0 + 4.0 * h;
+    }
+
+    private boolean washAway(BlockState state, BlockPos pos, double force, RandomSource random) {
+        if (state.hasBlockEntity() || !state.getFluidState().isEmpty() || state.is(ModTags.QUAKE_PROOF)
+            || state.is(ModTags.TORNADO_PROOF) || isTerrain(state)) {
+            return false;
+        }
+        double threshold = TornadoDamage.threshold(state, level, pos);
+        double p = Noise.clamp((force - threshold) / 20.0, 0.0, 1.0) * 0.5;
+        if (p <= 0 || random.nextDouble() >= p) {
+            return false;
+        }
+        TornadoDamage.breakBlock(level, pos, state, random.nextInt(10) == 0, random);
+        return true;
+    }
+
+    /** The ground itself, which the water runs over rather than tearing away. */
+    private static boolean isTerrain(BlockState state) {
+        return state.is(BlockTags.DIRT) || state.is(BlockTags.SAND) || state.is(BlockTags.BASE_STONE_OVERWORLD)
+            || state.is(Tags.Blocks.GRAVELS) || state.is(BlockTags.TERRACOTTA) || state.is(Tags.Blocks.SANDSTONE_BLOCKS)
+            || state.is(Tags.Blocks.ORES) || state.is(Tags.Blocks.STONES) || state.is(Blocks.CLAY) || state.is(BlockTags.ICE)
+            || state.is(Blocks.SNOW_BLOCK);
+    }
+
+    // ------------------------------------------------------------------------------------------
+    // Draining
+
+    /**
+     * Works through the water floods placed, a slice each tick, and removes what is above the
+     * level the sea stands at now, or all of it once the sea is back to normal or no player is
+     * near.
+     */
+    private void drain(boolean active) {
+        if (data.placed.isEmpty()) {
+            drainList = new long[0];
+            drainCursor = 0;
+            return;
+        }
+        if (drainCursor >= drainList.length) {
+            drainList = data.placed.toLongArray();
+            drainCursor = 0;
+        }
+        BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+        for (int n = 0; n < DRAIN_CHECKS_PER_TICK && budget > 0 && drainCursor < drainList.length; n++) {
+            long key = drainList[drainCursor++];
+            if (!data.placed.contains(key)) {
+                continue;
+            }
+            int x = BlockPos.getX(key);
+            int y = BlockPos.getY(key);
+            int z = BlockPos.getZ(key);
+            if (!level.hasChunk(x >> 4, z >> 4)) {
+                continue;
+            }
+            if (active && y <= keepTop(x, z)) {
+                continue;
+            }
+            // Take the flood water above it first, so it doesn't pour down into the gap.
+            int high = y;
+            while (data.placed.contains(BlockPos.asLong(x, high + 1, z))) {
+                high++;
+            }
+            for (int yy = high; yy >= y; yy--) {
+                pos.set(x, yy, z);
+                remove(pos);
+            }
+        }
+    }
+
+    /** The highest flood block to keep in a column, or {@link #NONE} to drain it all. */
+    private int keepTop(int x, int z) {
+        long c = column(x, z);
+        int d = inland.get(c);
+        if (d < 0) {
+            d = inlandNext.get(c);
+        }
+        if (d < 0) {
+            return NONE;
+        }
+        return floodTop(x, z, d);
+    }
+
+    private void remove(BlockPos pos) {
+        data.placed.remove(pos.asLong());
+        changed = true;
+        if (level.getBlockState(pos).is(Blocks.WATER)) {
+            level.setBlock(pos, Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
+            budget--;
+        }
+    }
+}

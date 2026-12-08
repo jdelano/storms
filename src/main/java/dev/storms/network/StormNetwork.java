@@ -11,5 +11,6 @@ public final class StormNetwork {
         PayloadRegistrar registrar = event.registrar("1");
         // Client-side handler is registered in StormsClient via RegisterClientPayloadHandlersEvent.
         registrar.playToClient(StormSyncPayload.TYPE, StormSyncPayload.CODEC);
+        registrar.playToClient(QuakeSyncPayload.TYPE, QuakeSyncPayload.CODEC);
     }
 }

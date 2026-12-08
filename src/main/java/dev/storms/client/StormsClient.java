@@ -8,6 +8,7 @@ import dev.storms.client.render.ChargedEndermanRenderer;
 import dev.storms.client.render.DebrisBlockRenderer;
 import dev.storms.client.screen.WeatherControllerScreen;
 import dev.storms.client.render.StormRenderPipelines;
+import dev.storms.network.QuakeSyncPayload;
 import dev.storms.network.StormSyncPayload;
 import dev.storms.registry.ModEntities;
 import dev.storms.registry.ModItems;
@@ -102,6 +103,7 @@ public final class StormsClient {
 
     private static void onRegisterPayloadHandlers(RegisterClientPayloadHandlersEvent event) {
         event.register(StormSyncPayload.TYPE, (payload, context) -> ClientStormManager.onSync(payload));
+        event.register(QuakeSyncPayload.TYPE, (payload, context) -> ClientQuakes.onSync(payload));
     }
 
     private static void onRegisterParticleGroups(RegisterParticleGroupsEvent event) {
@@ -132,6 +134,7 @@ public final class StormsClient {
         LocalWeather.tick(mc);
         StormEffects.tick(mc);
         StormSounds.tick(mc);
+        ClientQuakes.tick(mc);
     }
 
     /** The local player and items are moved by this client, so it applies the wind to them. */
@@ -148,6 +151,7 @@ public final class StormsClient {
 
     private static void onLoggingOut(ClientPlayerNetworkEvent.LoggingOut event) {
         ClientStormManager.clear();
+        ClientQuakes.clear();
         StormEffects.reset();
         StormSounds.stopAll();
     }

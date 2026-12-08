@@ -66,7 +66,7 @@ public final class StormSounds {
         hail = keepPlaying(mc, hail, ModSounds.HAIL.get(), Noise.smoothstep(0.04, 0.6, hailLevel) * 0.8, 1.0F);
     }
 
-    private static LoopSound keepPlaying(Minecraft mc, LoopSound sound, SoundEvent event, double volume, float pitch) {
+    static LoopSound keepPlaying(Minecraft mc, LoopSound sound, SoundEvent event, double volume, float pitch) {
         if (volume > 0.01 && (sound == null || sound.isStopped())) {
             sound = new LoopSound(event, mc.level.getRandom());
             mc.getSoundManager().play(sound);

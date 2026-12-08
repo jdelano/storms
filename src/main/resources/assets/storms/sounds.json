@@ -41,5 +41,23 @@
         "attenuation_distance": 16
       }
     ]
+  },
+  "earthquake.rumble": {
+    "subtitle": "subtitles.storms.earthquake.rumble",
+    "sounds": [
+      {
+        "name": "storms:earthquake_rumble",
+        "stream": true
+      }
+    ]
+  },
+  "tsunami.roar": {
+    "subtitle": "subtitles.storms.tsunami.roar",
+    "sounds": [
+      {
+        "name": "storms:tsunami_roar",
+        "stream": true
+      }
+    ]
   }
 }

@@ -499,13 +499,24 @@ public final class LocalWeather {
     }
 
     public static void onCameraAngles(ViewportEvent.ComputeCameraAngles event) {
-        if (shake < 0.01 || !StormsConfig.CLIENT.cameraShake.get()) {
+        double quake = ClientQuakes.cameraShake();
+        if ((shake < 0.01 && quake < 0.01) || !StormsConfig.CLIENT.cameraShake.get()) {
             return;
         }
         double time = (ClientStormManager.clientTicks() + event.getPartialTick()) / 20.0;
         double amp = shake * 1.6;
-        event.setYaw(event.getYaw() + (float) (amp * Noise.fractal(11, time * 7.0)));
-        event.setPitch(event.getPitch() + (float) (amp * Noise.fractal(12, time * 7.5)));
-        event.setRoll(event.getRoll() + (float) (amp * 0.6 * Noise.fractal(13, time * 5.0)));
+        double yaw = amp * Noise.fractal(11, time * 7.0);
+        double pitch = amp * Noise.fractal(12, time * 7.5);
+        double roll = amp * 0.6 * Noise.fractal(13, time * 5.0);
+        if (quake >= 0.01) {
+            // An earthquake jolts: quick, jerky shaking on top of a slower sway of the ground.
+            double q = quake * 4.0;
+            yaw += q * (0.45 * Noise.fractal(21, time * 11.0) + 0.25 * Noise.smooth(24, time * 1.7));
+            pitch += q * (0.7 * Noise.fractal(22, time * 13.0) + 0.2 * Noise.smooth(25, time * 2.1));
+            roll += q * (0.55 * Noise.fractal(23, time * 9.0) + 0.3 * Noise.smooth(26, time * 1.3));
+        }
+        event.setYaw(event.getYaw() + (float) yaw);
+        event.setPitch(event.getPitch() + (float) pitch);
+        event.setRoll(event.getRoll() + (float) roll);
     }
 }

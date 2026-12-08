@@ -17,6 +17,8 @@ import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.level.LevelEvent;
+import net.neoforged.neoforge.event.level.ChunkEvent;
+import net.neoforged.neoforge.event.level.block.CreateFluidSourceEvent;
 import net.neoforged.neoforge.event.tick.EntityTickEvent;
 import net.neoforged.neoforge.event.tick.LevelTickEvent;
 
@@ -39,11 +41,32 @@ public final class ServerEvents {
         bus.addListener(ServerEvents::onRespawn);
         bus.addListener(ServerEvents::onLevelUnload);
         bus.addListener(ServerEvents::onRegisterCommands);
+        bus.addListener(ServerEvents::onChunkLoad);
+        bus.addListener(ServerEvents::onCreateFluidSource);
     }
 
     private static void onLevelTick(LevelTickEvent.Post event) {
         if (event.getLevel() instanceof ServerLevel level && StormManager.supportsStorms(level)) {
             StormManager.get(level).tick();
+            QuakeManager.get(level).tick();
+            FloodManager.get(level).tick();
+        }
+    }
+
+    /** A chunk loading where an earthquake split the ground has the chasm cut into it. */
+    private static void onChunkLoad(ChunkEvent.Load event) {
+        if (event.getLevel() instanceof ServerLevel level && StormManager.supportsStorms(level)) {
+            QuakeManager.get(level).onChunkLoad(event.getChunk());
+        }
+    }
+
+    /**
+     * Flood water never makes new water sources: otherwise the water it spills over its edges
+     * would turn into lakes that stay behind after it drains.
+     */
+    private static void onCreateFluidSource(CreateFluidSourceEvent event) {
+        if (event.canConvert() && FloodManager.isFloodWater(event.getLevel(), event.getPos())) {
+            event.setCanConvert(false);
         }
     }
 
@@ -116,6 +139,7 @@ public final class ServerEvents {
     private static void onLogin(PlayerEvent.PlayerLoggedInEvent event) {
         if (event.getEntity() instanceof ServerPlayer p && p.level() instanceof ServerLevel level && StormManager.supportsStorms(level)) {
             StormManager.get(level).syncTo(p);
+            QuakeManager.get(level).syncTo(p);
         }
     }
 
@@ -123,8 +147,11 @@ public final class ServerEvents {
         if (event.getEntity() instanceof ServerPlayer p && p.level() instanceof ServerLevel level) {
             if (StormManager.supportsStorms(level)) {
                 StormManager.get(level).syncTo(p);
+                QuakeManager.get(level).syncTo(p);
             } else {
                 net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(p, new dev.storms.network.StormSyncPayload(java.util.List.of()));
+                net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(p,
+                    new dev.storms.network.QuakeSyncPayload(java.util.List.of(), java.util.List.of()));
             }
         }
     }
@@ -132,12 +159,15 @@ public final class ServerEvents {
     private static void onRespawn(PlayerEvent.PlayerRespawnEvent event) {
         if (event.getEntity() instanceof ServerPlayer p && p.level() instanceof ServerLevel level && StormManager.supportsStorms(level)) {
             StormManager.get(level).syncTo(p);
+            QuakeManager.get(level).syncTo(p);
         }
     }
 
     private static void onLevelUnload(LevelEvent.Unload event) {
         if (event.getLevel() instanceof ServerLevel level) {
             StormManager.forget(level);
+            QuakeManager.forget(level);
+            FloodManager.forget(level);
         }
     }
 

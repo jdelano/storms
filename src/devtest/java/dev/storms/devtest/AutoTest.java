@@ -627,6 +627,9 @@ public final class AutoTest {
         }));
         STEPS.add(new Step("storms_03_side_far", 120, null, side(230, 8, 0.4)));
         STEPS.add(new Step("storms_04_side_near", 100, null, side(80, 4, 0.35)));
+        // Raised high enough to see the whole funnel over the hills, near and far.
+        STEPS.add(new Step("storms_04b_funnel_view", 60, null, side(140, 30, 0.45)));
+        STEPS.add(new Step("storms_04c_funnel_far", 60, null, side(320, 50, 0.4)));
         STEPS.add(new Step("storms_05_debris_cloud", 90, null, m -> {
             TornadoState t = tornado();
             if (t == null) {
@@ -944,6 +947,10 @@ public final class AutoTest {
         STEPS.add(new Step("storms_24_charged_enderman_night", 100, m -> onServer(m, level -> {
             spawnStill(level, ModEntities.CHARGED_ENDERMAN.get(), groundNear(level, 1, -6), 180.0F);
         }), creatureView(4.5)));
+        if (System.getenv("STORMS_AUTOTEST_STORM_ONLY") != null) {
+            STEPS.removeIf(st -> st.name().compareTo("storms_10") >= 0);
+            LOG.info("[autotest] storm-only run: skipping the steps after the tornado");
+        }
         stepIndex = 0;
         stepTick = 0;
     }
@@ -976,6 +983,38 @@ public final class AutoTest {
             LOG.info("[autotest]   tornado {} stage={} vMax={} rc={} rating={} funnelBottom={} height={} at ({}, {}) ground={}",
                 t.id, t.stage, String.format("%.1f", t.vMax), String.format("%.1f", t.coreRadius), t.rating(),
                 String.format("%.1f", t.vortex.funnelBottom()), (int) t.height(), (int) t.x, (int) t.z, (int) t.groundY);
+            logFunnel(mc, t);
+        }
+    }
+
+    /** How the funnel's patches are spread over its height, in fifths from the ground up. */
+    private static void logFunnel(Minecraft mc, TornadoState t) {
+        try {
+            Field groups = net.minecraft.client.particle.ParticleEngine.class.getDeclaredField("particles");
+            groups.setAccessible(true);
+            Object group = ((java.util.Map<?, ?>) groups.get(mc.particleEngine)).get(dev.storms.client.particle.StormParticle.GROUP);
+            if (group == null) {
+                return;
+            }
+            Field list = net.minecraft.client.particle.ParticleGroup.class.getDeclaredField("particles");
+            list.setAccessible(true);
+            int[] bins = new int[5];
+            double[] size = new double[5];
+            for (Object o : (Iterable<?>) list.get(group)) {
+                if (o instanceof dev.storms.client.particle.FunnelParticle p) {
+                    int bin = (int) Math.max(0, Math.min(4, (p.py() - t.groundY) / t.height() * 5.0));
+                    bins[bin]++;
+                    size[bin] += p.size();
+                }
+            }
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < 5; i++) {
+                sb.append(String.format(" %d%%: %d (size %.1f, funnel r %.1f)", i * 20 + 10, bins[i], bins[i] == 0 ? 0.0 : size[i] / bins[i],
+                    t.funnelRadius(t.groundY + (i * 0.2 + 0.1) * t.height())));
+            }
+            LOG.info("[autotest]   funnel patches by height:{}", sb);
+        } catch (ReflectiveOperationException e) {
+            LOG.warn("[autotest] can't count funnel patches: {}", e.toString());
         }
     }
 }

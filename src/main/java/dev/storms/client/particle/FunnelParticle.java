@@ -40,9 +40,9 @@ public final class FunnelParticle extends StormParticle {
         this.shade = shade;
         this.debrisTint = debrisTint;
         this.lifetime = lifetime;
-        this.fadeIn = Math.min(14, lifetime / 4);
-        this.fadeOut = Math.min(24, lifetime / 3);
-        this.baseAlpha = 0.8F + random.nextFloat() * 0.15F;
+        this.fadeIn = Math.min(8, lifetime / 4);
+        this.fadeOut = Math.min(18, lifetime / 3);
+        this.baseAlpha = 1.0F;
         place(t, true);
     }
 

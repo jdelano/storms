@@ -155,7 +155,7 @@ public final class StormEffects {
          */
         private void spawnBase(Minecraft mc, ClientLevel level, StormState s, Vec3 cam, double range, double detail, RandomSource random) {
             double sc = scale(s);
-            int target = (int) (520 * detail * Noise.clamp(s.intensity * 1.3, 0.3, 1.0));
+            int target = (int) (680 * detail * Noise.clamp(s.intensity * 1.3, 0.3, 1.0));
             if (base.count >= target) {
                 return;
             }
@@ -191,14 +191,14 @@ public final class StormEffects {
                     float size = (float) ((32 + random.nextDouble() * 22) * Math.max(0.6, sc));
                     float shade = 0.29F + random.nextFloat() * 0.09F;
                     p = new CloudParticle(level, s, CloudParticle.Kind.BASE, bestX - s.x, bestZ - s.z,
-                        size * 0.28 + random.nextDouble() * 3.0, size, shade, 0.82F + random.nextFloat() * 0.14F,
+                        size * 0.28 + random.nextDouble() * 3.0, size, shade, 0.92F + random.nextFloat() * 0.08F,
                         900 + random.nextInt(600), StormSprites.slab(random)).level();
                 } else {
                     // A rounder puff heaped on the deck, so its top isn't flat too.
                     float size = (float) ((16 + random.nextDouble() * 16) * Math.max(0.6, sc));
                     float shade = 0.34F + random.nextFloat() * 0.1F;
                     p = new CloudParticle(level, s, CloudParticle.Kind.BASE, bestX - s.x, bestZ - s.z,
-                        size * 0.8 + random.nextDouble() * 6.0, size, shade, 0.75F + random.nextFloat() * 0.2F,
+                        size * 0.8 + random.nextDouble() * 6.0, size, shade, 0.88F + random.nextFloat() * 0.12F,
                         900 + random.nextInt(600), StormSprites.cloud(random));
                 }
                 mc.particleEngine.add(p.countIn(base));
@@ -220,9 +220,10 @@ public final class StormEffects {
         private void spawnWallCloud(Minecraft mc, ClientLevel level, StormState s, double detail, RandomSource random) {
             double sc = scale(s);
             boolean organised = s.tornado != null || s.phase == StormPhase.MATURE;
-            int target = (int) ((organised ? 150 : 45) * detail * Noise.clamp(s.intensity, 0.3, 1.0));
-            double rw = (38 + 26 * s.intensity) * sc;
-            double lower = (10 + 22 * s.intensity) * (s.tornado != null ? 1.15 : 0.75);
+            int target = (int) ((organised ? 210 : 60) * detail * Noise.clamp(s.intensity, 0.3, 1.0));
+            double rw = (30 + 20 * s.intensity) * sc;
+            // Lowered enough to stand out beneath the base, but leaving most of a funnel in view.
+            double lower = (6 + 12 * s.intensity) * (s.tornado != null ? 1.15 : 0.75);
             for (int i = 0; i < 8 && wall.count < target; i++) {
                 double r = rw * Math.sqrt(random.nextDouble());
                 double a = random.nextDouble() * Math.PI * 2;
@@ -231,7 +232,7 @@ public final class StormEffects {
                 float size = (float) (7 + random.nextDouble() * 8);
                 float shade = 0.24F + random.nextFloat() * 0.08F;
                 CloudParticle p = new CloudParticle(level, s, CloudParticle.Kind.WALL, Math.cos(a) * r, Math.sin(a) * r, dy, size,
-                    shade, 0.8F, 400 + random.nextInt(300), StormSprites.cloud(random));
+                    shade, 0.95F, 400 + random.nextInt(300), StormSprites.cloud(random));
                 mc.particleEngine.add(p.countIn(wall));
             }
             // Scud and the tail cloud, streaming in from the rain-cooled forward flank.
@@ -270,7 +271,7 @@ public final class StormEffects {
                 float size = (float) ((24 + random.nextDouble() * 20 + h * 24) * Math.max(0.6, sc));
                 float shade = (float) (0.5 + 0.32 * h + random.nextDouble() * 0.08);
                 CloudParticle p = new CloudParticle(level, s, CloudParticle.Kind.TOWER, point[0] - s.x, point[1] - s.z, dy, size,
-                    shade, 0.88F, 1200 + random.nextInt(800), StormSprites.cloud(random));
+                    shade, 0.96F, 1200 + random.nextInt(800), StormSprites.cloud(random));
                 mc.particleEngine.add(p.countIn(tower));
             }
             int coreTarget = (int) (22 * Math.min(1.0, detail) * grow);
@@ -283,7 +284,7 @@ public final class StormEffects {
                 float size = (float) ((40 + random.nextDouble() * 24) * (0.8 + 0.6 * h) * Math.max(0.6, sc));
                 float shade = (float) (0.46 + 0.3 * h + random.nextDouble() * 0.06);
                 CloudParticle p = new CloudParticle(level, s, CloudParticle.Kind.TOWER, point[0] - s.x, point[1] - s.z, dy, size,
-                    shade, 0.95F, 1400 + random.nextInt(800), StormSprites.cloud(random));
+                    shade, 1.0F, 1400 + random.nextInt(800), StormSprites.cloud(random));
                 mc.particleEngine.add(p.countIn(towerCore));
             }
             // The anvil only spreads once the updraft reaches the top of the troposphere.
@@ -376,10 +377,11 @@ public final class StormEffects {
         private void spawnFunnel(Minecraft mc, ClientLevel level, StormState s, TornadoState t, double detail, RandomSource random) {
             double height = t.height();
             double bottom = t.vortex.funnelBottom();
-            double perRing = 7.0 * detail;
+            // Enough patches at each height that they overlap into a solid column.
+            double perRing = 22.0 * detail;
             double z = bottom + random.nextDouble() * 1.5;
             int spawned = 0;
-            while (z < height && spawned < 60) {
+            while (z < height && spawned < 80) {
                 double radius = t.funnelRadius(t.groundY + z);
                 if (radius < 0.3) {
                     z += 1.0;
@@ -387,15 +389,17 @@ public final class StormEffects {
                 }
                 double spacing = Math.max(0.8, 0.7 * radius);
                 int life = 70 + random.nextInt(45);
-                if (random.nextDouble() < perRing / life) {
+                // Patches drift upward as they turn, so the lowest part is topped up more often.
+                double boost = 1.0 + 0.8 * (1.0 - Noise.smoothstep(0.0, 0.3, z / height));
+                if (random.nextDouble() < perRing * boost / life) {
                     double frac = z / height;
                     boolean puffy = random.nextDouble() < 0.15 + 0.7 * Noise.smoothstep(0.7, 1.0, frac);
                     TextureAtlasSprite sprite = puffy ? StormSprites.cloud(random) : StormSprites.funnel(random);
                     // Funnels usually look dark against the brighter rain and cloud behind them.
-                    float shade = 0.3F + random.nextFloat() * 0.16F;
+                    float shade = 0.26F + random.nextFloat() * 0.12F;
                     FunnelParticle fp = new FunnelParticle(level, t, s.id, z + random.nextDouble() * spacing * 0.5,
-                        random.nextDouble() * Math.PI * 2, 0.3 + random.nextDouble() * 0.45,
-                        0.72F + random.nextFloat() * 0.25F, shade, debrisColor, life, sprite);
+                        random.nextDouble() * Math.PI * 2, 0.12 + random.nextDouble() * 0.5,
+                        0.8F + random.nextFloat() * 0.25F, shade, debrisColor, life, sprite);
                     mc.particleEngine.add(fp);
                     spawned++;
                 }

@@ -102,13 +102,15 @@ def cloud(i, size=128):
         density = np.maximum(density, 0.9 * lobe)
     detail = fbm(size, octaves=6, base=3, seed=100 + i)
     d = density * (0.6 + 0.65 * detail)
-    d = ease(d, 0.1, 0.75) * soft_window(radial(size), 0.3, 0.5)
+    # Opaque through most of the body, so a storm built of puffs reads as solid cloud.
+    d = ease(d, 0.06, 0.42) * soft_window(radial(size), 0.32, 0.5)
     alpha = blur(d, 1.5 * k)
     # Light from above: pixels with dense cloud above them are in shadow.
+    # Kept gentle: with opaque puffs, strong rims would outline every puff like a bubble.
     shift = int(5 * k)
-    shadow = np.roll(blur(d, 3 * k), shift, axis=0)
+    shadow = np.roll(blur(d, 4 * k), shift, axis=0)
     shadow[:shift, :] = 0
-    bright = 0.92 - 0.38 * shadow + 0.1 * (detail - 0.5)
+    bright = 0.86 - 0.24 * shadow + 0.1 * (detail - 0.5)
     rgb = np.dstack([bright, bright, bright * 1.02])
     save_rgba(os.path.join(TEX, f"cloud_{i}.png"), rgb, alpha)
 
@@ -135,25 +137,30 @@ def cloud_slab(i, size=128):
     d = density * (0.65 + 0.6 * detail)
     # A flat underside: the cloud ends along a line, softened over a few texels.
     d *= ease(0.66 - y, -0.015, 0.035)
-    d = ease(d, 0.08, 0.6) * soft_window(radial(size, sy=0.55), 0.34, 0.5)
+    d = ease(d, 0.05, 0.4) * soft_window(radial(size, sy=0.55), 0.36, 0.5)
     alpha = blur(d, 1.5 * k)
     shift = int(4 * k)
-    shadow = np.roll(blur(d, 3 * k), shift, axis=0)
+    shadow = np.roll(blur(d, 4 * k), shift, axis=0)
     shadow[:shift, :] = 0
-    bright = 0.9 - 0.34 * shadow + 0.1 * (detail - 0.5) - 0.12 * ease(y, 0.52, 0.66)
+    bright = 0.86 - 0.24 * shadow + 0.1 * (detail - 0.5) - 0.12 * ease(y, 0.52, 0.66)
     rgb = np.dstack([bright, bright, bright * 1.02])
     save_rgba(os.path.join(TEX, f"cloud_slab_{i}.png"), rgb, alpha)
 
 
 def funnel(i, size=128):
-    """Horizontally streaked condensation: the funnel's striated, rotating look."""
+    """A patch of condensation funnel: dense cloud, banded with the funnel's horizontal striations.
+
+    The bands are in the shading, not holes in the cloud, so the funnel stays solid while its
+    stripes show it turning.
+    """
     k = size / 64.0
     streaks = fbm(size, octaves=6, base=2, stretch=(0.35, 3.0), seed=200 + i)
     fine = fbm(size, octaves=4, base=6, stretch=(0.5, 2.0), seed=300 + i)
-    shape = soft_window(radial(size, sx=1.0, sy=0.9), 0.3, 0.5)
-    alpha = np.clip((0.6 + 0.7 * streaks + 0.2 * fine - 0.45) * 1.6, 0, 1) * shape
+    ragged = fbm(size, octaves=4, base=3, seed=340 + i)
+    shape = soft_window(radial(size, sx=1.0, sy=0.9) + 0.07 * (ragged - 0.5), 0.32, 0.5)
+    alpha = np.clip(0.97 + 0.1 * (streaks - 0.5), 0, 1) * shape
     alpha = blur(alpha, 0.8 * k)
-    bright = 0.78 + 0.22 * fine
+    bright = 0.6 + 0.36 * ease(streaks, 0.15, 0.85) + 0.08 * (fine - 0.5)
     rgb = np.dstack([bright, bright, bright])
     save_rgba(os.path.join(TEX, f"funnel_{i}.png"), rgb, alpha)
 

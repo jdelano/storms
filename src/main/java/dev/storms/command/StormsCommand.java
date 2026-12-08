@@ -28,6 +28,7 @@ import net.minecraft.world.phys.Vec3;
  * /storms blizzard [location]                     start a blizzard (default: just upwind, heading your way)
  * /storms rainstorm [location]                    start an ordinary rain storm (default: just upwind, heading your way)
  * /storms sandstorm [location]                    start a sand storm (default: a few hundred blocks off, heading your way)
+ * /storms hurricane [1..5|random] [location]      start a hurricane (default: out to sea, or south-east, heading your way)
  * /storms list                                    list storms in this dimension
  * /storms info                                    details of the nearest tornado
  * /storms wind                                    wind speed where you stand
@@ -39,6 +40,7 @@ public final class StormsCommand {
     private static final SimpleCommandExceptionType NO_STORMS = new SimpleCommandExceptionType(Component.translatable("storms.command.no_storms"));
     private static final SimpleCommandExceptionType NOT_HERE = new SimpleCommandExceptionType(Component.translatable("storms.command.not_here"));
     private static final SimpleCommandExceptionType BAD_RATING = new SimpleCommandExceptionType(Component.translatable("storms.command.bad_rating"));
+    private static final SimpleCommandExceptionType BAD_CATEGORY = new SimpleCommandExceptionType(Component.translatable("storms.command.bad_category"));
 
     private StormsCommand() {
     }
@@ -76,6 +78,14 @@ public final class StormsCommand {
                 .executes(c -> sandstorm(c, null))
                 .then(Commands.argument("location", Vec3Argument.vec3())
                     .executes(c -> sandstorm(c, Vec3Argument.getVec3(c, "location")))))
+            .then(Commands.literal("hurricane")
+                .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+                .executes(c -> hurricane(c, null, null))
+                .then(Commands.argument("category", StringArgumentType.word())
+                    .suggests((c, b) -> SharedSuggestionProvider.suggest(new String[]{"1", "2", "3", "4", "5", "random"}, b))
+                    .executes(c -> hurricane(c, StringArgumentType.getString(c, "category"), null))
+                    .then(Commands.argument("location", Vec3Argument.vec3())
+                        .executes(c -> hurricane(c, StringArgumentType.getString(c, "category"), Vec3Argument.getVec3(c, "location"))))))
             .then(Commands.literal("dissipate")
                 .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
                 .executes(StormsCommand::dissipate))
@@ -197,6 +207,50 @@ public final class StormsCommand {
         return 1;
     }
 
+    private static int hurricane(CommandContext<CommandSourceStack> c, String categoryText, Vec3 location) throws CommandSyntaxException {
+        CommandSourceStack source = c.getSource();
+        StormManager manager = manager(source);
+        int category;
+        if (categoryText == null || categoryText.equalsIgnoreCase("random")) {
+            category = StormLifecycle.rollCategory(source.getLevel().getRandom().nextDouble());
+        } else {
+            try {
+                category = Integer.parseInt(categoryText.replaceAll("(?i)^cat(egory)?", ""));
+            } catch (NumberFormatException e) {
+                throw BAD_CATEGORY.create();
+            }
+            if (category < 1 || category > 5) {
+                throw BAD_CATEGORY.create();
+            }
+        }
+        Vec3 origin = source.getPosition();
+        Vec3 at = location;
+        double heading;
+        if (at == null) {
+            // Out to sea if there is sea nearby, else from the south-east; close enough that its
+            // outer bands are already overhead, and heading straight in.
+            double bearing = manager.seawardBearing(origin.x, origin.z);
+            if (Double.isNaN(bearing)) {
+                bearing = Math.PI / 4.0;
+            }
+            at = origin.add(Math.cos(bearing) * 520.0, 0, Math.sin(bearing) * 520.0);
+            heading = bearing + Math.PI;
+        } else {
+            heading = Math.atan2(origin.z - at.z, origin.x - at.x);
+            if (at.distanceToSqr(origin.x, at.y, origin.z) < 1.0) {
+                heading = -3.0 * Math.PI / 4.0;
+            }
+        }
+        StormState s = manager.createHurricane(at.x, at.z, heading, category);
+        // Skip the slow build-up out at sea: it is at full strength from the next tick.
+        s.phaseTicks = s.phaseDuration;
+        s.intensity = 1.0;
+        final Vec3 where = at;
+        final int cat = category;
+        source.sendSuccess(() -> Component.translatable("storms.command.hurricane", cat, s.id, (int) where.x, (int) where.z), true);
+        return 1;
+    }
+
     private static int list(CommandContext<CommandSourceStack> c) throws CommandSyntaxException {
         CommandSourceStack source = c.getSource();
         StormManager manager = manager(source);
@@ -208,8 +262,11 @@ public final class StormsCommand {
             int dist = (int) Math.hypot(s.x - p.x, s.z - p.z);
             String dir = StormManager.compass(s.x - p.x, s.z - p.z);
             if (!s.kind.rotates()) {
+                Component strength = !s.isHurricane() ? Component.empty()
+                    : s.category() > 0 ? Component.translatable("storms.command.list.category", s.category())
+                    : Component.translatable("storms.command.list.tropical_storm");
                 source.sendSuccess(() -> Component.translatable("storms.command.list." + s.kind.id(), s.id,
-                    s.phase.name().toLowerCase(Locale.ROOT), dist, Component.translatable("storms.compass." + dir)), false);
+                    s.phase.name().toLowerCase(Locale.ROOT), dist, Component.translatable("storms.compass." + dir), strength), false);
                 continue;
             }
             Component tornado = s.tornado == null

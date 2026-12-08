@@ -267,7 +267,7 @@ public final class TornadoDamage {
      * tornado can tear out hundreds of blocks a second, and the full effect for every one of them
      * would bury nearby clients in particles.
      */
-    private static void breakBlock(ServerLevel level, BlockPos pos, BlockState state, boolean drop, RandomSource random) {
+    static void breakBlock(ServerLevel level, BlockPos pos, BlockState state, boolean drop, RandomSource random) {
         if (random.nextInt(3) == 0) {
             level.levelEvent(LevelEvent.PARTICLES_DESTROY_BLOCK, pos, Block.getId(state));
         }

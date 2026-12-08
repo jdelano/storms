@@ -34,6 +34,11 @@ public final class StormLifecycle {
         RandomGenerator random();
 
         Settings settings();
+
+        /** Whether open sea lies under a point: hurricanes draw their strength from it. */
+        default boolean overWater(double x, double z) {
+            return false;
+        }
     }
 
     public enum EventType {
@@ -155,6 +160,61 @@ public final class StormLifecycle {
         s.intensity = 0.05;
         return s;
     }
+
+    /**
+     * Creates a developing hurricane out over the sea: a storm 1400 to 1900 blocks across, moving
+     * slowly, that will grow to sustain {@code peakWind} m/s winds in its eyewall.
+     *
+     * @param heading direction of motion in radians (0 = +x east, π/2 = +z south)
+     */
+    public static StormState createHurricane(int id, long seed, double x, double z, double heading, double peakWind, Environment env) {
+        RandomGenerator r = env.random();
+        Settings cfg = env.settings();
+        StormState s = new StormState();
+        s.kind = StormKind.HURRICANE;
+        s.id = id;
+        s.seed = seed;
+        s.x = x;
+        s.z = z;
+        double speed = (5.0 + 4.0 * r.nextDouble()) * cfg.speedMultiplier();
+        s.vx = Math.cos(heading) * speed;
+        s.vz = Math.sin(heading) * speed;
+        s.cloudBaseY = hurricaneCloudBase(env.groundHeight(x, z), r.nextDouble());
+        s.radius = (700.0 + 250.0 * r.nextDouble()) * Math.sqrt(cfg.sizeMultiplier());
+        s.precipitation = 1.0;
+        s.maxWind = peakWind;
+        s.phase = StormPhase.DEVELOPING;
+        s.phaseDuration = scaled(600 + r.nextInt(600), cfg.lifetimeMultiplier());
+        s.intensity = 0.05;
+        return s;
+    }
+
+    /**
+     * A category from 1 to 5 for a hurricane, given a uniform random number in [0, 1): the stronger
+     * ones are rarer, 30, 25, 22, 15 and 8 in a hundred.
+     */
+    public static int rollCategory(double u) {
+        double[] cumulative = {0.30, 0.55, 0.77, 0.92};
+        for (int i = 0; i < cumulative.length; i++) {
+            if (u < cumulative[i]) {
+                return i + 1;
+            }
+        }
+        return 5;
+    }
+
+    /** A hurricane's ragged base hangs low over the sea: 40 to 52 blocks up. */
+    static double hurricaneCloudBase(double ground, double rnd) {
+        return Noise.clamp(Math.max(ground, 63.0) + 40.0 + 12.0 * rnd, 95.0, 250.0);
+    }
+
+    /**
+     * How much of its peak wind a hurricane keeps for every 16 ticks it spends over land: cut off
+     * from the warm sea, it loses half its strength in about four minutes.
+     */
+    static final double LANDFALL_DECAY = 0.99769;
+    /** A hurricane that has weakened over land below this sustained wind, m/s, begins to break up. */
+    static final double REMNANT_WIND = 20.0;
 
     /** The top of a sand storm's wall of dust (kept as its cloud base): 55 to 80 blocks up. */
     static double sandstormTop(double ground, double rnd) {
@@ -286,8 +346,10 @@ public final class StormLifecycle {
             s.tornadoCooldown--;
         }
 
-        // Motion: supercells drift slowly to the right of the mean wind ("right movers").
-        double turn = s.kind.rotates() ? 0.00025 * Noise.smooth(s.seed, s.age / 900.0) + 0.00004 : 0.0;
+        // Motion: supercells drift slowly to the right of the mean wind ("right movers"), and
+        // hurricanes curve slowly to the right as they go, as they do turning away from the tropics.
+        double turn = s.kind.rotates() ? 0.00025 * Noise.smooth(s.seed, s.age / 900.0) + 0.00004
+            : s.isHurricane() ? 0.00004 + 0.00006 * Noise.smooth(s.seed, s.age / 1500.0) : 0.0;
         double c = Math.cos(turn);
         double sn = Math.sin(turn);
         double nvx = s.vx * c - s.vz * sn;
@@ -304,9 +366,19 @@ public final class StormLifecycle {
                 case BLIZZARD -> blizzardCloudBase(ground, rnd);
                 case RAINSTORM -> rainstormCloudBase(ground, rnd);
                 case SANDSTORM -> sandstormTop(ground, rnd);
-                default -> targetCloudBase(ground, rnd);
+                case HURRICANE -> hurricaneCloudBase(ground, rnd);
+                case SUPERCELL -> targetCloudBase(ground, rnd);
             };
             s.cloudBaseY += (target - s.cloudBaseY) * 0.05;
+            if (s.isHurricane() && !env.overWater(s.x, s.z)) {
+                // Landfall: away from the warm sea that feeds it, the hurricane runs down.
+                s.maxWind = Math.max(15.0, s.maxWind * LANDFALL_DECAY);
+                if (s.maxWind < REMNANT_WIND && s.phase == StormPhase.MATURE) {
+                    s.phase = StormPhase.DISSIPATING;
+                    s.phaseTicks = 0;
+                    s.phaseDuration = scaled(900 + r.nextInt(600), cfg.lifetimeMultiplier());
+                }
+            }
         }
 
         double p = Math.min(1.0, s.phaseTicks / (double) s.phaseDuration);
@@ -321,7 +393,9 @@ public final class StormLifecycle {
                         case BLIZZARD -> scaled(9000 + r.nextInt(12000), cfg.lifetimeMultiplier());
                         case RAINSTORM -> scaled(3000 + r.nextInt(5000), cfg.lifetimeMultiplier());
                         case SANDSTORM -> scaled(2400 + r.nextInt(3600), cfg.lifetimeMultiplier());
-                        default -> scaled(4200 + r.nextInt(6000), cfg.lifetimeMultiplier());
+                        // A hurricane lasts as long as the sea feeds it: landfall cuts it short.
+                        case HURRICANE -> scaled(9000 + r.nextInt(9000), cfg.lifetimeMultiplier());
+                        case SUPERCELL -> scaled(4200 + r.nextInt(6000), cfg.lifetimeMultiplier());
                     };
                 }
             }
@@ -333,7 +407,9 @@ public final class StormLifecycle {
                     case RAINSTORM -> Noise.clamp(0.78 + 0.2 * Noise.smooth(s.seed + 11, s.age / 300.0), 0.0, 1.0);
                     // A sand storm gusts harder and eases as its outflow surges.
                     case SANDSTORM -> Noise.clamp(0.85 + 0.15 * Noise.smooth(s.seed + 11, s.age / 200.0), 0.0, 1.0);
-                    default -> Noise.clamp(0.9 + 0.1 * Noise.smooth(s.seed + 11, s.age / 400.0), 0.0, 1.0);
+                    // A hurricane's eyewall weakens a little and recovers as it is replaced.
+                    case HURRICANE -> Noise.clamp(0.93 + 0.07 * Noise.smooth(s.seed + 11, s.age / 900.0), 0.0, 1.0);
+                    case SUPERCELL -> Noise.clamp(0.9 + 0.1 * Noise.smooth(s.seed + 11, s.age / 400.0), 0.0, 1.0);
                 };
                 if (s.kind.rotates() && s.tornado == null && s.tornadoCooldown <= 0 && cfg.tornadoChance() > 0) {
                     // Spread the configured chance over roughly the first 2.5 minutes of maturity,

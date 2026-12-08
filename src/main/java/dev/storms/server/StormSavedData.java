@@ -67,6 +67,7 @@ public final class StormSavedData extends SavedData {
         t.putDouble("radius", s.radius);
         t.putDouble("intensity", s.intensity);
         t.putDouble("precipitation", s.precipitation);
+        t.putDouble("max_wind", s.maxWind);
         t.putInt("phase", s.phase.ordinal());
         t.putInt("phase_ticks", s.phaseTicks);
         t.putInt("phase_duration", s.phaseDuration);
@@ -114,6 +115,7 @@ public final class StormSavedData extends SavedData {
         s.radius = t.getDoubleOr("radius", 200);
         s.intensity = t.getDoubleOr("intensity", 0.5);
         s.precipitation = t.getDoubleOr("precipitation", 1.0);
+        s.maxWind = t.getDoubleOr("max_wind", 0.0);
         s.phase = StormPhase.byId(t.getIntOr("phase", 0));
         s.phaseTicks = t.getIntOr("phase_ticks", 0);
         s.phaseDuration = Math.max(1, t.getIntOr("phase_duration", 1200));

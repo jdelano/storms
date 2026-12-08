@@ -716,6 +716,7 @@ public class WeatherRadarScreen extends Screen {
             case BLIZZARD -> "gui.storms.radar.blizzard";
             case RAINSTORM -> s.thundery() ? "gui.storms.radar.thunderstorm" : "gui.storms.radar.rainstorm";
             case SANDSTORM -> "gui.storms.radar.sandstorm";
+            case HURRICANE -> s.category() > 0 ? "gui.storms.radar.hurricane" : "gui.storms.radar.tropical_storm";
             case SUPERCELL -> "gui.storms.radar.storm";
         };
         graphics.text(font, Component.translatable(title, s.id, (int) d, where), x, y, LABEL, false);
@@ -736,7 +737,13 @@ public class WeatherRadarScreen extends Screen {
         TornadoState t = s.tornado;
         Component danger;
         int color;
-        if (s.isBlizzard() || s.isSandstorm()) {
+        if (s.isHurricane()) {
+            int mph = (int) Math.round(s.hurricaneWind() * MS_TO_MPH);
+            int category = s.category();
+            danger = category > 0 ? Component.translatable("gui.storms.radar.danger.hurricane", category, mph)
+                : Component.translatable("gui.storms.radar.danger.tropical_storm", mph);
+            color = category >= 3 ? 0xFFC01818 : category > 0 ? 0xFFD06A10 : 0xFF2F5E9E;
+        } else if (s.isBlizzard() || s.isSandstorm()) {
             danger = Component.translatable(s.phase == StormPhase.DEVELOPING ? "gui.storms.radar.danger.growing"
                 : s.phase == StormPhase.DISSIPATING ? "gui.storms.radar.danger.fading"
                 : s.isBlizzard() ? "gui.storms.radar.danger.snow" : "gui.storms.radar.danger.dust");

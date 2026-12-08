@@ -41,6 +41,8 @@ public final class StormsConfig {
         public final ModConfigSpec.BooleanValue naturalRainstorms;
         public final ModConfigSpec.BooleanValue naturalSandstorms;
         public final ModConfigSpec.DoubleValue rainstormFrequency;
+        public final ModConfigSpec.BooleanValue naturalHurricanes;
+        public final ModConfigSpec.DoubleValue hurricaneFrequency;
         public final ModConfigSpec.IntValue blizzardSnowDepth;
 
         public final ModConfigSpec.BooleanValue blockDamage;
@@ -51,6 +53,7 @@ public final class StormsConfig {
         public final ModConfigSpec.DoubleValue debrisDropChance;
         public final ModConfigSpec.IntValue maxTornadoDrops;
         public final ModConfigSpec.DoubleValue twistChance;
+        public final ModConfigSpec.BooleanValue hurricaneDamage;
 
         public final ModConfigSpec.BooleanValue affectEntities;
         public final ModConfigSpec.BooleanValue affectPlayers;
@@ -110,6 +113,13 @@ public final class StormsConfig {
             rainstormFrequency = b.comment("How often rain storms form, relative to supercells: the supercell spawn chances above times this.",
                     "Up to maxStormsPerDimension rain storms can be about at once.")
                 .defineInRange("rainstormFrequency", 3.0, 0.0, 50.0);
+            naturalHurricanes = b.comment("Whether hurricanes form naturally out at sea and come ashore near players on coasts and islands, or",
+                    "anywhere else with a large body of open ocean within about 500 blocks. One at a time; they don't count toward",
+                    "maxStormsPerDimension.")
+                .define("naturalHurricanes", true);
+            hurricaneFrequency = b.comment("How often hurricanes form near the sea, relative to supercells: the supercell spawn chances above",
+                    "times this.")
+                .defineInRange("hurricaneFrequency", 0.25, 0.0, 10.0);
             blizzardSnowDepth = b.comment("How deep snow drifts pile up under a blizzard, in snow layers (8 layers make a full block; 0 = no",
                     "more than ordinary snowfall leaves). The gamerule maxSnowAccumulationHeight still applies to ordinary snow.")
                 .defineInRange("blizzardSnowDepth", 3, 0, 8);
@@ -136,6 +146,10 @@ public final class StormsConfig {
             twistChance = b.comment("When a tornado tears away a wooden block, the chance that each log or planks block it was",
                     "attached to is twisted where it stands, into a twisted log or twisted timber.")
                 .defineInRange("twistChance", 0.3, 0.0, 1.0);
+            hurricaneDamage = b.comment("A hurricane's wind strips the leaves off trees, flattens tall grass and flowers and breaks glass",
+                    "around players in it, most of all in its eyewall. It never touches crops, saplings, leaves placed by players or",
+                    "anything sturdier than glass.")
+                .define("hurricaneDamage", true);
             b.pop();
 
             b.comment("Effects on entities").push("entities");

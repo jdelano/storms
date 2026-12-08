@@ -62,7 +62,7 @@ public final class Radar {
                 double echo = blizzardEcho(s, x, z);
                 zSum += echo;
                 zSnow += echo;
-            } else if (s.isRainstorm()) {
+            } else if (s.isRainstorm() || s.isHurricane()) {
                 zSum += showerEcho(s, x, z);
             } else if (s.isSandstorm()) {
                 double echo = dustEcho(s, x, z);
@@ -130,7 +130,11 @@ public final class Radar {
         return dbzToZ(dbz) * Noise.smoothstep(0.06, 0.2, dust);
     }
 
-    /** A rain storm's echo: its rain, ragged at the edges, with the faint echo of its deck around it. */
+    /**
+     * A rain storm's or a hurricane's echo: its rain, ragged at the edges, with the faint echo of its
+     * deck around it. A hurricane's shows its eye as a hole ringed by the eyewall, and its rain bands
+     * spiralling in.
+     */
     private double showerEcho(StormState s, double x, double z) {
         double n = Noise.fractal2(s.seed, x / 34.0, z / 34.0);
         double rain = s.rainAt(x, z) * (1.0 + 0.4 * n);

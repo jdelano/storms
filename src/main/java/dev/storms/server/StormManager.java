@@ -114,6 +114,11 @@ public final class StormManager {
         public StormLifecycle.Settings settings() {
             return StormsConfig.SERVER.lifecycleSettings();
         }
+
+        @Override
+        public boolean overWater(double x, double z) {
+            return warmSea(BlockPos.containing(x, level.getSeaLevel(), z));
+        }
     };
 
     public StormLifecycle.Environment environment() {
@@ -146,6 +151,20 @@ public final class StormManager {
 
     public StormState createSandstorm(double x, double z, double heading) {
         StormState s = StormLifecycle.createSandstorm(data.nextId(), level.getRandom().nextLong(), x, z, heading, environment);
+        data.storms.add(s);
+        data.setDirty();
+        return s;
+    }
+
+    /**
+     * Creates a developing hurricane centred on (x, z) that will grow to the given category, 1 to
+     * 5, with a peak wind somewhere in that category's range.
+     */
+    public StormState createHurricane(double x, double z, double heading, int category) {
+        double[] winds = StormState.categoryWinds(category);
+        var random = level.getRandom();
+        double peak = winds[0] + (winds[1] - winds[0]) * random.nextDouble();
+        StormState s = StormLifecycle.createHurricane(data.nextId(), random.nextLong(), x, z, heading, peak, environment);
         data.storms.add(s);
         data.setDirty();
         return s;
@@ -236,6 +255,9 @@ public final class StormManager {
             } else {
                 tickLightning(s);
             }
+            if (s.isHurricane()) {
+                HurricaneDamage.tick(level, s);
+            }
         }
         for (StormLifecycle.Event e : pendingEvents) {
             if (e.type() == StormLifecycle.EventType.TORNADO_FORMED) {
@@ -301,6 +323,10 @@ public final class StormManager {
         if (s.isRainstorm()) {
             // An ordinary thunderstorm flashes less often than a supercell.
             rate *= 0.5;
+        } else if (s.isHurricane()) {
+            // A hurricane is huge but, for its size, not very electric: most of the strikes are in
+            // the eyewall and the outer bands. Many of the points picked below miss the rain.
+            rate *= 1.5;
         }
         if (random.nextDouble() > rate) {
             return;
@@ -312,6 +338,14 @@ public final class StormManager {
             // A rain storm's strikes come out of its cells, anywhere under the deck.
             s.stormPoint(random.nextGaussian() * 0.35 * s.radius, random.nextGaussian() * 0.3 * s.radius, p);
             if (s.rainAt(p[0], p[1]) < 0.3) {
+                return;
+            }
+        } else if (s.isHurricane()) {
+            double ang = random.nextDouble() * Math.PI * 2.0;
+            double r = s.radius * Math.sqrt(random.nextDouble());
+            p[0] = s.x + Math.cos(ang) * r;
+            p[1] = s.z + Math.sin(ang) * r;
+            if (s.rainAt(p[0], p[1]) < 0.5) {
                 return;
             }
         } else {
@@ -443,6 +477,14 @@ public final class StormManager {
         double chance = level.isThundering() ? cfg.spawnChanceThunder.get()
             : level.isRaining() ? cfg.spawnChanceRain.get() : cfg.spawnChanceClear.get();
         int rainstorms = (int) data.storms.stream().filter(StormState::isRainstorm).count();
+        int hurricanes = (int) data.storms.stream().filter(StormState::isHurricane).count();
+        // Hurricanes are rarer still and come only to coasts and the open sea, one at a time. They
+        // take no supercell's place either.
+        if (cfg.naturalHurricanes.get() && hurricanes == 0
+            && random.nextDouble() < chance * cfg.hurricaneFrequency.get()) {
+            ServerPlayer target = players.get(random.nextInt(players.size()));
+            spawnHurricaneNear(target);
+        }
         // Ordinary rain storms form on top of the supercells, on their own chance and with their
         // own room: they never make tornadoes, and they take no supercell's place, so tornadoes
         // come as often as they would without them.
@@ -453,7 +495,7 @@ public final class StormManager {
                 spawnRainstormNear(target);
             }
         }
-        if (!cfg.naturalStorms.get() || data.storms.size() - rainstorms >= cfg.maxStormsPerDimension.get()) {
+        if (!cfg.naturalStorms.get() || data.storms.size() - rainstorms - hurricanes >= cfg.maxStormsPerDimension.get()) {
             return;
         }
         if (random.nextDouble() >= chance) {
@@ -537,6 +579,95 @@ public final class StormManager {
         double z = target.getZ() - fz * dist - fx * offset;
         StormState s = createSandstorm(x, z, heading);
         Storms.LOGGER.debug("Sand storm {} forming at {}, {} in {}", s.id, (int) x, (int) z, level.dimension().identifier());
+    }
+
+    /**
+     * A hurricane forms out over the sea off a coast and heads in toward a player there, so that
+     * its bands, then its eyewall, sweep over them. It needs a large body of open water within
+     * about 500 blocks of the player: oceans count, rivers, lakes and frozen seas do not. Nothing
+     * happens if there is none.
+     */
+    private void spawnHurricaneNear(ServerPlayer target) {
+        var random = level.getRandom();
+        double[] seaward = new double[2];
+        if (!coastal(target.getX(), target.getZ(), seaward)) {
+            return;
+        }
+        double bearing = Math.atan2(seaward[1], seaward[0]);
+        for (int attempt = 0; attempt < 12; attempt++) {
+            double b = bearing + random.nextGaussian() * 0.35 * (1 + attempt / 4.0);
+            double dist = 1000.0 + random.nextDouble() * 300.0;
+            double x = target.getX() + Math.cos(b) * dist;
+            double z = target.getZ() + Math.sin(b) * dist;
+            if (!environment.overWater(x, z)) {
+                continue;
+            }
+            // Head roughly for the player, so the eye passes close by.
+            double heading = Math.atan2(target.getZ() - z, target.getX() - x) + random.nextGaussian() * 0.15;
+            int category = StormLifecycle.rollCategory(random.nextDouble());
+            StormState s = createHurricane(x, z, heading, category);
+            Storms.LOGGER.debug("Category {} hurricane {} forming at {}, {} in {}", category, s.id, (int) x, (int) z,
+                level.dimension().identifier());
+            return;
+        }
+    }
+
+    /**
+     * The direction, in radians, from (x, z) toward the nearest large body of open sea, or NaN if
+     * there is none within about 500 blocks.
+     */
+    public double seawardBearing(double x, double z) {
+        double[] seaward = new double[2];
+        return coastal(x, z, seaward) ? Math.atan2(seaward[1], seaward[0]) : Double.NaN;
+    }
+
+    /**
+     * Whether a position is near a large body of open water: at least one in six of the points
+     * sampled in rings 96, 240 and 480 blocks around it is warm enough sea for a hurricane. If so,
+     * {@code seaward} is set to the mean direction of the sea (not normalised).
+     */
+    private boolean coastal(double x, double z, double[] seaward) {
+        int[] rings = {96, 240, 480};
+        int[] counts = {8, 12, 16};
+        int samples = 1;
+        int sea = 0;
+        double sx = 0;
+        double sz = 0;
+        if (warmSea(BlockPos.containing(x, level.getSeaLevel(), z))) {
+            sea++;
+        }
+        for (int ring = 0; ring < rings.length; ring++) {
+            for (int i = 0; i < counts[ring]; i++) {
+                double ang = (i + 0.5 * ring) * Math.PI * 2.0 / counts[ring];
+                double cx = Math.cos(ang);
+                double cz = Math.sin(ang);
+                samples++;
+                if (warmSea(BlockPos.containing(x + cx * rings[ring], level.getSeaLevel(), z + cz * rings[ring]))) {
+                    sea++;
+                    sx += cx;
+                    sz += cz;
+                }
+            }
+        }
+        if (sea * 6 < samples) {
+            return false;
+        }
+        if (sx * sx + sz * sz < 1e-6) {
+            // Sea all round (or evenly on both sides): any direction will do.
+            double ang = level.getRandom().nextDouble() * Math.PI * 2.0;
+            sx = Math.cos(ang);
+            sz = Math.sin(ang);
+        }
+        seaward[0] = sx;
+        seaward[1] = sz;
+        return true;
+    }
+
+    /** Open ocean that doesn't freeze: where hurricanes form and what keeps them going. */
+    private boolean warmSea(BlockPos pos) {
+        var biome = level.getBiome(pos);
+        return (biome.is(BiomeTags.IS_OCEAN) || biome.is(BiomeTags.IS_DEEP_OCEAN))
+            && biome.value().getPrecipitationAt(pos, level.getSeaLevel()) == Biome.Precipitation.RAIN;
     }
 
     /** Deserts and badlands. */

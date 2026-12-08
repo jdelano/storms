@@ -22,7 +22,8 @@ public final class StormState {
     public long seed;
     /**
      * A supercell (everything described above), a blizzard ({@link StormKind#BLIZZARD}), an
-     * ordinary rain storm ({@link StormKind#RAINSTORM}) or a sand storm ({@link StormKind#SANDSTORM}).
+     * ordinary rain storm ({@link StormKind#RAINSTORM}), a sand storm ({@link StormKind#SANDSTORM})
+     * or a hurricane ({@link StormKind#HURRICANE}).
      */
     public StormKind kind = StormKind.SUPERCELL;
     /** Mesocyclone (main updraft) position. */
@@ -45,6 +46,11 @@ public final class StormState {
     /** Ticks before the storm may produce another tornado. */
     public int tornadoCooldown;
     public int tornadoCount;
+    /**
+     * A hurricane's peak sustained wind at full strength, m/s. It falls once the hurricane is over
+     * land. Other kinds of storm don't use it.
+     */
+    public double maxWind;
     /** Server-side counter for ticks without any player nearby. */
     public transient int unobservedTicks;
 
@@ -62,6 +68,10 @@ public final class StormState {
         return kind == StormKind.SANDSTORM;
     }
 
+    public boolean isHurricane() {
+        return kind == StormKind.HURRICANE;
+    }
+
     /**
      * Whether this storm brings thunder and lightning. Every supercell does; about two rain storms
      * in three do, and the rest are just rain.
@@ -72,6 +82,7 @@ public final class StormState {
             case BLIZZARD -> false;
             case RAINSTORM -> ((seed >>> 20) & 0xFF) < 170;
             case SANDSTORM -> false;
+            case HURRICANE -> true;
         };
     }
 
@@ -130,6 +141,9 @@ public final class StormState {
         }
         if (isSandstorm()) {
             return 0.0;
+        }
+        if (isHurricane()) {
+            return hurricaneRain(px, pz);
         }
         double s = radius / 220.0;
         // Forward-flank core: broad, heavy.
@@ -216,6 +230,157 @@ public final class StormState {
         return Math.exp(-Math.max(0.0, behind - 0.35 * radius) / (0.45 * radius));
     }
 
+    // ---- Hurricanes ----------------------------------------------------------------------------
+
+    /** Saffir–Simpson category (1 to 5) for a sustained wind in m/s; 0 below hurricane strength. */
+    public static int category(double wind) {
+        if (wind < 33.0) {
+            return 0;
+        }
+        if (wind < 43.0) {
+            return 1;
+        }
+        if (wind < 50.0) {
+            return 2;
+        }
+        if (wind < 58.0) {
+            return 3;
+        }
+        return wind < 70.0 ? 4 : 5;
+    }
+
+    /** The range of sustained wind (m/s) of a Saffir–Simpson category, {low, high}. */
+    public static double[] categoryWinds(int category) {
+        return switch (Math.max(1, Math.min(5, category))) {
+            case 1 -> new double[]{33.0, 42.5};
+            case 2 -> new double[]{43.0, 49.5};
+            case 3 -> new double[]{50.0, 57.5};
+            case 4 -> new double[]{58.0, 69.5};
+            default -> new double[]{70.0, 82.0};
+        };
+    }
+
+    /** A hurricane's sustained wind now, m/s: its peak, as far as it has grown or decayed. */
+    public double hurricaneWind() {
+        return maxWind * intensity;
+    }
+
+    /** A hurricane's category now: 1 to 5, or 0 once it has weakened to a tropical storm. */
+    public int category() {
+        return category(hurricaneWind());
+    }
+
+    /** Distance from a hurricane's centre to its eyewall, where the wind is strongest, blocks. */
+    public double eyewallRadius() {
+        return 0.1 * radius;
+    }
+
+    /** Radius of a hurricane's eye, where the wind drops away and the sky clears, blocks. */
+    public double eyeRadius() {
+        return 0.55 * eyewallRadius();
+    }
+
+    /**
+     * How a hurricane's wind varies with distance {@code r} from its centre, 0..1 of the
+     * strongest: next to nothing in the eye, rising steeply through the eyewall's inner edge to
+     * its peak at the eyewall, then falling off slowly outward, so that gales reach far beyond it.
+     */
+    public double hurricaneProfile(double r) {
+        double q = r / eyewallRadius();
+        if (q < 1.0) {
+            return Noise.smoothstep(0.45, 1.0, q);
+        }
+        return Math.pow(q, -0.6) * (1.0 - Noise.smoothstep(0.8 * radius, 1.1 * radius, r));
+    }
+
+    /**
+     * How fast a hurricane's clouds circle its centre {@code r} blocks out, rad/s, cyclonically.
+     * Far slower than the wind itself, or the eyewall would spin round in seconds.
+     */
+    public double hurricaneSpin(double r) {
+        return 0.15 * hurricaneWind() * hurricaneProfile(r) / Math.max(r, 0.6 * eyewallRadius());
+    }
+
+    /**
+     * A hurricane's rain, 0..1: none in the eye, torrential in the eyewall round it, heavy under
+     * the dense overcast near the centre, and further out in bands that spiral in toward the eye.
+     */
+    private double hurricaneRain(double px, double pz) {
+        double dx = px - x;
+        double dz = pz - z;
+        double r = Math.sqrt(dx * dx + dz * dz);
+        if (r > radius * 1.05) {
+            return 0.0;
+        }
+        double q = r / eyewallRadius();
+        double eye = Noise.smoothstep(0.6, 0.9, q);
+        if (eye <= 0.0) {
+            return 0.0;
+        }
+        double wall = Math.exp(-((q - 1.05) / 0.38) * ((q - 1.05) / 0.38));
+        double overcast = 0.5 * (1.0 - Noise.smoothstep(0.2 * radius, 0.4 * radius, r));
+        double outer = 1.0 - Noise.smoothstep(0.65 * radius, 1.0 * radius, r);
+        double bands = rainBands(dx, dz, r) * outer;
+        double rain = Math.max(wall, overcast + 0.85 * bands) + 0.08 * outer;
+        return Noise.clamp(rain * eye * (0.35 + 0.65 * intensity), 0.0, 1.0);
+    }
+
+    /**
+     * 0..1 where a hurricane's spiral rain bands are, {@code (dx, dz)} from its centre. Two main
+     * bands wind in cyclonically (anticlockwise seen from above) as logarithmic spirals, and the
+     * whole pattern slowly turns with the storm.
+     */
+    public double rainBands(double dx, double dz, double r) {
+        double q = Math.max(1.0, r / eyewallRadius());
+        // Seen from above, x east and z south: cyclonic means the angle atan2(dz, dx) decreasing.
+        double theta = Math.atan2(dz, dx);
+        double psi = theta - 3.4 * Math.log(q) + 0.012 * age / 20.0 + (seed & 0xFF) / 40.0;
+        double band = Math.max(0.0, Math.cos(2.0 * psi));
+        double ragged = Noise.fractal2(seed + 23, dx / 70.0, dz / 70.0);
+        return Noise.clamp(band * band * (0.8 + 0.5 * ragged), 0.0, 1.0);
+    }
+
+    /** 0..1 how much of a hurricane's sky is cloud: all of it near the centre but for the eye, broken further out. */
+    private double hurricaneCover(double px, double pz) {
+        double dx = px - x;
+        double dz = pz - z;
+        double r = Math.sqrt(dx * dx + dz * dz);
+        if (r > radius * 1.1) {
+            return 0.0;
+        }
+        double q = r / eyewallRadius();
+        double eye = Noise.smoothstep(0.45, 0.8, q);
+        double overcast = 1.0 - Noise.smoothstep(0.35 * radius, 0.6 * radius, r);
+        double outer = 1.0 - Noise.smoothstep(0.75 * radius, 1.1 * radius, r);
+        double cover = Math.max(overcast, outer * (0.35 + 0.9 * rainBands(dx, dz, r)));
+        return Noise.clamp(cover * eye * Math.max(0.3, intensity) * 1.2, 0.0, 1.0);
+    }
+
+    /**
+     * A hurricane's wind near the ground: circling the eye cyclonically and spiralling 20° inward,
+     * strongest at the eyewall, with the storm's own motion added (so the wind is stronger on the
+     * side to the right of its track), and gusting.
+     */
+    private void hurricaneWind(double px, double py, double pz, double[] out) {
+        double dx = px - x;
+        double dz = pz - z;
+        double r = Math.sqrt(dx * dx + dz * dz);
+        if (r < 1e-3 || r > radius * 1.1) {
+            return;
+        }
+        double profile = hurricaneProfile(r);
+        double low = Noise.clamp(1.0 - (py - cloudBaseY - 20.0) / 120.0, 0.5, 1.0);
+        double gust = 1.0 + 0.22 * Noise.fractal2(seed + 31, (px + 0.3 * pz) / 30.0 + age / 25.0, (pz - 0.3 * px) / 30.0);
+        double speed = hurricaneWind() * profile * low * gust;
+        double ux = dx / r;
+        double uz = dz / r;
+        double c = Math.cos(Math.toRadians(20.0));
+        double sn = Math.sin(Math.toRadians(20.0));
+        // Cyclonic tangent (uz, -ux), turned 20° toward the centre (-ux, -uz).
+        out[0] = (uz * c - ux * sn) * speed + 0.5 * vx * profile;
+        out[2] = (-ux * c - uz * sn) * speed + 0.5 * vz * profile;
+    }
+
     /** Hail intensity 0..1: large hail falls just ahead of the updraft, along the edge of the core. */
     public double hailAt(double px, double pz) {
         if (!kind.rotates()) {
@@ -236,6 +401,9 @@ public final class StormState {
             // Dust overhead, not cloud.
             return Noise.clamp(dustAt(px, pz) * 1.3, 0.0, 1.0);
         }
+        if (isHurricane()) {
+            return hurricaneCover(px, pz);
+        }
         if (!kind.rotates()) {
             // One unbroken grey deck over the whole storm.
             double deck = ellipse(rel[0], rel[1], 0.1 * radius, 0.0, radius * 0.95, radius * 0.8);
@@ -248,6 +416,10 @@ public final class StormState {
 
     /** Angular velocity of the wall cloud / mesocyclone, rad/s (visible rotation). */
     public double mesoAngularVelocity() {
+        if (isHurricane()) {
+            // At the eyewall; the rest of a hurricane turns at its own rate (see hurricaneSpin).
+            return hurricaneSpin(eyewallRadius());
+        }
         if (!kind.rotates()) {
             // A blizzard's or a rain storm's deck barely turns: there is no rotating updraft.
             return 0.008;
@@ -267,6 +439,10 @@ public final class StormState {
         out[1] = 0;
         out[2] = 0;
         if (r > radius * 1.6) {
+            return;
+        }
+        if (isHurricane()) {
+            hurricaneWind(px, py, pz, out);
             return;
         }
         if (isBlizzard()) {
@@ -400,6 +576,7 @@ public final class StormState {
         age = o.age;
         tornadoCooldown = o.tornadoCooldown;
         tornadoCount = o.tornadoCount;
+        maxWind = o.maxWind;
         if (o.tornado == null) {
             tornado = null;
         } else {

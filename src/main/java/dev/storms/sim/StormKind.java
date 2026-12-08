@@ -22,7 +22,13 @@ public enum StormKind {
      * a storm's outflow, rolls across the land. Inside it the gale fills the air with blowing sand
      * and you can barely see. No rain, lightning, hail or tornadoes.
      */
-    SANDSTORM;
+    SANDSTORM,
+    /**
+     * A hurricane: a vast spiral of cloud and rain hundreds of blocks across, born over the ocean.
+     * Round a calm, clear eye stands the eyewall, where the rain is heaviest and the wind
+     * strongest; bands of rain spiral in toward it. It weakens once it comes ashore.
+     */
+    HURRICANE;
 
     /** Whether this kind has a mesocyclone: a wall cloud, a towering updraft, hail and tornadoes. */
     public boolean rotates() {

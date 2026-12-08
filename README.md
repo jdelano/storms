@@ -20,6 +20,7 @@ On a server, install the same jar on the server and on every player's computer.
 
 | Version | Minecraft | NeoForge | What's new | Jar |
 |---|---|---|---|---|
+| 1.5.0 | 26.1.2 | 26.1.2.130 | Snow storms (blizzards, and a Snowstorm mode on the weather controller), ordinary rain storms, sand storms over deserts and badlands, a craftable tornado siren, tornadoes that carry you up the funnel and throw you out the top, shelter from the wind indoors, at most 50 items left by tornadoes, and hail that sinks in water. | [storms-1.5.0.jar](storms-1.5.0.jar) |
 | 1.4.0 | 26.1.2 | 26.1.2.130 | Weather radar block: rain and Doppler wind views, storm tracks, tornado warnings and a redstone alarm. Storm clouds are much denser: a solid flat base, a filled-in tower and an anvil. | [storms-1.4.0.jar](storms-1.4.0.jar) |
 | 1.3.0 | 26.1.2 | 26.1.2.130 | Pick the tornado's strength, EF0 to EF5, in the weather controller. Called tornadoes come out at exactly the rating picked; an EF5 touches down about 260 blocks away. New server setting controllerMaxEF. | [storms-1.3.0.jar](storms-1.3.0.jar) |
 | 1.2.0 | 26.1.2 | 26.1.2.130 | Tornadoes leave twisted logs and twisted timber standing (no more despawning drops), new swirled-grain Twisted Planks, storm core now takes twisted planks | [storms-1.2.0.jar](storms-1.2.0.jar) |

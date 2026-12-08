@@ -1306,6 +1306,11 @@ public final class AutoTest {
                     level.setBlockAndUpdate(hailPool.offset(dx, -1, dz), Blocks.WATER.defaultBlockState());
                 }
             }
+            // The stone dropped for comparison must land on something solid.
+            BlockPos dry = level.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING, hailPool.offset(3, 0, 0)).below();
+            if (!level.getFluidState(dry).isEmpty()) {
+                level.setBlockAndUpdate(dry, Blocks.SAND.defaultBlockState());
+            }
         }), atTick(20, AutoTest::dropHail, m -> {
             if (hailPool == null) {
                 return null;

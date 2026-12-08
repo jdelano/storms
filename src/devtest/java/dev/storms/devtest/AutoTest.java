@@ -4,6 +4,9 @@ import com.mojang.logging.LogUtils;
 import dev.storms.Storms;
 import dev.storms.StormsConfig;
 import dev.storms.block.WeatherControllerBlock;
+import net.minecraft.world.level.block.RedstoneLampBlock;
+import dev.storms.client.screen.WeatherRadarScreen;
+import dev.storms.block.WeatherRadarBlock;
 import dev.storms.client.ClientStormManager;
 import dev.storms.client.screen.WeatherControllerScreen;
 import dev.storms.entity.ChargedEnderMan;
@@ -99,6 +102,7 @@ public final class AutoTest {
     private static final double[] POINT = new double[2];
     /** Where the weather controller under test stands. */
     private static BlockPos controller;
+    private static BlockPos radar;
     private static BlockPos barn;
     private static int stormsBeforeCall;
     private static Creeper testCreeper;
@@ -343,6 +347,35 @@ public final class AutoTest {
             return new double[]{left + 8 + (control - WeatherControllerMenu.CALL_TORNADO) * 33 + 15, top + 136};
         }
         return new double[]{left + 8 + control * 50 + 23, top + 20 + 28};
+    }
+
+    /** Camera a few blocks south of the weather radar, looking at its screen. */
+    private static CameraRig radarCloseUp() {
+        return m -> {
+            if (radar == null) {
+                return null;
+            }
+            double cx = radar.getX() + 1.0;
+            double cz = radar.getZ() + 3.6;
+            double cy = Math.max(ground(m, cx, cz), radar.getY()) + 1.5;
+            return new double[]{cx, cy, cz, radar.getX() + 1.0, radar.getY() + 0.5, radar.getZ() + 0.5};
+        };
+    }
+
+    /** Points the mouse at the nearest tornado on the radar's scope, to show what's there. */
+    private static void hoverRadarTornado(Minecraft mc) {
+        if (!(mc.screen instanceof WeatherRadarScreen screen) || radar == null) {
+            return;
+        }
+        TornadoState t = nearestTornado();
+        if (t == null) {
+            return;
+        }
+        double range = 512.0;
+        double gx = (screen.width - 392) / 2 + 8 + 106 + (t.x - radar.getX() - 0.5) / range * 106;
+        double gy = (screen.height - 238) / 2 + 19 + 106 + (t.z - radar.getZ() - 0.5) / range * 106;
+        hover(mc, gx, gy);
+        LOG.info("[autotest] hovering the radar at ({}, {}) over the tornado", (int) gx, (int) gy);
     }
 
     /** Moves the mouse pointer, so the screen draws its hover highlight and tooltips. */
@@ -819,6 +852,38 @@ public final class AutoTest {
             t.axisCenter(ly, AXIS);
             return new double[]{cx, cy, cz, AXIS[0], ly, AXIS[1]};
         }));
+
+        // A weather radar beside the controller, with a redstone lamp wired to its warning signal.
+        // The tornado just called is inside its warning range.
+        STEPS.add(new Step("storms_19b_radar_block", 70, m -> onServer(m, level -> {
+            radar = groundNear(level, 3, 0);
+            level.setBlock(radar, ModBlocks.WEATHER_RADAR.get().defaultBlockState().setValue(WeatherRadarBlock.FACING, Direction.SOUTH),
+                Block.UPDATE_ALL);
+            level.setBlock(radar.east(), Blocks.REDSTONE_LAMP.defaultBlockState(), Block.UPDATE_ALL);
+            LOG.info("[autotest] radar placed at {}", radar);
+        }), radarCloseUp()));
+        STEPS.add(new Step("storms_19c_radar_screen", 50, m -> {
+            onServer(m, level -> {
+                BlockState state = level.getBlockState(radar);
+                TornadoState t = dev.storms.sim.Radar.nearestTornado(StormManager.get(level).storms(), radar.getX() + 0.5, radar.getZ() + 0.5);
+                LOG.info("[autotest] radar: warning={} power={} lampLit={} nearestTornado={} warningRange={}",
+                    state.getValue(WeatherRadarBlock.WARNING), state.getValue(WeatherRadarBlock.POWER),
+                    level.getBlockState(radar.east()).getValue(RedstoneLampBlock.LIT),
+                    t == null ? "none" : (int) Math.hypot(t.x - radar.getX() - 0.5, t.z - radar.getZ() - 0.5),
+                    StormsConfig.SERVER.radarWarningRange.get());
+            });
+            WeatherRadarScreen screen = new WeatherRadarScreen(radar);
+            m.setScreen(screen);
+            screen.setView(false, 1);
+        }, atTick(30, AutoTest::hoverRadarTornado, radarCloseUp())));
+        STEPS.add(new Step("storms_19d_radar_wind", 40, m -> {
+            if (m.screen instanceof WeatherRadarScreen screen) {
+                screen.setView(true, 0);
+            } else {
+                LOG.warn("[autotest] radar screen is not open (screen={})", m.screen);
+            }
+        }, radarCloseUp()));
+        STEPS.add(new Step("storms_19e_radar_closed", 20, m -> m.setScreen(null), null));
 
         // Lightning in a Bottle from a charged creeper; an enderman struck by lightning becomes charged.
         STEPS.add(new Step("storms_20_charged_creeper", 80, m -> {

@@ -1,0 +1,34 @@
+{
+  "variants": {
+    "facing=north,warning=false": {
+      "model": "storms:block/weather_radar"
+    },
+    "facing=north,warning=true": {
+      "model": "storms:block/weather_radar_warning"
+    },
+    "facing=east,warning=false": {
+      "model": "storms:block/weather_radar",
+      "y": 90
+    },
+    "facing=east,warning=true": {
+      "model": "storms:block/weather_radar_warning",
+      "y": 90
+    },
+    "facing=south,warning=false": {
+      "model": "storms:block/weather_radar",
+      "y": 180
+    },
+    "facing=south,warning=true": {
+      "model": "storms:block/weather_radar_warning",
+      "y": 180
+    },
+    "facing=west,warning=false": {
+      "model": "storms:block/weather_radar",
+      "y": 270
+    },
+    "facing=west,warning=true": {
+      "model": "storms:block/weather_radar_warning",
+      "y": 270
+    }
+  }
+}

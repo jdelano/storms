@@ -21,7 +21,9 @@ public final class CloudParticle extends StormParticle {
         /** Ragged fragments drawn into the wall cloud from the rain-cooled air. */
         SCUD(0.8),
         /** The towering updraft rising above the base, lit by the sun from above. */
-        TOWER(0.06);
+        TOWER(0.06),
+        /** The flat top the updraft spreads into, streaming downwind. It doesn't turn with the storm. */
+        ANVIL(0.0);
 
         final double spin;
 
@@ -100,6 +102,13 @@ public final class CloudParticle extends StormParticle {
         }
     }
 
+    /** Keeps the sprite level, as flat slabs of cloud must be. */
+    public CloudParticle level() {
+        this.roll = 0.0F;
+        this.oRoll = 0.0F;
+        return this;
+    }
+
     private void place(StormState s, boolean initial) {
         double nx = s.x + ox;
         double ny = s.cloudBaseY + dy;
@@ -122,7 +131,7 @@ public final class CloudParticle extends StormParticle {
             sh *= (float) (1.0 - 0.3 * rain);
             g += (float) (0.06 * hail);
             b -= (float) (0.02 * hail);
-        } else if (kind == Kind.TOWER) {
+        } else if (kind == Kind.TOWER || kind == Kind.ANVIL) {
             sh *= (float) Noise.clamp(0.75 + dy / 300.0, 0.7, 1.2);
         }
         setColor(Math.min(1.0F, sh), Math.min(1.0F, sh * g), Math.min(1.0F, sh * b));

@@ -13,9 +13,11 @@ import dev.storms.physics.Noise;
 import dev.storms.sim.StormPhase;
 import dev.storms.sim.StormState;
 import dev.storms.sim.TornadoState;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
+import java.util.List;
 import java.util.Set;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -102,6 +104,9 @@ public final class StormEffects {
         private final StormParticle.Population wall = new StormParticle.Population();
         private final StormParticle.Population scud = new StormParticle.Population();
         private final StormParticle.Population tower = new StormParticle.Population();
+        private final StormParticle.Population towerCore = new StormParticle.Population();
+        private final StormParticle.Population anvil = new StormParticle.Population();
+        private final List<CloudParticle> baseLive = new ArrayList<>();
         private final StormParticle.Population rain = new StormParticle.Population();
         private final StormParticle.Population dust = new StormParticle.Population();
         private final StormParticle.Population chunks = new StormParticle.Population();
@@ -143,27 +148,73 @@ public final class StormEffects {
 
         // ---- Storm structure ----------------------------------------------------------------
 
+        /**
+         * The storm's base: a deck of flat slabs of cloud, plus rounder puffs on top. Each new
+         * piece goes where the deck is thinnest (the best of several random spots), so it fills
+         * evenly instead of clumping and leaving holes of open sky.
+         */
         private void spawnBase(Minecraft mc, ClientLevel level, StormState s, Vec3 cam, double range, double detail, RandomSource random) {
             double sc = scale(s);
-            int target = (int) (380 * detail * Noise.clamp(s.intensity * 1.3, 0.3, 1.0));
-            for (int tries = 0; tries < 40 && base.count < target; tries++) {
-                double f = 40 * sc + (random.nextDouble() * 2 - 1) * 1.35 * s.radius;
-                double l = 10 * sc + (random.nextDouble() * 2 - 1) * 1.05 * s.radius;
-                s.stormPoint(f, l, point);
-                double coverage = s.coverageAt(point[0], point[1]);
-                if (coverage < 0.15 || random.nextDouble() > coverage) {
-                    continue;
-                }
-                if (Math.hypot(point[0] - cam.x, point[1] - cam.z) > range) {
-                    continue;
-                }
-                float size = (float) ((13 + random.nextDouble() * 14) * Math.max(0.6, sc));
-                float shade = 0.3F + random.nextFloat() * 0.1F;
-                CloudParticle p = new CloudParticle(level, s, CloudParticle.Kind.BASE, point[0] - s.x, point[1] - s.z,
-                    size * 0.35 + random.nextDouble() * 6.0, size, shade, 0.72F + random.nextFloat() * 0.2F,
-                    900 + random.nextInt(600), StormSprites.cloud(random));
-                mc.particleEngine.add(p.countIn(base));
+            int target = (int) (520 * detail * Noise.clamp(s.intensity * 1.3, 0.3, 1.0));
+            if (base.count >= target) {
+                return;
             }
+            baseLive.removeIf(p -> !p.isAlive());
+            for (int n = 0; n < 12 && base.count < target; n++) {
+                double bestX = 0.0;
+                double bestZ = 0.0;
+                double best = -1.0;
+                for (int c = 0; c < 6; c++) {
+                    double f = 40 * sc + (random.nextDouble() * 2 - 1) * 1.35 * s.radius;
+                    double l = 10 * sc + (random.nextDouble() * 2 - 1) * 1.05 * s.radius;
+                    s.stormPoint(f, l, point);
+                    double coverage = s.coverageAt(point[0], point[1]);
+                    if (coverage < 0.15 || random.nextDouble() > coverage) {
+                        continue;
+                    }
+                    if (Math.hypot(point[0] - cam.x, point[1] - cam.z) > range) {
+                        continue;
+                    }
+                    double gap = nearestBase(point[0], point[1]);
+                    if (gap > best) {
+                        best = gap;
+                        bestX = point[0];
+                        bestZ = point[1];
+                    }
+                }
+                if (best < 0.0) {
+                    continue;
+                }
+                CloudParticle p;
+                if (random.nextDouble() < 0.78) {
+                    // A slab, its flat underside on the cloud base.
+                    float size = (float) ((32 + random.nextDouble() * 22) * Math.max(0.6, sc));
+                    float shade = 0.29F + random.nextFloat() * 0.09F;
+                    p = new CloudParticle(level, s, CloudParticle.Kind.BASE, bestX - s.x, bestZ - s.z,
+                        size * 0.28 + random.nextDouble() * 3.0, size, shade, 0.82F + random.nextFloat() * 0.14F,
+                        900 + random.nextInt(600), StormSprites.slab(random)).level();
+                } else {
+                    // A rounder puff heaped on the deck, so its top isn't flat too.
+                    float size = (float) ((16 + random.nextDouble() * 16) * Math.max(0.6, sc));
+                    float shade = 0.34F + random.nextFloat() * 0.1F;
+                    p = new CloudParticle(level, s, CloudParticle.Kind.BASE, bestX - s.x, bestZ - s.z,
+                        size * 0.8 + random.nextDouble() * 6.0, size, shade, 0.75F + random.nextFloat() * 0.2F,
+                        900 + random.nextInt(600), StormSprites.cloud(random));
+                }
+                mc.particleEngine.add(p.countIn(base));
+                baseLive.add(p);
+            }
+        }
+
+        /** Horizontal distance from a point to the nearest piece of the cloud base. */
+        private double nearestBase(double x, double z) {
+            double best = Double.MAX_VALUE;
+            for (CloudParticle p : baseLive) {
+                double dx = p.px() - x;
+                double dz = p.pz() - z;
+                best = Math.min(best, dx * dx + dz * dz);
+            }
+            return Math.sqrt(best);
         }
 
         private void spawnWallCloud(Minecraft mc, ClientLevel level, StormState s, double detail, RandomSource random) {
@@ -198,24 +249,56 @@ public final class StormEffects {
             }
         }
 
+        /**
+         * The updraft tower and its anvil. Puffs crowd toward the column's surface, where they
+         * make its cauliflower outline, while a few big puffs fill its inside so no sky shows
+         * through. At the top the tower spreads downwind into a flat anvil of slabs.
+         */
         private void spawnTower(Minecraft mc, ClientLevel level, StormState s, double detail, RandomSource random) {
             double sc = scale(s);
-            int target = (int) (80 * detail * Noise.clamp(s.intensity, 0.25, 1.0));
+            double grow = Noise.clamp(s.intensity, 0.25, 1.0);
             double topHeight = 140 + 90 * s.intensity;
-            for (int i = 0; i < 4 && tower.count < target; i++) {
+            int target = (int) (200 * detail * grow);
+            for (int i = 0; i < 6 && tower.count < target; i++) {
                 double h = random.nextDouble();
                 double dy = 18 + h * topHeight;
-                // The top spreads downstream into an anvil.
                 double spread = (30 + h * h * 120) * sc;
-                double r = spread * Math.sqrt(random.nextDouble());
+                double r = spread * (0.45 + 0.55 * Math.sqrt(random.nextDouble()));
                 double a = random.nextDouble() * Math.PI * 2;
                 double fwd = h * h * 130 * sc;
                 s.stormPoint(fwd + Math.cos(a) * r, Math.sin(a) * r * (1.0 + h), point);
-                float size = (float) ((18 + random.nextDouble() * 16 + h * 22) * Math.max(0.6, sc));
+                float size = (float) ((24 + random.nextDouble() * 20 + h * 24) * Math.max(0.6, sc));
                 float shade = (float) (0.5 + 0.32 * h + random.nextDouble() * 0.08);
                 CloudParticle p = new CloudParticle(level, s, CloudParticle.Kind.TOWER, point[0] - s.x, point[1] - s.z, dy, size,
-                    shade, 0.85F, 1200 + random.nextInt(800), StormSprites.cloud(random));
+                    shade, 0.88F, 1200 + random.nextInt(800), StormSprites.cloud(random));
                 mc.particleEngine.add(p.countIn(tower));
+            }
+            int coreTarget = (int) (22 * Math.min(1.0, detail) * grow);
+            for (int i = 0; i < 2 && towerCore.count < coreTarget; i++) {
+                double h = 0.04 + 0.82 * random.nextDouble();
+                double dy = 18 + h * topHeight;
+                double r = (30 + h * h * 120) * sc * 0.4 * Math.sqrt(random.nextDouble());
+                double a = random.nextDouble() * Math.PI * 2;
+                s.stormPoint(h * h * 130 * sc + Math.cos(a) * r, Math.sin(a) * r, point);
+                float size = (float) ((40 + random.nextDouble() * 24) * (0.8 + 0.6 * h) * Math.max(0.6, sc));
+                float shade = (float) (0.46 + 0.3 * h + random.nextDouble() * 0.06);
+                CloudParticle p = new CloudParticle(level, s, CloudParticle.Kind.TOWER, point[0] - s.x, point[1] - s.z, dy, size,
+                    shade, 0.95F, 1400 + random.nextInt(800), StormSprites.cloud(random));
+                mc.particleEngine.add(p.countIn(towerCore));
+            }
+            // The anvil only spreads once the updraft reaches the top of the troposphere.
+            int anvilTarget = (int) (44 * detail * Noise.smoothstep(0.35, 0.8, s.intensity));
+            for (int i = 0; i < 3 && anvil.count < anvilTarget; i++) {
+                double along = random.nextDouble();
+                double dy = 18 + topHeight * (0.9 + 0.1 * random.nextDouble()) + along * 8.0;
+                double fwd = (25 + along * 230) * sc;
+                double side = (random.nextDouble() * 2 - 1) * (55 + along * 105) * sc;
+                s.stormPoint(fwd, side, point);
+                float size = (float) ((62 + random.nextDouble() * 46) * Math.max(0.6, sc));
+                float shade = (float) (0.8 + random.nextDouble() * 0.1 - 0.08 * along);
+                CloudParticle p = new CloudParticle(level, s, CloudParticle.Kind.ANVIL, point[0] - s.x, point[1] - s.z, dy, size,
+                    shade, (float) (0.9 - 0.25 * along), 1400 + random.nextInt(800), StormSprites.slab(random)).level();
+                mc.particleEngine.add(p.countIn(anvil));
             }
         }
 

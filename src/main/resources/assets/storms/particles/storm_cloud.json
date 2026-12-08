@@ -9,6 +9,10 @@
     "storms:funnel_0",
     "storms:funnel_1",
     "storms:funnel_2",
-    "storms:funnel_3"
+    "storms:funnel_3",
+    "storms:cloud_slab_0",
+    "storms:cloud_slab_1",
+    "storms:cloud_slab_2",
+    "storms:cloud_slab_3"
   ]
 }

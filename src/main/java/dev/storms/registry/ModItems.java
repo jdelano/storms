@@ -43,6 +43,8 @@ public final class ModItems {
     public static final DeferredItem<BlockItem> WEATHER_CONTROLLER = ITEMS.registerSimpleBlockItem(ModBlocks.WEATHER_CONTROLLER,
         p -> p.rarity(Rarity.EPIC).fireResistant());
 
+    public static final DeferredItem<BlockItem> WEATHER_RADAR = ITEMS.registerSimpleBlockItem(ModBlocks.WEATHER_RADAR);
+
     private ModItems() {
     }
 }

@@ -45,11 +45,16 @@ swirling dust cloud.
 - **Effects.**
   - Volumetric clouds, funnel and debris cloud are drawn with depth-sorted, soft-edged sprites, so
     a tornado stays visible on the horizon past your render distance.
+  - A storm is a solid mass of cloud: a flat, dark base, a tower filled in from the inside, and a
+    flat anvil spreading downwind from its top.
   - Inside the debris cloud the fog is thick and brown.
   - The camera shakes in violent wind.
   - A tornado's roar comes from its direction and is audible from far away.
 - **Tornado warnings** in chat when one touches down nearby, with its distance, direction and
   speed.
+- **A weather radar.** A block that shows the storms around it the way a weather service does,
+  with rain and hail, Doppler winds, hook echoes and tornado markers. It sounds an alert and gives
+  off a redstone signal when a tornado comes near.
 - **Storm remnants and a weather controller.** Storms leave things behind that you can't get any
   other way. Collect them to build a weather controller, a block that sets the weather in its chunk.
 - **Charged Endermen.** Lightning turns an enderman into a tougher, crackling charged enderman,
@@ -161,6 +166,43 @@ may call with `controllerMaxEF`: the chips above the cap are greyed out.
 Only one controller can run a chunk: switching one on switches off any other in the same chunk.
 The block needs a diamond pickaxe to mine, resists explosions and can't be pushed by pistons.
 
+## The weather radar
+
+| | | |
+|---|---|---|
+| | Lightning Rod | |
+| Glass Pane | Compass | Glass Pane |
+| Iron Ingot | Redstone Dust | Iron Ingot |
+
+Use the radar to open its screen. The round scope on the left is a map with the radar at its
+centre and north at the top. The beam sweeps round every four seconds and refreshes the map as it
+passes, the way a real radar's display does. Point at the scope to read what's at that spot: how
+far away it is, in which direction, and what the radar sees there.
+
+The buttons on the right switch between two views and three ranges (256, 512 or 1024 blocks to
+the edge):
+- **Rain** shows how hard it rains, in the colours weather services use. Blue is drizzle, green is
+  rain, yellow and orange are heavy rain, red is a downpour, and pink, purple and white are hail.
+  A supercell's rain curls round its spinning updraft into a hook, the "hook echo", with a clear
+  notch beside it where warm air flows in. A strong tornado lofts so much debris that it shows as a
+  small, bright "debris ball" at the hook's tip. The colours are measured in dBZ: how strongly the
+  rain and hail reflect the radar's pulses.
+- **Wind** shows the wind blowing toward the radar (green) or away from it (red), as a Doppler
+  radar measures it. A storm that spins blows toward the radar on one side and away on the other,
+  so bright red right beside bright green means rotation, and that's where tornadoes come from.
+
+Each storm is marked with a ring and its number, and a track showing where it will be every 15
+seconds for the next minute. A green diamond marks a hail core. A tornado gets a red triangle with
+its rating, inside a red box: the tornado warning, covering the path it will take over the next
+minute and a half. The panel on the right lists the storms, nearest first, with how far away they
+are, where they're heading, when and how close they'll pass, and what danger they bring.
+
+The radar also keeps watch on its own, whether anyone is looking or not. When a tornado comes
+within 320 blocks, the radar sounds an alert, its screen turns red, and it gives off a redstone
+signal. The signal starts at 1 at the edge of the warning range and rises to 15 as the tornado
+closes in, so it can drive lamps, a note-block siren, or a door to the storm cellar. If its screen
+is open, a warning flashes across the top and it beeps.
+
 All textures, sounds and the logo are generated procedurally by `tools/generate_assets.py`.
 
 ## Installing
@@ -228,6 +270,9 @@ Server settings live in `serverconfig/storms-server.toml` (per world). Client se
 - `controllerTornadoes` lets players call a tornado from a controller's controls.
 - `controllerMaxEF` is the strongest tornado a controller can call, from 0 (EF0) to 5 (EF5,
   the default).
+
+**Weather radar**
+- `radarWarningRange` is how close, in blocks, a tornado must come for a radar to warn of it.
 
 **Client**
 - `funnelDetail` and `cloudDetail` set particle density. Lower them on slower computers.
@@ -297,10 +342,13 @@ That runs an automated in-game check:
 6. It opens the controller's screen and clicks it the way a player would. It picks a weather
    setting and EF5, and checks that one click on the tornado button does nothing and the second
    calls a tornado. It logs the called tornado's rating and how far away it touched down.
-7. It bottles a charged creeper's lightning, strikes an enderman with lightning, and kills the
+7. It places a weather radar with a redstone lamp beside it, and checks that the called tornado
+   sets off the radar's warning and lights the lamp. Then it photographs the radar's screen in
+   both views.
+8. It bottles a charged creeper's lightning, strikes an enderman with lightning, and kills the
    charged enderman to check its drops. It also checks that charged endermen can spawn in a
    thunderstorm chunk at night, but not in clear weather.
-8. It logs the simulation state and the frame rate, then quits.
+9. It logs the simulation state and the frame rate, then quits.
 
 Set `STORMS_AUTOTEST_QUICK=1` to skip the tornado photo shoot and test only the controller and the
 creatures.

@@ -113,6 +113,38 @@ def cloud(i, size=128):
     save_rgba(os.path.join(TEX, f"cloud_{i}.png"), rgb, alpha)
 
 
+def cloud_slab(i, size=128):
+    """A wide, flat stretch of cloud for a storm's base and anvil: flat beneath, lumpy on top.
+
+    The sprite is square, as all particles are, but the cloud in it is three times wider than it
+    is tall, so slabs laid side by side build a flat deck without piling up into a wall.
+    """
+    local = np.random.default_rng(300 + i)
+    k = size / 64.0
+    y, x = np.mgrid[0:size, 0:size] / (size - 1.0)
+    density = np.zeros((size, size))
+    for _ in range(8):
+        cx, cy = local.uniform(0.14, 0.86), local.uniform(0.48, 0.54)
+        sx, sy = local.uniform(0.18, 0.26), local.uniform(0.1, 0.13)
+        density = np.maximum(density, np.exp(-(((x - cx) / sx) ** 2 + ((y - cy) / sy) ** 2) * 1.2))
+    for _ in range(11):
+        cx, cy = local.uniform(0.15, 0.85), local.uniform(0.37, 0.45)
+        sl = local.uniform(0.06, 0.1)
+        density = np.maximum(density, 0.85 * np.exp(-(((x - cx) / sl) ** 2 + ((y - cy) / (0.8 * sl)) ** 2) * 1.2))
+    detail = fbm(size, octaves=6, base=3, seed=200 + i)
+    d = density * (0.65 + 0.6 * detail)
+    # A flat underside: the cloud ends along a line, softened over a few texels.
+    d *= ease(0.66 - y, -0.015, 0.035)
+    d = ease(d, 0.08, 0.6) * soft_window(radial(size, sy=0.55), 0.34, 0.5)
+    alpha = blur(d, 1.5 * k)
+    shift = int(4 * k)
+    shadow = np.roll(blur(d, 3 * k), shift, axis=0)
+    shadow[:shift, :] = 0
+    bright = 0.9 - 0.34 * shadow + 0.1 * (detail - 0.5) - 0.12 * ease(y, 0.52, 0.66)
+    rgb = np.dstack([bright, bright, bright * 1.02])
+    save_rgba(os.path.join(TEX, f"cloud_slab_{i}.png"), rgb, alpha)
+
+
 def funnel(i, size=128):
     """Horizontally streaked condensation: the funnel's striated, rotating look."""
     k = size / 64.0
@@ -622,6 +654,100 @@ def weather_controller():
         save_icon(os.path.join(BLOCK_TEX, f"weather_controller_top_{mode}.png"), top, np.ones((16, 16), bool))
 
 
+def radar_panel(seed):
+    """Light grey painted steel, the colour of weather-service equipment."""
+    local = np.random.default_rng(seed)
+    base, light, dark = hexrgb("#c3c8cd"), hexrgb("#d3d7db"), hexrgb("#aeb3b8")
+    n = local.random((16, 16))
+    rgb = np.where((n > 0.82)[..., None], light, base)
+    rgb = np.where((n < 0.14)[..., None], dark, rgb)
+    rgb[0, :] = rgb[:, 0] = hexrgb("#e2e5e8")
+    rgb[15, :] = rgb[:, 15] = hexrgb("#8d9298")
+    return rgb
+
+
+def radar_screen(rgb, angle, warning, blink):
+    """The radar's little scope, rows 6 to 14, with its sweep at `angle` (radians, clockwise from up)."""
+    bezel, bezel_light = hexrgb("#3a3f45"), hexrgb("#6b7178")
+    rgb[6, 1:15] = bezel_light
+    rgb[14, 1:15] = bezel
+    rgb[6:15, 1] = bezel_light
+    rgb[6:15, 14] = bezel
+    screen_bg = hexrgb("#2a0707") if warning else hexrgb("#06170e")
+    rgb[7:14, 2:14] = screen_bg
+    cx, cy, r = 6.0, 10.0, 3.2
+    ring = hexrgb("#7a2020") if warning else hexrgb("#1f5a3c")
+    glow = hexrgb("#ff5050") if warning else hexrgb("#5cffa0")
+    for py in range(7, 14):
+        for px in range(2, 11):
+            d = np.hypot(px - cx, py - cy)
+            if abs(d - r) < 0.5:
+                rgb[py, px] = ring
+    # A storm echo on the scope: green and yellow, or a red tornado marker when warning.
+    if warning:
+        if blink:
+            for (px, py) in [(7, 9), (8, 9), (9, 9), (8, 10)]:
+                rgb[py, px] = hexrgb("#ff2a2a")
+            rgb[9, 8] = hexrgb("#ffffff")
+    else:
+        for (px, py, c) in [(7, 9, "#2fd84a"), (8, 9, "#e8d21a"), (8, 10, "#2fd84a"), (7, 8, "#1f9e35")]:
+            rgb[py, px] = hexrgb(c)
+    # The sweep line from the centre.
+    for k in np.linspace(0.6, r, 6):
+        px = int(round(cx + np.sin(angle) * k))
+        py = int(round(cy - np.cos(angle) * k))
+        if 2 <= px <= 10 and 7 <= py <= 13:
+            rgb[py, px] = glow
+    rgb[int(cy), int(cx)] = hexrgb("#ffffff") if not warning else hexrgb("#ffb0b0")
+    # Status lamps beside the scope.
+    for i, py in enumerate((8, 10, 12)):
+        if warning:
+            lit = blink if i == 0 else not blink
+            rgb[py, 12] = hexrgb("#ff3030") if lit else hexrgb("#5a1212")
+        else:
+            rgb[py, 12] = hexrgb(("#5cffa0", "#e8d21a", "#3d8c5e")[i])
+
+
+def weather_radar():
+    side = radar_panel(21)
+    for py in (8, 10, 12):
+        side[py, 3:13] = hexrgb("#7b8187")
+        side[py + 1, 3:13] = hexrgb("#dde0e3")
+    for (px, py) in [(1, 6), (14, 6), (1, 14), (14, 14)]:
+        side[py, px] = hexrgb("#8d9298")
+    save_icon(os.path.join(BLOCK_TEX, "weather_radar_side.png"), side, np.ones((16, 16), bool))
+
+    bottom = radar_panel(22)
+    save_icon(os.path.join(BLOCK_TEX, "weather_radar_bottom.png"), bottom, np.ones((16, 16), bool))
+
+    # The console's top, round the radome: a hatch, vents and corner bolts.
+    top = radar_panel(23)
+    for (px, py) in [(1, 1), (14, 1), (1, 14), (14, 14)]:
+        top[py, px] = hexrgb("#7b8187")
+    save_icon(os.path.join(BLOCK_TEX, "weather_radar_top.png"), top, np.ones((16, 16), bool))
+
+    # The radome: white panels with faint seams, shaded toward the bottom of each side.
+    x, y = pixel_grid()
+    dome = lerp_rgb(hexrgb("#f4f6f8"), hexrgb("#d5dade"), y / 15.0)
+    seams = ((x + 2 * (y // 3)) % 5 == 0) | (y % 3 == 0)
+    dome[seams] = dome[seams] * 0.93
+    save_icon(os.path.join(BLOCK_TEX, "weather_radar_dome.png"), dome, np.ones((16, 16), bool))
+
+    # Animated fronts: the sweep turning, or the warning flashing.
+    for warning, frames in ((False, 16), (True, 8)):
+        strip = np.zeros((16 * frames, 16, 3))
+        for f in range(frames):
+            rgb = radar_panel(24)
+            angle = 2 * np.pi * f / frames if not warning else 2 * np.pi * f / frames * 2
+            radar_screen(rgb, angle, warning, blink=(f // 2) % 2 == 0)
+            for (px, py) in [(1, 1), (14, 1)]:
+                rgb[py, px] = hexrgb("#8d9298")
+            strip[16 * f:16 * (f + 1)] = rgb
+        name = "weather_radar_front_warning" if warning else "weather_radar_front"
+        save_icon(os.path.join(BLOCK_TEX, name + ".png"), strip, np.ones((16 * frames, 16), bool))
+        write_json(os.path.join(BLOCK_TEX, name + ".png.mcmeta"), {"animation": {"frametime": 3 if warning else 2}})
+
+
 def write_json(path, data):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w") as f:
@@ -651,6 +777,56 @@ def models():
     })
     write_json(os.path.join(ASSETS, "items", "weather_controller.json"),
                {"model": {"type": "minecraft:model", "model": "storms:block/weather_controller_thunder"}})
+
+    # The weather radar: a console with its scope on the front, and a radome on top.
+    def face(texture, uv, cull=None):
+        f = {"texture": texture, "uv": uv}
+        if cull:
+            f["cullface"] = cull
+        return f
+
+    for state in ("", "_warning"):
+        lower = [0, 5, 16, 16]
+        write_json(os.path.join(ASSETS, "models", "block", f"weather_radar{state}.json"), {
+            "parent": "minecraft:block/block",
+            "textures": {
+                "particle": "storms:block/weather_radar_side",
+                "front": f"storms:block/weather_radar_front{state}",
+                "side": "storms:block/weather_radar_side",
+                "top": "storms:block/weather_radar_top",
+                "bottom": "storms:block/weather_radar_bottom",
+                "dome": "storms:block/weather_radar_dome",
+            },
+            "elements": [
+                {"from": [0, 0, 0], "to": [16, 11, 16], "faces": {
+                    "north": face("#front", lower, "north"),
+                    "south": face("#side", lower, "south"),
+                    "east": face("#side", lower, "east"),
+                    "west": face("#side", lower, "west"),
+                    "up": face("#top", [0, 0, 16, 16]),
+                    "down": face("#bottom", [0, 0, 16, 16], "down"),
+                }},
+                {"from": [2.5, 11, 2.5], "to": [13.5, 14, 13.5], "faces": {
+                    d: face("#dome", [2.5, 10, 13.5, 13]) for d in ("north", "south", "east", "west")
+                } | {"up": face("#dome", [2.5, 2.5, 13.5, 13.5])}},
+                {"from": [4.5, 14, 4.5], "to": [11.5, 15.5, 11.5], "faces": {
+                    d: face("#dome", [4.5, 4, 11.5, 5.5]) for d in ("north", "south", "east", "west")
+                } | {"up": face("#dome", [4.5, 4.5, 11.5, 11.5])}},
+                {"from": [6.5, 15.5, 6.5], "to": [9.5, 16, 9.5], "faces": {
+                    d: face("#dome", [6.5, 1, 9.5, 1.5]) for d in ("north", "south", "east", "west")
+                } | {"up": face("#dome", [6.5, 6.5, 9.5, 9.5], "up")}},
+            ],
+        })
+    rotation = {"north": 0, "east": 90, "south": 180, "west": 270}
+    write_json(os.path.join(ASSETS, "blockstates", "weather_radar.json"), {"variants": {
+        f"facing={facing},warning={str(warning).lower()}": {
+            "model": "storms:block/weather_radar" + ("_warning" if warning else ""),
+            **({"y": y} if y else {}),
+        }
+        for facing, y in rotation.items() for warning in (False, True)
+    }})
+    write_json(os.path.join(ASSETS, "items", "weather_radar.json"),
+               {"model": {"type": "minecraft:model", "model": "storms:block/weather_radar"}})
 
     # Twisted wood: a log that can lie in any direction, and two plain cubes.
     for suffix, parent in (("", "cube_column"), ("_horizontal", "cube_column_horizontal")):
@@ -686,6 +862,7 @@ def icons():
     charged_enderman_spawn_egg()
     charged_enderman_aura()
     weather_controller()
+    weather_radar()
     models()
 
 
@@ -829,12 +1006,14 @@ def main():
     for i in range(4):
         funnel(i)
         dust(i)
+        cloud_slab(i)
     for i in range(2):
         rain_shaft(i)
     hail()
     icons()
     logo()
-    particle_json("storm_cloud", [f"cloud_{i}" for i in range(6)] + [f"funnel_{i}" for i in range(4)])
+    particle_json("storm_cloud", [f"cloud_{i}" for i in range(6)] + [f"funnel_{i}" for i in range(4)]
+                  + [f"cloud_slab_{i}" for i in range(4)])
     particle_json("storm_dust", [f"dust_{i}" for i in range(4)])
     particle_json("rain_shaft", [f"rain_shaft_{i}" for i in range(2)])
     particle_json("hailstone", ["hailstone"])

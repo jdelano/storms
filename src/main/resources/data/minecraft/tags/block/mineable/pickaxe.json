@@ -1,5 +1,6 @@
 {
   "values": [
-    "storms:weather_controller"
+    "storms:weather_controller",
+    "storms:weather_radar"
   ]
 }

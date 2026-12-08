@@ -4,6 +4,7 @@ import dev.storms.Storms;
 import dev.storms.block.TwistedLogBlock;
 import dev.storms.block.TwistedWoodBlock;
 import dev.storms.block.WeatherControllerBlock;
+import dev.storms.block.WeatherRadarBlock;
 import dev.storms.weather.WeatherMode;
 import net.minecraft.world.level.block.SoundType;
 import net.minecraft.world.level.block.state.properties.NoteBlockInstrument;
@@ -23,6 +24,15 @@ public final class ModBlocks {
             .sound(SoundType.NETHERITE_BLOCK)
             .lightLevel(state -> state.getValue(WeatherControllerBlock.MODE) == WeatherMode.OFF ? 0 : 9)
             .pushReaction(PushReaction.BLOCK));
+
+    /** A Doppler radar that shows the storms around it, and warns of tornadoes with a redstone signal. */
+    public static final DeferredBlock<WeatherRadarBlock> WEATHER_RADAR = BLOCKS.registerBlock(
+        "weather_radar", WeatherRadarBlock::new,
+        p -> p.mapColor(MapColor.METAL)
+            .requiresCorrectToolForDrops()
+            .strength(3.5F, 6.0F)
+            .sound(SoundType.METAL)
+            .noOcclusion());
 
     /** A log a tornado wrenched but couldn't tear away. */
     public static final DeferredBlock<TwistedLogBlock> TWISTED_LOG = BLOCKS.registerBlock("twisted_log", TwistedLogBlock::new,

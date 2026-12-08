@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "key": {
+    "L": "minecraft:lightning_rod",
+    "G": "#c:glass_panes",
+    "C": "minecraft:compass",
+    "I": "minecraft:iron_ingot",
+    "R": "minecraft:redstone"
+  },
+  "pattern": [
+    " L ",
+    "GCG",
+    "IRI"
+  ],
+  "result": {
+    "id": "storms:weather_radar"
+  }
+}

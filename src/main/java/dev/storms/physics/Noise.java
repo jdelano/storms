@@ -39,6 +39,30 @@ public final class Noise {
         return (smooth(seed, t) * 0.667 + smooth(seed ^ 0x5DEECE66DL, t * 2.17 + 13.1) * 0.333);
     }
 
+    /** Smooth 2D value noise in [-1, 1] with unit feature size. */
+    public static double smooth2(long seed, double x, double y) {
+        long ix = (long) Math.floor(x);
+        long iy = (long) Math.floor(y);
+        double fx = x - ix;
+        double fy = y - iy;
+        double ux = fx * fx * fx * (fx * (fx * 6.0 - 15.0) + 10.0);
+        double uy = fy * fy * fy * (fy * (fy * 6.0 - 15.0) + 10.0);
+        double a = hash(seed, ix * 0x632BE59BD9B4E019L + iy);
+        double b = hash(seed, (ix + 1) * 0x632BE59BD9B4E019L + iy);
+        double c = hash(seed, ix * 0x632BE59BD9B4E019L + iy + 1);
+        double d = hash(seed, (ix + 1) * 0x632BE59BD9B4E019L + iy + 1);
+        double top = a + (b - a) * ux;
+        double bottom = c + (d - c) * ux;
+        return top + (bottom - top) * uy;
+    }
+
+    /** Three-octave fractal version of {@link #smooth2}, roughly in [-1, 1]. */
+    public static double fractal2(long seed, double x, double y) {
+        return smooth2(seed, x, y) * 0.55
+            + smooth2(seed ^ 0x5DEECE66DL, x * 2.03 + 17.3, y * 2.03 - 5.1) * 0.3
+            + smooth2(seed ^ 0x2545F4914F6CDD1DL, x * 4.11 - 9.7, y * 4.11 + 3.3) * 0.15;
+    }
+
     public static double smoothstep(double edge0, double edge1, double x) {
         if (edge1 == edge0) {
             return x < edge0 ? 0.0 : 1.0;

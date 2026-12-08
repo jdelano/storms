@@ -85,6 +85,8 @@ public final class StormsClient {
             key = "storm_core";
         } else if (stack.is(ModItems.WEATHER_CONTROLLER.get())) {
             key = "weather_controller";
+        } else if (stack.is(ModItems.WEATHER_RADAR.get())) {
+            key = "weather_radar";
         } else {
             return;
         }

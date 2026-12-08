@@ -61,6 +61,7 @@ public final class StormsConfig {
         public final ModConfigSpec.BooleanValue controllerLightning;
         public final ModConfigSpec.BooleanValue controllerTornadoes;
         public final ModConfigSpec.IntValue controllerMaxEF;
+        public final ModConfigSpec.IntValue radarWarningRange;
 
         Server(ModConfigSpec.Builder b) {
             b.comment("Storm spawning and behaviour").push("storms");
@@ -142,6 +143,12 @@ public final class StormsConfig {
                 .define("controllerTornadoes", true);
             controllerMaxEF = b.comment("Strongest tornado a weather controller can call: 0 to 5, for EF0 to EF5.")
                 .defineInRange("controllerMaxEF", 5, 0, 5);
+            b.pop();
+
+            b.comment("Weather radars").push("radar");
+            radarWarningRange = b.comment("A weather radar warns of tornadoes within this many blocks: its front turns red and it gives off a",
+                    "redstone signal, from 1 at this distance up to 15 when the tornado is on top of it.")
+                .defineInRange("radarWarningRange", 320, 16, 2048);
             b.pop();
         }
 

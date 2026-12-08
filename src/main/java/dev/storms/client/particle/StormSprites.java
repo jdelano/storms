@@ -12,9 +12,11 @@ import net.neoforged.neoforge.client.event.RegisterParticleProvidersEvent;
  * resource reload so that effect code can build particles directly.
  */
 public final class StormSprites {
-    /** cloud_0..5 followed by funnel_0..3 (see particles/storm_cloud.json). */
+    /** cloud_0..5, then funnel_0..3, then cloud_slab_0..3 (see particles/storm_cloud.json). */
     public static final int CLOUD_SPRITES = 6;
     public static final int FUNNEL_SPRITES = 4;
+    public static final int SLAB_SPRITES = 4;
+    private static final int LAST_CLOUD_SPRITE = CLOUD_SPRITES + FUNNEL_SPRITES + SLAB_SPRITES - 1;
     private static SpriteSet cloud;
     private static SpriteSet dust;
     private static SpriteSet rain;
@@ -28,11 +30,20 @@ public final class StormSprites {
     }
 
     public static TextureAtlasSprite cloud(RandomSource random) {
-        return cloud.get(random.nextInt(CLOUD_SPRITES), CLOUD_SPRITES + FUNNEL_SPRITES - 1);
+        return cloud.get(random.nextInt(CLOUD_SPRITES), LAST_CLOUD_SPRITE);
     }
 
     public static TextureAtlasSprite funnel(RandomSource random) {
-        return cloud.get(CLOUD_SPRITES + random.nextInt(FUNNEL_SPRITES), CLOUD_SPRITES + FUNNEL_SPRITES - 1);
+        return cloud.get(CLOUD_SPRITES + random.nextInt(FUNNEL_SPRITES), LAST_CLOUD_SPRITE);
+    }
+
+    /**
+     * A wide, flat stretch of cloud, three times wider than tall and flat underneath. A quad
+     * reaches out its size each way from its centre; the slab's underside is 0.28 of that size
+     * below the centre. Draw it without roll.
+     */
+    public static TextureAtlasSprite slab(RandomSource random) {
+        return cloud.get(CLOUD_SPRITES + FUNNEL_SPRITES + random.nextInt(SLAB_SPRITES), LAST_CLOUD_SPRITE);
     }
 
     public static TextureAtlasSprite dust(RandomSource random) {

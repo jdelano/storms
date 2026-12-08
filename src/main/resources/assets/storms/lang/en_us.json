@@ -108,7 +108,7 @@
   "gui.storms.radar.no_storms.rain": "Just ordinary rain for now. A storm shows up here long before it arrives.",
   "gui.storms.radar.no_storms.clear": "The skies are quiet. A storm shows up here long before it arrives.",
   "gui.storms.radar.more": "...and %s more",
-  "gui.storms.radar.wind.hint": "Bright red right beside bright green means the storm is spinning. Watch for a tornado there!",
+  "gui.storms.radar.wind.hint": "Bright red right beside bright green: the storm is spinning there. Watch for a tornado!",
   "gui.storms.radar.storm": "Storm %1$s: %2$s blocks %3$s",
   "gui.storms.radar.moving": "Heading %1$s, %2$s blocks/s",
   "gui.storms.radar.away": "Moving away",

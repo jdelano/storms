@@ -77,6 +77,27 @@ public final class LocalWeather {
         return cloudFade;
     }
 
+    /**
+     * The world's own rain level, 0..1, as the server sets it: without the storms and controlled
+     * chunks near the camera that this class blends into the level's rain level.
+     */
+    public static float worldRain(ClientLevel level) {
+        if (level != trackedLevel || writtenRain < 0) {
+            return level.getRainLevel(1.0F);
+        }
+        // A level the server changed since we last wrote it holds the server's value.
+        return level.rainLevel != writtenRain ? level.rainLevel : serverRain;
+    }
+
+    /** The world's own thunder level, 0..1, like {@link #worldRain}; as in vanilla, no thunder without rain. */
+    public static float worldThunder(ClientLevel level) {
+        if (level != trackedLevel || writtenThunder < 0) {
+            return level.getThunderLevel(1.0F);
+        }
+        float thunderLevel = level.thunderLevel != writtenThunder ? level.thunderLevel : serverThunder;
+        return thunderLevel * worldRain(level);
+    }
+
     public static void tick(Minecraft mc) {
         ClientLevel level = mc.level;
         if (level != trackedLevel) {

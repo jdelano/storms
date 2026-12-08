@@ -6,6 +6,7 @@ import com.mojang.blaze3d.textures.FilterMode;
 import dev.storms.StormsConfig;
 import dev.storms.block.WeatherRadarBlock;
 import dev.storms.client.ClientStormManager;
+import dev.storms.client.LocalWeather;
 import dev.storms.physics.EnhancedFujita;
 import dev.storms.server.StormManager;
 import dev.storms.sim.Radar;
@@ -261,8 +262,9 @@ public class WeatherRadarScreen extends Screen {
         double x = cellX(cell);
         double z = cellZ(cell);
         Collection<StormState> storms = ClientStormManager.storms();
-        double rain = level.getRainLevel(1.0F);
-        double thunder = level.getThunderLevel(1.0F);
+        // The world's ordinary weather; storms are measured on their own.
+        double rain = LocalWeather.worldRain(level);
+        double thunder = LocalWeather.worldThunder(level);
         BlockPos at = BlockPos.containing(x, level.getSeaLevel(), z);
         if (level.hasChunk(at.getX() >> 4, at.getZ() >> 4)) {
             // Where the game knows the ground, it knows the climate and any weather controller.
@@ -406,9 +408,15 @@ public class WeatherRadarScreen extends Screen {
             for (int k = 1; k <= 4; k++) {
                 disc(texX(s.x + s.vx * 15.0 * k), texY(s.z + s.vz * 15.0 * k), 2.2, 0xFFE8E8E8);
             }
-            circle(sx, sy, 6.0, 0xFFFFFFFF);
-            circle(sx, sy, 7.0, 0xFF000000);
-            labels.add(new Label(sx + 9, sy - 9, String.valueOf(s.id), 0xFFFFFFFF));
+            TornadoState t = s.tornado;
+            // A tornado's mark stands in for its storm's when the two would overlap.
+            boolean marked = t != null && Math.hypot(texX(t.x) - sx, texY(t.z) - sy) < 16.0;
+            if (!marked) {
+                circle(sx, sy, 6.0, 0xFFFFFFFF);
+                circle(sx, sy, 7.0, 0xFF000000);
+            }
+            String id = String.valueOf(s.id);
+            labels.add(marked ? new Label(sx - 14 - font.width(id) * 2, sy - 18, id, 0xFFFFFFFF) : new Label(sx + 9, sy - 9, id, 0xFFFFFFFF));
 
             if (hailCore(s) > 0.3) {
                 int hx = texX(point[0]);
@@ -421,7 +429,6 @@ public class WeatherRadarScreen extends Screen {
                 }
             }
 
-            TornadoState t = s.tornado;
             if (t != null) {
                 drawWarningBox(t, scale);
                 double tx = texX(t.x);
@@ -532,7 +539,11 @@ public class WeatherRadarScreen extends Screen {
         for (Label label : labels) {
             int lx = sx + (int) (label.x / 2.0);
             int ly = sy + (int) (label.y / 2.0);
-            if (lx > sx && ly > sy && lx < sx + SCOPE - 8 && ly < sy + SCOPE - 8) {
+            // Only labels that fit inside the round scope.
+            int w = font.width(label.text);
+            double ex = Math.max(Math.abs(lx - sx - c), Math.abs(lx + w - sx - c));
+            double ey = Math.max(Math.abs(ly - sy - c), Math.abs(ly + 8 - sy - c));
+            if (ex * ex + ey * ey < (c - 2) * (c - 2)) {
                 graphics.text(font, label.text, lx, ly, label.color, true);
             }
         }
@@ -661,7 +672,8 @@ public class WeatherRadarScreen extends Screen {
         List<StormState> storms = sortedStorms();
         if (storms.isEmpty()) {
             graphics.text(font, Component.translatable("gui.storms.radar.no_storms"), x, y, LABEL, false);
-            Component detail = Component.translatable(minecraft.level.isRaining() ? "gui.storms.radar.no_storms.rain" : "gui.storms.radar.no_storms.clear");
+            boolean raining = LocalWeather.worldRain(minecraft.level) > 0.2F;
+            Component detail = Component.translatable(raining ? "gui.storms.radar.no_storms.rain" : "gui.storms.radar.no_storms.clear");
             graphics.textWithWordWrap(font, detail, x, y + 11, SIDE_W, FAINT, false);
         }
         int shown = 0;
@@ -673,8 +685,13 @@ public class WeatherRadarScreen extends Screen {
             y = describe(graphics, s, x, y) + 5;
             shown++;
         }
-        if (windMode && y + 30 <= bottom) {
-            graphics.textWithWordWrap(font, Component.translatable("gui.storms.radar.wind.hint"), x, bottom - 27, SIDE_W, FAINT, false);
+        if (windMode) {
+            // A tip for reading the wind, just above the legend, if the storm list leaves room.
+            Component hint = Component.translatable("gui.storms.radar.wind.hint");
+            int top = bottom + 2 - font.split(hint, SIDE_W).size() * font.lineHeight;
+            if (y <= top) {
+                graphics.textWithWordWrap(font, hint, x, top, SIDE_W, FAINT, false);
+            }
         }
     }
 

@@ -876,13 +876,13 @@ public final class AutoTest {
             m.setScreen(screen);
             screen.setView(false, 1);
         }, atTick(30, AutoTest::hoverRadarTornado, radarCloseUp())));
-        STEPS.add(new Step("storms_19d_radar_wind", 40, m -> {
+        STEPS.add(new Step("storms_19d_radar_wind", 50, m -> {
             if (m.screen instanceof WeatherRadarScreen screen) {
-                screen.setView(true, 0);
+                screen.setView(true, 1);
             } else {
                 LOG.warn("[autotest] radar screen is not open (screen={})", m.screen);
             }
-        }, radarCloseUp()));
+        }, atTick(30, AutoTest::hoverRadarTornado, radarCloseUp())));
         STEPS.add(new Step("storms_19e_radar_closed", 20, m -> m.setScreen(null), null));
 
         // Lightning in a Bottle from a charged creeper; an enderman struck by lightning becomes charged.

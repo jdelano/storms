@@ -193,9 +193,10 @@ the edge):
 
 Each storm is marked with a ring and its number, and a track showing where it will be every 15
 seconds for the next minute. A green diamond marks a hail core. A tornado gets a red triangle with
-its rating, inside a red box: the tornado warning, covering the path it will take over the next
-minute and a half. The panel on the right lists the storms, nearest first, with how far away they
-are, where they're heading, when and how close they'll pass, and what danger they bring.
+its rating (in place of its storm's ring, when the two would overlap), inside a red box: the
+tornado warning, covering the path it will take over the next minute and a half. The panel on the
+right lists the storms, nearest first, with how far away they are, where they're heading, when and
+how close they'll pass, and what danger they bring.
 
 The radar also keeps watch on its own, whether anyone is looking or not. When a tornado comes
 within 320 blocks, the radar sounds an alert, its screen turns red, and it gives off a redstone

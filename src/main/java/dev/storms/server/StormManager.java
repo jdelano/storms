@@ -218,6 +218,18 @@ public final class StormManager {
         sync(true);
     }
 
+    /**
+     * How many storms here aren't pinned. Only these count toward maxStormsPerDimension: pinned
+     * storms take no natural or called storm's place.
+     */
+    public int unpinnedCount() {
+        int n = 0;
+        for (StormState s : data.storms) {
+            n += s.pinned ? 0 : 1;
+        }
+        return n;
+    }
+
     /** Removes every storm that isn't pinned, and returns how many went. */
     public int clearUnpinned() {
         int before = data.storms.size();

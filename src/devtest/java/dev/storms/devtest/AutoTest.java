@@ -2883,6 +2883,9 @@ public final class AutoTest {
             ServerPlayer player = level.getServer().getPlayerList().getPlayers().get(0);
             player.setGameMode(GameType.SPECTATOR);
         }), null));
+        // The weather controller leaves pinned storms out of maxStormsPerDimension too: with two
+        // pinned storms and the default limit of 2, it still calls up two storms, then is busy.
+        STEPS.add(new Step("storms_26y_controller_pinned", 20, m -> onServer(m, AutoTest::controllerWithPinned), null));
         if (System.getenv("STORMS_AUTOTEST_STORM_ONLY") != null) {
             STEPS.removeIf(st -> st.name().compareTo("storms_10") >= 0);
             LOG.info("[autotest] storm-only run: skipping the steps after the tornado");
@@ -4233,6 +4236,27 @@ public final class AutoTest {
         LOG.info("[autotest] natural hurricanes after 30 seconds at full chance beside a pinned one: {} natural, {} pinned; all storms {}",
             natural, pinned, describeStorms(level));
         level.getServer().getCommands().performPrefixedCommand(level.getServer().createCommandSourceStack(), "storms clear");
+    }
+
+    private static void controllerWithPinned(ServerLevel level) {
+        if (controller == null) {
+            LOG.warn("[autotest] controller with pinned storms: no controller");
+            return;
+        }
+        var server = level.getServer();
+        server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), "storms clear");
+        int y = controller.getY();
+        run(level, String.format(java.util.Locale.ROOT, "storms supercell %d %d %d pinned 0", controller.getX() + 600, y, controller.getZ()));
+        run(level, String.format(java.util.Locale.ROOT, "storms rainstorm %d %d %d pinned 0", controller.getX() - 600, y, controller.getZ()));
+        StormManager manager = StormManager.get(level);
+        LOG.info("[autotest] controller with pinned storms: maxStormsPerDimension {}, storms {} ({} unpinned)",
+            StormsConfig.SERVER.maxStormsPerDimension.get(), describeStorms(level), manager.unpinnedCount());
+        // A tornado (through callTornado), a supercell (through call), then a rain storm that the
+        // two unpinned storms now there should turn away.
+        callFromController(level, controller, CalledStorm.TORNADO, CalledStorm.SUPERCELL, CalledStorm.RAINSTORM);
+        LOG.info("[autotest] controller with pinned storms, after calling: storms {} ({} unpinned)", describeStorms(level),
+            manager.unpinnedCount());
+        server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), "storms clear");
     }
 
     private static void startFrequencyZero(ServerLevel level) {

@@ -117,7 +117,7 @@ public final class StormsConfig {
             b.comment("Storm spawning and behaviour").push("storms");
             naturalStorms = b.comment("Whether supercell thunderstorms form naturally near players.")
                 .define("naturalStorms", true);
-            maxStormsPerDimension = b.comment("Maximum simultaneous storms per dimension.")
+            maxStormsPerDimension = b.comment("Maximum simultaneous storms per dimension. Pinned storms don't count.")
                 .defineInRange("maxStormsPerDimension", 2, 0, 16);
             spawnChanceThunder = b.comment("Chance, checked every 30 seconds, that a supercell forms while it is thundering.")
                 .defineInRange("spawnChanceThunder", 0.35, 0.0, 1.0);

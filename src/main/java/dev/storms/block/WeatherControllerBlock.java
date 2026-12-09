@@ -144,7 +144,8 @@ public class WeatherControllerBlock extends Block {
             return;
         }
         StormManager manager = StormManager.get(level);
-        if (manager.storms().size() >= cfg.maxStormsPerDimension.get()) {
+        // Pinned storms don't count: they take no called storm's place.
+        if (manager.unpinnedCount() >= cfg.maxStormsPerDimension.get()) {
             player.sendOverlayMessage(Component.translatable("storms.controller.tornado.busy"));
             return;
         }
@@ -249,7 +250,7 @@ public class WeatherControllerBlock extends Block {
             player.sendOverlayMessage(Component.translatable("storms.controller.call.unsuitable"));
             return;
         }
-        if (!kind.isQuake() && manager.storms().size() >= cfg.maxStormsPerDimension.get()) {
+        if (!kind.isQuake() && manager.unpinnedCount() >= cfg.maxStormsPerDimension.get()) {
             player.sendOverlayMessage(Component.translatable("storms.controller.tornado.busy"));
             return;
         }

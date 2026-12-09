@@ -134,8 +134,8 @@ Operators can start anything on demand. `list`, `info` and `wind` are for everyo
 | `/storms dissipate`, `clear` | Ropes out every tornado, or clears everything away. |
 
 Every command that starts a storm returns its ID. Pinned storms bring no tornado watch (their
-tornadoes still bring warnings), stay through a night slept away, and take no natural storm's
-place.
+tornadoes still bring warnings), stay through a night slept away, and take no natural or
+called storm's place.
 
 ## Configuration
 

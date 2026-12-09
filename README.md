@@ -389,9 +389,10 @@ one is near. A pinned supercell given a lowest rating makes tornadoes of at leas
 (but never above `maxEF`) one after another, each as soon as the last has had its usual rest, and
 none at all if `tornadoChance` is 0. Without a lowest rating it makes tornadoes as any supercell
 does. Pinned storms put out no tornado watch, though their tornadoes still bring warnings. Natural
-storms form as if the pinned ones weren't there. `/storms list` shows where each pinned storm is
-held and how far it may wander, `/storms unpin` lets it go, and `/storms clear` removes pinned
-storms with the rest. `/storms dissipate` only makes their tornadoes rope out.
+storms form, and weather controllers call storms, as if the pinned ones weren't there. `/storms
+list` shows where each pinned storm is held and how far it may wander, `/storms unpin` lets it go,
+and `/storms clear` removes pinned storms with the rest. `/storms dissipate` only makes their
+tornadoes rope out.
 
 ## Configuration
 
@@ -415,7 +416,7 @@ Server settings live in `serverconfig/storms-server.toml` (per world). Client se
 
 **Storms**
 - `naturalStorms` turns natural storm formation on or off.
-- `maxStormsPerDimension` caps how many storms can exist at once.
+- `maxStormsPerDimension` caps how many storms can exist at once. Pinned storms don't count.
 - `spawnChanceThunder`, `spawnChanceRain` and `spawnChanceClear` set how often storms form in each
   kind of weather.
 - `tornadoChance` controls how likely a supercell is to produce a tornado. It's settled as the

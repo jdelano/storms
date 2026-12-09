@@ -74,6 +74,8 @@ public final class StormsClient {
             key = "twisted_timber";
         } else if (stack.is(ModItems.TWISTED_PLANKS.get())) {
             key = "twisted_planks";
+        } else if (stack.is(ModItems.SHAKEN_SAND.get()) || stack.is(ModItems.SHAKEN_RED_SAND.get())) {
+            key = "shaken_sand";
         } else if (stack.is(ModItems.HAILSTONE.get())) {
             key = "hailstone";
         } else if (stack.is(ModItems.BOTTLED_RAIN.get())) {

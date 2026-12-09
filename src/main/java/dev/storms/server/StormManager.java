@@ -7,6 +7,7 @@ import dev.storms.network.StormSyncPayload;
 import dev.storms.physics.EnhancedFujita;
 import dev.storms.physics.Noise;
 import dev.storms.registry.ModDamageTypes;
+import dev.storms.sim.PrevailingWind;
 import dev.storms.sim.StormLifecycle;
 import dev.storms.sim.StormPhase;
 import dev.storms.sim.StormState;
@@ -85,8 +86,22 @@ public final class StormManager {
         return level;
     }
 
+    /**
+     * Whether the mod's weather happens in this dimension at all: storms, earthquakes, tsunamis
+     * and floods. The server config's {@code dimensions} list decides (the overworld only, unless
+     * a server or modpack adds others).
+     */
     public static boolean supportsStorms(Level level) {
-        return level.dimensionType().hasSkyLight() && !level.dimensionType().hasCeiling();
+        return StormDimensions.allowed(level);
+    }
+
+    /**
+     * The direction storms travel in here now (radians, 0 = east, π/2 = south): the prevailing
+     * wind, which changes from day to day. Supercells, rain storms and blizzards move with it.
+     */
+    public double prevailingHeading() {
+        long seed = level.getSeed() ^ level.dimension().identifier().toString().hashCode() * 0x9E3779B97F4A7C15L;
+        return PrevailingWind.heading(seed, level.getGameTime());
     }
 
     // ------------------------------------------------------------------------------------------
@@ -516,9 +531,8 @@ public final class StormManager {
         if (!suitableClimate(target.blockPosition())) {
             return;
         }
-        // Most supercells move from the south-west toward the north-east. Place the storm upstream
-        // of the player so it passes nearby.
-        double heading = -Math.PI / 4.0 + random.nextGaussian() * 0.45;
+        // It moves with the prevailing wind. Place it upstream of the player so it passes nearby.
+        double heading = prevailingHeading() + random.nextGaussian() * 0.25;
         double dist = 380.0 + random.nextDouble() * 220.0;
         double offset = (random.nextDouble() - 0.5) * 320.0;
         double fx = Math.cos(heading);
@@ -530,12 +544,12 @@ public final class StormManager {
     }
 
     /**
-     * A blizzard sweeps in from upstream of a player, mostly from the west and north-west as
-     * winter storms do, and is big enough to bury the player in snow for a while as it passes.
+     * A blizzard sweeps in on the prevailing wind from upstream of a player, and is big enough to
+     * bury the player in snow for a while as it passes.
      */
     private void spawnBlizzardNear(ServerPlayer target) {
         var random = level.getRandom();
-        double heading = Math.PI / 8.0 + random.nextGaussian() * 0.5;
+        double heading = prevailingHeading() + random.nextGaussian() * 0.3;
         double dist = 520.0 + random.nextDouble() * 160.0;
         double offset = (random.nextDouble() - 0.5) * 240.0;
         double fx = Math.cos(heading);
@@ -547,12 +561,12 @@ public final class StormManager {
     }
 
     /**
-     * A rain storm drifts in from upstream of a player, from the south-west or west like most
-     * weather, and passes over or near them.
+     * A rain storm drifts in on the prevailing wind from upstream of a player, and passes over or
+     * near them.
      */
     private void spawnRainstormNear(ServerPlayer target) {
         var random = level.getRandom();
-        double heading = -Math.PI / 6.0 + random.nextGaussian() * 0.5;
+        double heading = prevailingHeading() + random.nextGaussian() * 0.3;
         double dist = 380.0 + random.nextDouble() * 200.0;
         double offset = (random.nextDouble() - 0.5) * 260.0;
         double fx = Math.cos(heading);

@@ -326,6 +326,33 @@ def board_seams(rgb, x, y):
     rgb[(y > 7) & (y < 15) & (x == 3)] = TWIST_DEEP
 
 
+# Shaken sand: sand an earthquake has shaken. The shaking packs it down and sorts its grains into
+# ripples, the way sand settles on a shaken plate, and it's a little darker, wet with the water
+# the shaking squeezed up through it.
+
+SHAKEN_SAND = (hexrgb("#e2d6a6"), hexrgb("#cbbb8a"), hexrgb("#a49468"))
+SHAKEN_RED_SAND = (hexrgb("#c97a3a"), hexrgb("#ad6129"), hexrgb("#83461b"))
+
+
+def shaken_sand(name, colours, seed):
+    """Packed sand with gently waved ripples across it, light on their crests and dark in their
+    troughs, flecked with darker wet grains. The ripples wrap round, so the texture tiles."""
+    light, mid, dark = colours
+    local = np.random.default_rng(seed)
+    x, y = pixel_grid()
+    wave = 1.3 * np.sin(2 * np.pi * x / 16) + 0.6 * np.sin(4 * np.pi * x / 16 + 1.0)
+    f = (y + wave) / 4.0
+    f = f - np.floor(f)
+    crest = (0.5 + 0.5 * np.cos(2 * np.pi * (f - 0.25)))[..., None]
+    rgb = mid * (1 - crest) + light * crest
+    trough = (f > 0.72) & (f < 0.96)
+    rgb[trough] = rgb[trough] * 0.35 + dark * 0.65
+    rgb = rgb * (0.94 + 0.1 * local.random((16, 16)))[..., None]
+    wet = local.random((16, 16)) > 0.92
+    rgb[wet] = rgb[wet] * 0.55 + dark * 0.45
+    save_icon(os.path.join(BLOCK_TEX, f"{name}.png"), np.clip(rgb, 0, 1), np.ones((16, 16), bool))
+
+
 def twisted_planks():
     """Planks sawn from twisted wood: two wide boards, each with the storm's swirl in its grain."""
     x, y = pixel_grid()
@@ -988,6 +1015,12 @@ def models():
     for name in ("twisted_log", "twisted_timber", "twisted_planks"):
         write_json(os.path.join(ASSETS, "items", f"{name}.json"),
                    {"model": {"type": "minecraft:model", "model": f"storms:block/{name}"}})
+    for name in ("shaken_sand", "shaken_red_sand"):
+        write_json(os.path.join(ASSETS, "models", "block", f"{name}.json"),
+                   {"parent": "minecraft:block/cube_all", "textures": {"all": f"storms:block/{name}"}})
+        write_json(os.path.join(ASSETS, "blockstates", f"{name}.json"), {"variants": {"": {"model": f"storms:block/{name}"}}})
+        write_json(os.path.join(ASSETS, "items", f"{name}.json"),
+                   {"model": {"type": "minecraft:model", "model": f"storms:block/{name}"}})
 
 
 def icons():
@@ -996,6 +1029,8 @@ def icons():
     twisted_log()
     twisted_timber()
     twisted_planks()
+    shaken_sand("shaken_sand", SHAKEN_SAND, 61)
+    shaken_sand("shaken_red_sand", SHAKEN_RED_SAND, 67)
     hailstone_icon()
     bottled_rain()
     storm_core()

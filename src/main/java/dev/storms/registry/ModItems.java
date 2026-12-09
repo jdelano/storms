@@ -17,6 +17,8 @@ public final class ModItems {
     public static final DeferredItem<BlockItem> TWISTED_LOG = ITEMS.registerSimpleBlockItem(ModBlocks.TWISTED_LOG);
     public static final DeferredItem<BlockItem> TWISTED_TIMBER = ITEMS.registerSimpleBlockItem(ModBlocks.TWISTED_TIMBER);
     public static final DeferredItem<BlockItem> TWISTED_PLANKS = ITEMS.registerSimpleBlockItem(ModBlocks.TWISTED_PLANKS);
+    public static final DeferredItem<BlockItem> SHAKEN_SAND = ITEMS.registerSimpleBlockItem(ModBlocks.SHAKEN_SAND);
+    public static final DeferredItem<BlockItem> SHAKEN_RED_SAND = ITEMS.registerSimpleBlockItem(ModBlocks.SHAKEN_RED_SAND);
 
     /** Ice from a storm's hail core. It melts if it is left lying on the ground. */
     public static final DeferredItem<HailstoneItem> HAILSTONE = ITEMS.registerItem("hailstone", HailstoneItem::new);

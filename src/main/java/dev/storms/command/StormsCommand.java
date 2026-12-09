@@ -36,9 +36,9 @@ import net.minecraft.world.phys.Vec3;
  * /storms hurricane [1..5|random] [location]      start a hurricane (default: out to sea, or south-east, heading your way)
  * /storms earthquake &lt;magnitude&gt; [location]      an earthquake, 1.0 to 10.0 (default: just in front of you, its fault across your view)
  * /storms tsunami [height] [location]             send a tsunami ashore (default: 8 blocks high, from out to sea)
+ * /storms wind                                    the wind where you stand, and which way storms are moving today
  * /storms list                                    list storms in this dimension
  * /storms info                                    details of the nearest tornado
- * /storms wind                                    wind speed where you stand
  * /storms dissipate                               make every tornado rope out
  * /storms clear                                   remove all storms immediately
  * </pre>
@@ -153,7 +153,7 @@ public final class StormsCommand {
         // Head toward the command's source so the tornado comes into view.
         double heading = Math.atan2(origin.z - at.z, origin.x - at.x);
         if (location != null && origin.distanceToSqr(at) < 16.0) {
-            heading = -Math.PI / 4.0;
+            heading = manager.prevailingHeading();
         }
         heading += (source.getLevel().getRandom().nextDouble() - 0.5) * 0.3;
         StormState storm = manager.createTornado(at.x, at.z, heading, rating);
@@ -168,7 +168,8 @@ public final class StormsCommand {
         CommandSourceStack source = c.getSource();
         StormManager manager = manager(source);
         Vec3 origin = source.getPosition();
-        double heading = -Math.PI / 4.0;
+        // On the prevailing wind, from upwind of you.
+        double heading = manager.prevailingHeading();
         Vec3 at = location;
         if (at == null) {
             at = origin.add(-Math.cos(heading) * 320.0, 0, -Math.sin(heading) * 320.0);
@@ -183,9 +184,8 @@ public final class StormsCommand {
         CommandSourceStack source = c.getSource();
         StormManager manager = manager(source);
         Vec3 origin = source.getPosition();
-        // Blizzards sweep in from the west-north-west; start this one close enough that its snow
-        // reaches you while it builds up.
-        double heading = Math.PI / 8.0;
+        // On the prevailing wind, close enough upwind that its snow reaches you while it builds up.
+        double heading = manager.prevailingHeading();
         Vec3 at = location;
         if (at == null) {
             at = origin.add(-Math.cos(heading) * 220.0, 0, -Math.sin(heading) * 220.0);
@@ -200,8 +200,8 @@ public final class StormsCommand {
         CommandSourceStack source = c.getSource();
         StormManager manager = manager(source);
         Vec3 origin = source.getPosition();
-        // From the west-south-west, close enough that its rain reaches you while it builds up.
-        double heading = -Math.PI / 6.0;
+        // On the prevailing wind, close enough upwind that its rain reaches you while it builds up.
+        double heading = manager.prevailingHeading();
         Vec3 at = location;
         if (at == null) {
             at = origin.add(-Math.cos(heading) * 180.0, 0, -Math.sin(heading) * 180.0);
@@ -216,8 +216,8 @@ public final class StormsCommand {
         CommandSourceStack source = c.getSource();
         StormManager manager = manager(source);
         Vec3 origin = source.getPosition();
-        // From the south-west, far enough off to watch its wall come in.
-        double heading = -Math.PI / 4.0;
+        // From any side, as sand storms come, far enough off to watch its wall come in.
+        double heading = source.getLevel().getRandom().nextDouble() * Math.PI * 2.0;
         Vec3 at = location;
         if (at == null) {
             at = origin.add(-Math.cos(heading) * 420.0, 0, -Math.sin(heading) * 420.0);
@@ -410,6 +410,10 @@ public final class StormsCommand {
         EnhancedFujita ef = EnhancedFujita.fromWindSpeed(speed);
         source.sendSuccess(() -> Component.translatable("storms.command.wind", (int) Math.round(speed),
             (int) Math.round(EnhancedFujita.msToMph(speed)), ef == null ? "-" : ef.name()), false);
+        double heading = manager.prevailingHeading();
+        source.sendSuccess(() -> Component.translatable("storms.command.wind.prevailing",
+            Component.translatable("storms.compass." + StormManager.compass(Math.cos(heading), Math.sin(heading))),
+            Component.translatable("storms.compass." + StormManager.compass(-Math.cos(heading), -Math.sin(heading)))), false);
         return (int) speed;
     }
 

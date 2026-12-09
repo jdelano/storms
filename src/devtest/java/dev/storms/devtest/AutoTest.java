@@ -763,8 +763,11 @@ public final class AutoTest {
                 double heading = Math.atan2(s.vz, s.vx);
                 double toward = Math.toDegrees(Math.abs(Math.atan2(Math.sin(Math.atan2(-dz, -dx) - heading),
                     Math.cos(Math.atan2(-dz, -dx) - heading))));
-                result = String.format("%s %d blocks to the %s, heading %.0f degrees off the controller", s.kind.id(),
-                    (int) Math.hypot(dx, dz), StormManager.compass(dx, dz), toward);
+                double wind = storms.prevailingHeading();
+                double offWind = Math.toDegrees(Math.abs(Math.atan2(Math.sin(heading - wind), Math.cos(heading - wind))));
+                result = String.format("%s %d blocks to the %s, heading %.0f degrees off the controller, moving %s, %.0f degrees off the prevailing wind",
+                    s.kind.id(), (int) Math.hypot(dx, dz), StormManager.compass(dx, dz), toward,
+                    StormManager.compass(s.vx, s.vz), offWind);
             } else if (quakes.quakes().size() > quakesBefore) {
                 dev.storms.sim.Earthquake q = quakes.quakes().get(quakes.quakes().size() - 1);
                 result = String.format("magnitude %.1f earthquake %d blocks away", q.magnitude,
@@ -1410,6 +1413,18 @@ public final class AutoTest {
         }));
         STEPS.add(new Step("storms_09g_ride_check", 1, m -> onServer(m, level -> checkRiders(level)), null));
 
+        // A player in survival flying the way creative players do (with a mod's flight): the wind
+        // carries them off, and with affectFlyingPlayers off it leaves them be.
+        STEPS.add(new Step("storms_09h_flying_push", 50, m -> onServer(m, level -> startFlyer(level, true)), null));
+        STEPS.add(new Step("storms_09i_flying_still", 50, m -> onServer(m, level -> {
+            logFlyer(level, "affectFlyingPlayers=true");
+            startFlyer(level, false);
+        }), null));
+        STEPS.add(new Step("storms_09j_flying_check", 1, m -> onServer(m, level -> {
+            logFlyer(level, "affectFlyingPlayers=false");
+            endFlyer(level);
+        }), null));
+
         // Weather controller: a rain chunk in a dry world, then a clear chunk in a world-wide storm.
         if (System.getenv("STORMS_AUTOTEST_QUICK") != null) {
             STEPS.removeIf(st -> !st.name().equals("storms_00_setup"));
@@ -1603,8 +1618,12 @@ public final class AutoTest {
             StormManager.get(level).clear();
             dev.storms.server.QuakeManager.get(level).clear();
             logSurvey(level, controller, "at the controller");
+            logDimensions(level);
+            double wind = StormManager.get(level).prevailingHeading();
+            LOG.info("[autotest] prevailing wind at game time {}: storms moving {} ({} degrees)", level.getGameTime(),
+                StormManager.compass(Math.cos(wind), Math.sin(wind)), Math.round(Math.toDegrees(wind)));
             callFromController(level, controller, CalledStorm.SUPERCELL, CalledStorm.RAINSTORM, CalledStorm.BLIZZARD,
-                CalledStorm.SANDSTORM, CalledStorm.EARTHQUAKE);
+                CalledStorm.SANDSTORM, CalledStorm.EARTHQUAKE, CalledStorm.TORNADO);
             StormManager.get(level).clear();
             dev.storms.server.QuakeManager.get(level).clear();
         }), null));
@@ -2340,6 +2359,7 @@ public final class AutoTest {
             double ez = quakeSpot.getZ() + Math.sin(ang) * 44.0;
             bigQuake = dev.storms.server.QuakeManager.get(level).startEarthquake(ex, ez, 8.0, ang + Math.PI / 2.0, false);
             dev.storms.sim.Earthquake q = bigQuake;
+            laySandPatch(level, q, ang);
             quakeView = quakeCamera(q, 0, 36.0, 26.0, 26.0);
         }), atTick(22, m -> onServer(m, level -> logQuakes(level, "magnitude 8 opening")), m -> quakeView)));
         STEPS.add(new Step("storms_19r_quake_m8_chasm", 240, null, atTick(235, m -> onServer(m, level -> {
@@ -2365,6 +2385,13 @@ public final class AutoTest {
             double gy = quakeSpot == null ? 70 : quakeSpot.getY();
             return new double[]{from[0], gy + 14.0, from[1], to[0], gy - 8.0, to[1]};
         })));
+        STEPS.add(new Step("storms_19r_quake_m8_sand", 40, m -> onServer(m, level -> logSandPatch(level, "magnitude 8")), m -> {
+            BlockPos c = sandPatch;
+            if (c == null) {
+                return null;
+            }
+            return new double[]{c.getX() - 9.0, c.getY() + 9.0, c.getZ() - 9.0, c.getX() + 0.5, c.getY(), c.getZ() + 0.5};
+        }));
         STEPS.add(new Step("storms_19r_quake_m10_before", 80, m -> {
             quakeView = null;
             onServer(m, level -> {
@@ -2638,6 +2665,140 @@ public final class AutoTest {
     }
 
     /** Three cows on open ground in the tornado's path, a few seconds ahead of it. */
+    private static Vec3 flyerStart;
+    private static double flyerWind;
+    private static GameType flyerMode;
+
+    /**
+     * Puts the player beside the tornado, on its right flank where the wind is strongest but out
+     * of its core, a few blocks up, in survival and flying with creative-style flight.
+     */
+    private static void startFlyer(ServerLevel level, boolean push) {
+        StormsConfig.SERVER.affectFlyingPlayers.set(push);
+        ServerPlayer player = level.getServer().getPlayerList().getPlayers().get(0);
+        if (flyerMode == null) {
+            flyerMode = player.gameMode();
+        }
+        TornadoState t = serverTornado(level);
+        if (t == null) {
+            LOG.warn("[autotest] flying test: no tornado");
+            flyerStart = null;
+            return;
+        }
+        double speed = Math.max(1e-3, Math.hypot(t.vx, t.vz));
+        double fx = t.vx / speed;
+        double fz = t.vz / speed;
+        double out = t.coreRadius * 2.0 + 8.0;
+        double x = t.x - fz * out;
+        double z = t.z + fx * out;
+        level.getChunkAt(BlockPos.containing(x, 0, z));
+        double y = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, (int) Math.floor(x), (int) Math.floor(z)) + 5.0;
+        player.setGameMode(GameType.SURVIVAL);
+        player.getAbilities().mayfly = true;
+        player.getAbilities().flying = true;
+        player.getAbilities().invulnerable = true;
+        player.onUpdateAbilities();
+        player.teleportTo(x, y, z);
+        player.setDeltaMovement(Vec3.ZERO);
+        flyerStart = new Vec3(x, y, z);
+        flyerWind = StormManager.get(level).windSpeedAt(x, y + 1.0, z);
+    }
+
+    private static void logFlyer(ServerLevel level, String setting) {
+        ServerPlayer player = level.getServer().getPlayerList().getPlayers().get(0);
+        if (flyerStart == null) {
+            return;
+        }
+        Vec3 moved = player.position().subtract(flyerStart);
+        LOG.info("[autotest] flying test, {}: wind {} m/s, moved {} blocks across and {} up in 2.5 s, still flying={}, game mode {}",
+            setting, Math.round(flyerWind), String.format("%.1f", moved.horizontalDistance()), String.format("%.1f", moved.y),
+            player.getAbilities().flying, player.gameMode().getName());
+    }
+
+    private static void endFlyer(ServerLevel level) {
+        StormsConfig.SERVER.affectFlyingPlayers.set(true);
+        ServerPlayer player = level.getServer().getPlayerList().getPlayers().get(0);
+        player.setGameMode(flyerMode == null ? GameType.SPECTATOR : flyerMode);
+        flyerMode = null;
+    }
+
+    /** Which dimensions have storms, by default and with a modpack's settings. */
+    private static void logDimensions(ServerLevel level) {
+        var server = level.getServer();
+        java.util.List<? extends String> saved = StormsConfig.SERVER.dimensions.get();
+        for (java.util.List<String> setting : java.util.List.of(java.util.List.of("minecraft:overworld"), java.util.List.of("*"),
+                java.util.List.of("minecraft:overworld", "minecraft:the_nether"), java.util.List.<String>of())) {
+            StormsConfig.SERVER.dimensions.set(setting);
+            StringBuilder out = new StringBuilder();
+            for (var key : java.util.List.of(net.minecraft.world.level.Level.OVERWORLD, net.minecraft.world.level.Level.NETHER,
+                    net.minecraft.world.level.Level.END)) {
+                ServerLevel l = server.getLevel(key);
+                out.append(' ').append(key.identifier().getPath()).append('=').append(l != null && StormManager.supportsStorms(l));
+            }
+            LOG.info("[autotest] dimensions {}:{}", setting, out);
+        }
+        StormsConfig.SERVER.dimensions.set(saved);
+        LOG.info("[autotest] dimensions back to {}: overworld={}", saved, StormManager.supportsStorms(level));
+    }
+
+    private static BlockPos sandPatch;
+    private static final int SAND_HALF = 7;
+
+    /**
+     * Lays sand, three blocks deep, over a patch of ground 20 blocks from the fault on the
+     * player's side, a little way along it, where the player will be while it shakes.
+     */
+    private static void laySandPatch(ServerLevel level, dev.storms.sim.Earthquake q, double toFault) {
+        double[] p = new double[2];
+        q.tracePoint(22.0, 0, p);
+        int cx = (int) Math.floor(p[0] - Math.cos(toFault) * 20.0);
+        int cz = (int) Math.floor(p[1] - Math.sin(toFault) * 20.0);
+        int laid = 0;
+        for (int x = cx - SAND_HALF; x <= cx + SAND_HALF; x++) {
+            for (int z = cz - SAND_HALF; z <= cz + SAND_HALF; z++) {
+                level.getChunkAt(new BlockPos(x, 0, z));
+                int top = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z) - 1;
+                BlockPos at = new BlockPos(x, top, z);
+                BlockState state = level.getBlockState(at);
+                if (state.is(net.minecraft.tags.BlockTags.LOGS) || !state.getFluidState().isEmpty()) {
+                    continue;
+                }
+                level.setBlock(at.above(), Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
+                for (int d = 0; d < 3; d++) {
+                    level.setBlock(at.below(d), Blocks.SAND.defaultBlockState(), Block.UPDATE_CLIENTS);
+                }
+                laid++;
+            }
+        }
+        sandPatch = new BlockPos(cx, level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, cx, cz), cz);
+        LOG.info("[autotest] sand patch of {} columns at {}, {} blocks from the fault, intensity {} there", laid, sandPatch,
+            Math.round(q.distanceToFault(cx, cz)),
+            String.format("%.1f", dev.storms.sim.Earthquake.intensity(q.magnitude, q.distanceToFault(cx, cz))));
+    }
+
+    private static void logSandPatch(ServerLevel level, String when) {
+        BlockPos c = sandPatch;
+        if (c == null) {
+            return;
+        }
+        int sand = 0;
+        int shaken = 0;
+        int other = 0;
+        for (int x = c.getX() - SAND_HALF; x <= c.getX() + SAND_HALF; x++) {
+            for (int z = c.getZ() - SAND_HALF; z <= c.getZ() + SAND_HALF; z++) {
+                for (int y = c.getY() - 8; y <= c.getY() + 4; y++) {
+                    BlockState state = level.getBlockState(new BlockPos(x, y, z));
+                    if (state.is(Blocks.SAND)) {
+                        sand++;
+                    } else if (state.is(dev.storms.registry.ModBlocks.SHAKEN_SAND.get())) {
+                        shaken++;
+                    }
+                }
+            }
+        }
+        LOG.info("[autotest] sand patch after the {}: {} shaken sand, {} sand left", when, shaken, sand);
+    }
+
     private static void placeRiders(ServerLevel level) {
         RIDERS.clear();
         TornadoState t = serverTornado(level);

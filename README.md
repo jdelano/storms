@@ -70,6 +70,13 @@ swirling dust cloud.
     off from the warm sea, a hurricane loses about half its strength every four minutes and breaks
     up. Its wind strips the leaves off trees, flattens tall grass and flowers and breaks glass, but
     leaves crops and buildings alone.
+- **A prevailing wind.** Storms don't all come from the same way. Each Minecraft day the wind
+  settles into a new direction, and supercells, rain storms and blizzards drift with it, wherever
+  they come from: naturally, from a weather controller or by command. As in the mid-latitudes it
+  most often blows from the south-west or the west, less often from the north-west or the south,
+  and now and then from anywhere. Near the end of the day it swings round to the next day's
+  direction over a couple of minutes. `/storms wind` tells you which way storms are moving.
+  Sand storms blow in from any direction.
 - **Earthquakes** on the moment magnitude scale (the modern Richter scale), from 1.0 to 10.0.
   - Small ones rattle the camera. Big ones shake the land for up to a minute.
   - Strong shaking brings down whatever has nothing underneath it: ceilings, roofs, bridges,
@@ -80,6 +87,9 @@ swirling dust cloud.
     gorge 50 blocks deep, and at 10 an abyss a dozen blocks across and 2.5 kilometres long that
     goes right through the bottom of the world.
   - Aftershocks follow.
+  - Where the shaking reaches intensity VII, it packs patches of sand and red sand down into
+    **shaken sand**, up to three blocks deep. The harder the shaking, the more of it; at IX
+    nearly all the sand turns.
   - Natural earthquakes are rare and mostly small, as in the real world.
 - **Tsunamis.** An earthquake of 6.5 or more in or near the sea sends a tsunami ashore, with a
   warning of when it will arrive and how high it will be.
@@ -130,6 +140,7 @@ swirling dust cloud.
 | **Bottled Rain** | Stand out in a storm's rain and use an empty glass bottle on the rain, the way you'd collect dragon's breath. Ordinary rain doesn't count: it has to be a supercell's rain core, a thunderstorm, or a chunk whose weather controller is set to thunderstorm. Using the bottle on water still fills it with water. |
 | **Lightning in a Bottle** | Use an empty glass bottle on a charged creeper (one that's been struck by lightning). The bottle takes its charge, and the creeper, now an ordinary creeper, comes after you. Get away before it blows up! |
 | **Charged Ender Pearl** | Dropped by a charged enderman when a player kills it (see below). |
+| **Shaken Sand and Shaken Red Sand** | Sand and red sand that strong earthquake shaking (intensity VII or more) has packed down, in patches up to three blocks deep. Dig it with a shovel. It falls like sand, cactus and sugar cane grow on it, and it smelts into glass. |
 
 ## Twisted wood
 
@@ -339,7 +350,7 @@ The mod has to be installed on both the client and the server.
 | `/storms tsunami [height] [x y z]` | Sends a tsunami ashore from 400 blocks out to sea: 8 blocks high by default, up to 30. |
 | `/storms list` | Lists the storms, earthquakes and tsunamis in this dimension, and any flood water still to drain. |
 | `/storms info` | Reports the nearest tornado's rating, peak wind, width, distance, motion, life stage, central pressure drop and number of suction vortices. |
-| `/storms wind` | Reports the wind speed where you stand. |
+| `/storms wind` | Reports the wind speed where you stand, and which way storms are moving today. |
 | `/storms dissipate` | Makes every tornado rope out. |
 | `/storms clear` | Removes all storms, earthquakes and tsunamis immediately. Flood water drains away. |
 
@@ -349,6 +360,13 @@ The spawning, `dissipate` and `clear` subcommands need operator permission.
 
 Server settings live in `serverconfig/storms-server.toml` (per world). Client settings are in
 `config/storms-client.toml`. Both can also be edited in game, under **Mods → Storms → Config**.
+
+**Dimensions**
+- `dimensions` lists the dimensions with storms, earthquakes, tsunamis and floods, by their IDs:
+  only `minecraft:overworld` by default. `somemod:*` takes in every dimension a mod adds and `*`
+  every dimension, but only those with an open sky, so not the Nether or the End. A dimension
+  named in full always counts. With an empty list there's no weather from this mod anywhere.
+  A weather controller in a dimension left out can't call up storms or earthquakes.
 
 **Storms**
 - `naturalStorms` turns natural storm formation on or off.
@@ -387,6 +405,9 @@ Server settings live in `serverconfig/storms-server.toml` (per world). Client se
 **Entities**
 - `affectEntities` and `affectPlayers` control who the wind can push.
 - `affectCreativePlayers` is off by default.
+- `affectFlyingPlayers` (on by default) lets the wind push, and floods sweep along, players in
+  survival or adventure mode who fly the way creative players do, with an item or power from
+  another mod. Off, they're safe while they fly.
 - `debrisHurts` and `impactDamage` control injuries from debris and from being slammed into walls.
 
 **Weather**

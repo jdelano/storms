@@ -45,6 +45,9 @@ server. It needs no other mods.
   to 5, 1400 to 1900 blocks across, with a calm, clear eye, a towering eyewall with the worst wind
   and rain, and rain bands spiralling in. Over land they weaken and break up. Their **storm surge**
   piles the sea up over low-lying coasts.
+- **A prevailing wind** that changes every day. Supercells, rain storms and blizzards drift with
+  it, most often from the south-west or the west, now and then from anywhere. `/storms wind` tells
+  you which way storms are moving today.
 
 ## Earthquakes and tsunamis
 
@@ -54,6 +57,8 @@ server. It needs no other mods.
 - **The ground splits open** from magnitude 6.5, faster than you can run: a crack at 7, a chasm at
   8, a gorge at 9, and at 10 an abyss that goes right through the bottom of the world.
   Aftershocks follow.
+- **Shaken sand.** Strong shaking packs patches of sand and red sand down into shaken sand, up to
+  three blocks deep: the harder the shaking, the more of it.
 - **Tsunamis** follow big earthquakes at sea, with a warning of when the wave will arrive and how
   high it will be. The front races in as a line of white water, then the sea rises and pours
   inland, up to twenty blocks or more for a magnitude 9.
@@ -117,16 +122,20 @@ Operators can start anything on demand. `list`, `info` and `wind` are for everyo
 | `/storms hurricane [1..5]` | Starts a hurricane out at sea, heading for you. |
 | `/storms earthquake <magnitude>` | An earthquake just in front of you, its fault across your view. |
 | `/storms tsunami [height]` | Sends a tsunami ashore. |
-| `/storms list`, `info`, `wind` | What's around, the nearest tornado's details, the wind where you stand. |
+| `/storms list`, `info`, `wind` | What's around, the nearest tornado's details, the wind where you stand and which way storms are moving. |
 | `/storms dissipate`, `clear` | Ropes out every tornado, or clears everything away. |
 
 ## Configuration
 
 Almost everything can be tuned or turned off, in game under **Mods → Storms → Config**: how
 often and how strong storms are, natural earthquakes and tsunamis, block damage from wind,
-shaking and floods, whether the wind pushes players, what the weather controller may call up,
-and particle detail for slower computers. Chests, furnaces, beds and signs are safe from
-tornadoes by default.
+shaking and floods, whether the wind pushes players (and players flying with another mod's
+flight), what the weather controller may call up, and particle detail for slower computers.
+Chests, furnaces, beds and signs are safe from tornadoes by default.
+
+**For modpacks:** the `dimensions` setting chooses which dimensions have storms, earthquakes and
+floods. By default that's only the overworld. List dimensions by ID, or use `somemod:*` for every
+dimension a mod adds and `*` for all of them (those two only take in dimensions with an open sky).
 
 ## Links
 

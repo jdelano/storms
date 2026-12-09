@@ -7,6 +7,8 @@ import dev.storms.block.TwistedWoodBlock;
 import dev.storms.block.WeatherControllerBlock;
 import dev.storms.block.WeatherRadarBlock;
 import dev.storms.weather.WeatherMode;
+import net.minecraft.util.ColorRGBA;
+import net.minecraft.world.level.block.SandBlock;
 import net.minecraft.world.level.block.SoundType;
 import net.minecraft.world.level.block.state.properties.NoteBlockInstrument;
 import net.minecraft.world.level.material.MapColor;
@@ -56,6 +58,16 @@ public final class ModBlocks {
     /** Planks with the storm's swirl in their grain, from twisted logs and twisted timber. */
     public static final DeferredBlock<TwistedWoodBlock> TWISTED_PLANKS = BLOCKS.registerBlock("twisted_planks", TwistedWoodBlock::new,
         p -> p.mapColor(MapColor.WOOD).instrument(NoteBlockInstrument.BASS).strength(2.0F, 3.0F).sound(SoundType.WOOD).ignitedByLava());
+
+    /** Sand an earthquake shook: packed down and rippled. It falls like sand, and smelts into glass. */
+    public static final DeferredBlock<SandBlock> SHAKEN_SAND = BLOCKS.registerBlock("shaken_sand",
+        p -> new SandBlock(new ColorRGBA(0xCBBB8A), p),
+        p -> p.mapColor(MapColor.SAND).instrument(NoteBlockInstrument.SNARE).strength(0.5F).sound(SoundType.SAND));
+
+    /** Red sand an earthquake shook. */
+    public static final DeferredBlock<SandBlock> SHAKEN_RED_SAND = BLOCKS.registerBlock("shaken_red_sand",
+        p -> new SandBlock(new ColorRGBA(0xAD6129), p),
+        p -> p.mapColor(MapColor.COLOR_ORANGE).instrument(NoteBlockInstrument.SNARE).strength(0.5F).sound(SoundType.SAND));
 
     private ModBlocks() {
     }

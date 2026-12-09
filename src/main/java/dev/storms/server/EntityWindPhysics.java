@@ -106,16 +106,25 @@ public final class EntityWindPhysics {
             return false;
         }
         if (e instanceof Player player) {
-            if (!StormsConfig.SERVER.affectPlayers.get() || player.getAbilities().flying || player.isFallFlying()) {
-                return false;
-            }
-            if (player.getAbilities().instabuild && !StormsConfig.SERVER.affectCreativePlayers.get()) {
+            if (!StormsConfig.SERVER.affectPlayers.get() || player.isFallFlying() || !windCatches(player)) {
                 return false;
             }
         } else if (!StormsConfig.SERVER.affectEntities.get()) {
             return false;
         }
         return true;
+    }
+
+    /**
+     * Whether the wind (or a flood) can carry this player off, as far as their game mode and flying
+     * go: a creative player only if the config says so, and never while flying; a player in
+     * survival flying with a mod's creative-style flight only if the config says so.
+     */
+    public static boolean windCatches(Player player) {
+        if (player.getAbilities().instabuild) {
+            return StormsConfig.SERVER.affectCreativePlayers.get() && !player.getAbilities().flying;
+        }
+        return !player.getAbilities().flying || StormsConfig.SERVER.affectFlyingPlayers.get();
     }
 
     /**

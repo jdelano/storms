@@ -3,6 +3,7 @@ package dev.storms.server;
 import dev.storms.StormsConfig;
 import dev.storms.network.QuakeSyncPayload;
 import dev.storms.physics.Noise;
+import dev.storms.registry.ModBlocks;
 import dev.storms.registry.ModDamageTypes;
 import dev.storms.registry.ModTags;
 import dev.storms.sim.Earthquake;
@@ -69,6 +70,10 @@ public final class QuakeManager {
     private static final int SURFACE_SEARCH = 12;
     /** Blocks shaken down per tick, at most. */
     private static final int MAX_COLLAPSES = 30;
+    /** How far down through sand the shaking turns it into shaken sand. */
+    private static final int SHAKEN_SAND_DEPTH = 3;
+    /** How wide the patches of shaken sand are, roughly, in blocks. */
+    private static final double SHAKEN_SAND_PATCH = 10.0;
 
     private final ServerLevel level;
     private final QuakeSavedData data;
@@ -623,6 +628,7 @@ public final class QuakeManager {
                     // Most of what can come down is near the surface: roofs, bridges, overhangs.
                     // The first block down from the top with nothing under it.
                     int top = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z) - 1;
+                    settleSand(q, x, top, z, now, pos);
                     for (int d = 0; d < SURFACE_SEARCH; d++) {
                         pos.set(x, top - d - 1, z);
                         BlockState under = level.getBlockState(pos);
@@ -644,6 +650,39 @@ public final class QuakeManager {
             }
         }
         return done;
+    }
+
+    /**
+     * Strong shaking packs sand down and sorts its grains into ripples: sand at the top of the
+     * column at (x, z) becomes shaken sand, down through the sand to a few blocks deep. Stronger
+     * shaking takes in more of the ground: none at intensity VI, about a third of it at VII,
+     * most at VIII and all at IX. Which ground goes first is fixed for each earthquake, in
+     * patches, so the shaken sand lies in patches too, as liquefied ground does.
+     */
+    private void settleSand(Earthquake q, int x, int top, int z, double intensity, BlockPos.MutableBlockPos pos) {
+        double share = Noise.clamp((intensity - 6.0) / 3.0, 0.0, 1.0);
+        if (share <= 0.0) {
+            return;
+        }
+        double ground = 0.5 + 0.5 * Noise.fractal2(q.seed ^ 0x5A4D5A4DL, x / SHAKEN_SAND_PATCH, z / SHAKEN_SAND_PATCH);
+        if (ground >= share) {
+            return;
+        }
+        for (int d = 0; d < SHAKEN_SAND_DEPTH; d++) {
+            pos.set(x, top - d, z);
+            BlockState state = level.getBlockState(pos);
+            Block shaken;
+            if (state.is(Blocks.SAND)) {
+                shaken = ModBlocks.SHAKEN_SAND.get();
+            } else if (state.is(Blocks.RED_SAND)) {
+                shaken = ModBlocks.SHAKEN_RED_SAND.get();
+            } else if (state.is(ModBlocks.SHAKEN_SAND.get()) || state.is(ModBlocks.SHAKEN_RED_SAND.get())) {
+                continue;
+            } else {
+                return;
+            }
+            level.setBlock(pos, shaken.defaultBlockState(), Block.UPDATE_ALL);
+        }
     }
 
     private boolean shakeLoose(BlockPos.MutableBlockPos pos, double intensity, RandomSource random) {
@@ -809,7 +848,7 @@ public final class QuakeManager {
             AABB box = new AABB(player.getX() - radius, player.getY() - 32.0, player.getZ() - radius,
                 player.getX() + radius, player.getY() + 32.0, player.getZ() + radius);
             for (Entity e : level.getEntities((Entity) null, box, e -> !e.isSpectator() && e.isInWater())) {
-                if (!done.add(e) || e instanceof ServerPlayer sp && (sp.isCreative() || sp.getAbilities().flying)) {
+                if (!done.add(e) || e instanceof ServerPlayer sp && (sp.isCreative() || !EntityWindPhysics.windCatches(sp))) {
                     continue;
                 }
                 double dx = e.getX() - t.x;

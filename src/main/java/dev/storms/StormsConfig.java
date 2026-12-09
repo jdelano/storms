@@ -25,6 +25,7 @@ public final class StormsConfig {
     }
 
     public static final class Server {
+        public final ModConfigSpec.ConfigValue<List<? extends String>> dimensions;
         public final ModConfigSpec.BooleanValue naturalStorms;
         public final ModConfigSpec.IntValue maxStormsPerDimension;
         public final ModConfigSpec.DoubleValue spawnChanceThunder;
@@ -58,6 +59,7 @@ public final class StormsConfig {
         public final ModConfigSpec.BooleanValue affectEntities;
         public final ModConfigSpec.BooleanValue affectPlayers;
         public final ModConfigSpec.BooleanValue affectCreativePlayers;
+        public final ModConfigSpec.BooleanValue affectFlyingPlayers;
         public final ModConfigSpec.BooleanValue debrisHurts;
         public final ModConfigSpec.BooleanValue impactDamage;
 
@@ -93,6 +95,13 @@ public final class StormsConfig {
         public final ModConfigSpec.IntValue floodBlocksPerTick;
 
         Server(ModConfigSpec.Builder b) {
+            dimensions = b.comment(
+                    "The dimensions with storms, earthquakes, tsunamis and floods, by their IDs, like \"minecraft:overworld\".",
+                    "\"somemod:*\" takes in every dimension a mod adds, and \"*\" every dimension, but these two only take in",
+                    "dimensions with an open sky: not the Nether or the End. A dimension named in full always counts.")
+                .defineListAllowEmpty("dimensions", List.of("minecraft:overworld"), () -> "minecraft:overworld",
+                    dev.storms.server.StormDimensions::valid);
+
             b.comment("Storm spawning and behaviour").push("storms");
             naturalStorms = b.comment("Whether supercell thunderstorms form naturally near players.")
                 .define("naturalStorms", true);
@@ -178,6 +187,10 @@ public final class StormsConfig {
                 .define("affectPlayers", true);
             affectCreativePlayers = b.comment("Also affect players in creative mode (never while flying).")
                 .define("affectCreativePlayers", false);
+            affectFlyingPlayers = b.comment(
+                    "Players in survival or adventure mode who fly the way creative players do, with an item or power from",
+                    "another mod, are pushed by the wind and swept along by floods while they fly.")
+                .define("affectFlyingPlayers", true);
             debrisHurts = b.comment("Flying debris injures entities it hits, based on its kinetic energy.")
                 .define("debrisHurts", true);
             impactDamage = b.comment("Mobs slammed into walls by the wind take impact damage.")

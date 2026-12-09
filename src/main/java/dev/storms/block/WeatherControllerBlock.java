@@ -150,10 +150,11 @@ public class WeatherControllerBlock extends Block {
         }
         RandomSource random = level.getRandom();
         double distance = touchdownDistance(rating, cfg.sizeMultiplier.get());
-        double angle = random.nextDouble() * Math.PI * 2.0;
-        double x = pos.getX() + 0.5 + Math.cos(angle) * distance;
-        double z = pos.getZ() + 0.5 + Math.sin(angle) * distance;
-        double heading = angle + (random.nextBoolean() ? 0.5 : -0.5) * Math.PI + (random.nextDouble() - 0.5) * 0.2;
+        // It touches down off to one side and passes by, moving with the prevailing wind.
+        double heading = manager.prevailingHeading() + (random.nextDouble() - 0.5) * 0.3;
+        double side = random.nextBoolean() ? distance : -distance;
+        double x = pos.getX() + 0.5 - Math.sin(heading) * side;
+        double z = pos.getZ() + 0.5 + Math.cos(heading) * side;
         manager.createTornado(x, z, heading, rating);
         level.playSound(null, pos, SoundEvents.TRIDENT_THUNDER.value(), SoundSource.BLOCKS, 1.0F, 0.7F);
         player.sendSystemMessage(Component.translatable("storms.controller.tornado.called", rating.name(), (int) distance,
@@ -297,28 +298,15 @@ public class WeatherControllerBlock extends Block {
             s.phaseTicks = s.phaseDuration;
             s.intensity = 1.0;
         } else {
-            // Upwind, the way storms of this kind usually come, close enough that it arrives
-            // while it builds up, and heading over the controller.
-            double heading;
-            double distance;
-            switch (kind) {
-                case BLIZZARD -> {
-                    heading = Math.PI / 8.0;
-                    distance = 220.0;
-                }
-                case RAINSTORM -> {
-                    heading = -Math.PI / 6.0;
-                    distance = 180.0;
-                }
-                case SANDSTORM -> {
-                    heading = -Math.PI / 4.0;
-                    distance = 420.0;
-                }
-                default -> {
-                    heading = -Math.PI / 4.0;
-                    distance = 320.0;
-                }
-            }
+            // Upwind on the prevailing wind (a sand storm from any side, as they come), close
+            // enough that it arrives while it builds up, and heading over the controller.
+            double heading = kind == CalledStorm.SANDSTORM ? random.nextDouble() * Math.PI * 2.0 : manager.prevailingHeading();
+            double distance = switch (kind) {
+                case BLIZZARD -> 220.0;
+                case RAINSTORM -> 180.0;
+                case SANDSTORM -> 420.0;
+                default -> 320.0;
+            };
             heading += (random.nextDouble() - 0.5) * 0.3;
             x = cx - Math.cos(heading) * distance;
             z = cz - Math.sin(heading) * distance;

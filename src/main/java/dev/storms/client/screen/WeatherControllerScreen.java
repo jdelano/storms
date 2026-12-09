@@ -30,6 +30,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.resources.Identifier;
 import net.minecraft.sounds.SoundEvents;
+import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -573,7 +574,7 @@ public class WeatherControllerScreen extends AbstractContainerScreen<WeatherCont
         if (tile != null) {
             Component why = whyNot(tile);
             graphics.text(font, name(tile), 8, TEXT_Y, LABEL, false);
-            graphics.textWithWordWrap(font, why != null ? why : describe(tile), 8, TEXT_Y + 12, INNER, why != null ? 0xFF8A3A2A : FAINT, false);
+            description(graphics, why != null ? why : describe(tile), why != null ? 0xFF8A3A2A : FAINT);
             return;
         }
         int hovered = hoveredCard(mouseX, mouseY);
@@ -582,8 +583,35 @@ public class WeatherControllerScreen extends AbstractContainerScreen<WeatherCont
             ? Component.translatable("gui.storms.controller.switch_to", Component.translatable("storms.controller.mode." + shown.getSerializedName()))
             : Component.translatable("gui.storms.controller.now", Component.translatable("storms.controller.mode." + shown.getSerializedName()));
         graphics.text(font, heading, 8, TEXT_Y, LABEL, false);
-        graphics.textWithWordWrap(font, Component.translatable("storms.controller.desc." + shown.getSerializedName()),
-            8, TEXT_Y + 12, INNER, FAINT, false);
+        description(graphics, Component.translatable("storms.controller.desc." + shown.getSerializedName()), FAINT);
+    }
+
+    /** Lines of description that fit between the heading and the storm tiles. */
+    public static final int DESCRIPTION_LINES = (TILE_Y - (TEXT_Y + 12)) / 9;
+    /** How wide a line of description can be. */
+    public static final int DESCRIPTION_WIDTH = INNER;
+
+    /**
+     * Draws a description word-wrapped under the heading. If it would run into the storm tiles
+     * below (with a long biome name, say, or in a wordier language), it's cut short with "...".
+     */
+    private void description(GuiGraphicsExtractor graphics, Component text, int color) {
+        List<FormattedCharSequence> lines = font.split(text, INNER);
+        int y = TEXT_Y + 12;
+        for (int i = 0; i < lines.size() && i < DESCRIPTION_LINES; i++) {
+            if (i == DESCRIPTION_LINES - 1 && lines.size() > DESCRIPTION_LINES) {
+                StringBuilder last = new StringBuilder();
+                lines.get(i).accept((index, style, codePoint) -> {
+                    last.appendCodePoint(codePoint);
+                    return true;
+                });
+                String cut = font.plainSubstrByWidth(last.toString().stripTrailing(), INNER - font.width("...")).stripTrailing();
+                graphics.text(font, cut + "...", 8, y, color, false);
+            } else {
+                graphics.text(font, lines.get(i), 8, y, color, false);
+            }
+            y += 9;
+        }
     }
 
     /** What one strength of a kind means: wind speeds and damage, shaking, height and reach. */
@@ -632,7 +660,7 @@ public class WeatherControllerScreen extends AbstractContainerScreen<WeatherCont
             }
         }
         graphics.text(font, heading, 8, TEXT_Y, LABEL, false);
-        graphics.textWithWordWrap(font, detail, 8, TEXT_Y + 12, INNER, FAINT, false);
+        description(graphics, detail, FAINT);
     }
 
     /** A storm tile's name, and why it is greyed out if it is. */

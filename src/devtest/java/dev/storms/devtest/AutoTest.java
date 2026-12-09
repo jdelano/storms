@@ -43,6 +43,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.Holder;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
@@ -429,6 +430,49 @@ public final class AutoTest {
         double gy = (screen.height - 238) / 2 + 19 + 106 + (t.z - radar.getZ() - 0.5) / range * 106;
         hover(mc, gx, gy);
         LOG.info("[autotest] hovering the radar at ({}, {}) over the tornado", (int) gx, (int) gy);
+    }
+
+    /**
+     * Wraps each of the controller's descriptions with the game's font, with the longest place
+     * names in them, and warns of any that would run past the lines the screen has for them.
+     */
+    private static void checkControllerTexts(Minecraft mc) {
+        List<Component> texts = new ArrayList<>();
+        Component far = Component.translatable("storms.compass.ne");
+        Component biome = Component.translatable("biome.minecraft.old_growth_spruce_taiga");
+        for (CalledStorm k : CalledStorm.values()) {
+            texts.add(Component.translatable("gui.storms.controller.storm." + k.id(), far));
+            texts.add(Component.translatable("gui.storms.controller.storm." + k.id() + ".unsuitable", biome));
+        }
+        texts.add(Component.translatable("gui.storms.controller.storm.no_weather"));
+        texts.add(Component.translatable("gui.storms.controller.storm.disabled"));
+        for (WeatherMode mode : WeatherMode.values()) {
+            texts.add(Component.translatable("storms.controller.desc." + mode.getSerializedName()));
+        }
+        for (int i = 0; i < 6; i++) {
+            texts.add(Component.translatable("storms.ef.desc." + i).append(" ").append(Component.translatable("gui.storms.controller.ef.distance", 320)));
+            texts.add(Component.translatable("storms.ef.desc." + i).append(" ").append(Component.translatable("gui.storms.controller.ef.limited", "EF4")));
+            texts.add(Component.translatable("storms.tsunami.desc." + i).append(" ").append(Component.translatable("gui.storms.controller.tsunami.reach",
+                (int) Math.round(CalledStorm.TSUNAMI_HEIGHTS[i] / dev.storms.sim.Tsunami.INLAND_LOSS))));
+        }
+        for (int c = 1; c <= 5; c++) {
+            texts.add(Component.translatable("storms.hurricane.desc." + c));
+        }
+        for (double magnitude : CalledStorm.MAGNITUDES) {
+            int m = (int) magnitude;
+            texts.add(Component.translatable("storms.quake.desc." + m).append(" ").append(Component.translatable("gui.storms.controller.quake.length", 2500)));
+            texts.add(Component.translatable("storms.quake.desc." + m).append(" ").append(Component.translatable("gui.storms.controller.quake.limited", "7.0")));
+        }
+        int tooLong = 0;
+        for (Component text : texts) {
+            int lines = mc.font.split(text, WeatherControllerScreen.DESCRIPTION_WIDTH).size();
+            if (lines > WeatherControllerScreen.DESCRIPTION_LINES) {
+                tooLong++;
+                LOG.warn("[autotest] controller text takes {} lines, more than {}: {}", lines, WeatherControllerScreen.DESCRIPTION_LINES, text.getString());
+            }
+        }
+        LOG.info("[autotest] controller texts: {} checked, {} too long for the {} lines above the tiles", texts.size(), tooLong,
+            WeatherControllerScreen.DESCRIPTION_LINES);
     }
 
     /** Moves the mouse pointer, so the screen draws its hover highlight and tooltips. */
@@ -1516,6 +1560,11 @@ public final class AutoTest {
         STEPS.add(new Step("storms_16a_controller_gui_greyed", 30, m -> {
             logScreenSurvey(m, "at the controller");
             hoverControl(m, WeatherControllerScreen.TILES + CalledStorm.BLIZZARD.ordinal());
+        }, controllerCloseUp(2.5, 3.0)));
+        // Every description fits above the storm tiles, and the hurricane's (the longest) stays clear of them.
+        STEPS.add(new Step("storms_16a_controller_gui_hurricane", 30, m -> {
+            checkControllerTexts(m);
+            hoverControl(m, WeatherControllerScreen.TILES + CalledStorm.HURRICANE.ordinal());
         }, controllerCloseUp(2.5, 3.0)));
         // An earthquake can strike anywhere: pick one, and the strongest magnitude.
         STEPS.add(new Step("storms_16a_controller_gui_quake", 30, m -> {

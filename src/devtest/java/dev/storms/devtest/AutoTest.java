@@ -1481,7 +1481,17 @@ public final class AutoTest {
         STEPS.add(new Step("storms_09i_flying_still", 50, m -> onServer(m, level -> {
             logFlyer(level, "affectFlyingPlayers=true");
             startFlyer(level, false);
-        }), null));
+        }), m -> {
+            // The client keeps the speed the last test gave it through the teleport: stop it, and
+            // measure from where it stands once stopped.
+            if (stepTick <= 4) {
+                m.player.setDeltaMovement(Vec3.ZERO);
+            }
+            if (stepTick == 4 && flyerStart != null) {
+                onServer(m, level -> flyerStart = level.getServer().getPlayerList().getPlayers().get(0).position());
+            }
+            return null;
+        }));
         STEPS.add(new Step("storms_09j_flying_check", 1, m -> onServer(m, level -> {
             logFlyer(level, "affectFlyingPlayers=false");
             endFlyer(level);

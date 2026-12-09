@@ -48,10 +48,16 @@ public final class RemoteAutoTest {
     private static int padY;
     private static int padZ;
     private static Vec3 anchor;
+    private static int arrived = -1;
+    private static double early;
     private static double shakeFree;
     private static double shakeSteady;
     private static double rawSteady;
     private static String lastFogEnd = "?";
+    /** Commands waiting to go: a server kicks a player who sends more than about ten at once. */
+    private static final java.util.ArrayDeque<String> QUEUE = new java.util.ArrayDeque<>();
+    /** The server's count against chat spam, as this client reckons it: +20 a command, -1 a tick, kicked above 200. */
+    private static int throttle;
 
     private RemoteAutoTest() {
     }
@@ -80,6 +86,15 @@ public final class RemoteAutoTest {
         if (joinedTicks == 100) {
             start(mc);
         }
+        throttle = Math.max(0, throttle - 1);
+        while (!QUEUE.isEmpty() && throttle + 20 <= 160) {
+            mc.player.connection.sendCommand(QUEUE.poll());
+            throttle += 20;
+        }
+        if (!QUEUE.isEmpty()) {
+            // The step waits until everything it asked for has gone.
+            return;
+        }
         if (stepIndex < 0 || stepIndex >= STEPS.size()) {
             return;
         }
@@ -105,7 +120,7 @@ public final class RemoteAutoTest {
     }
 
     private static void command(Minecraft mc, String cmd) {
-        mc.player.connection.sendCommand(cmd);
+        QUEUE.add(cmd);
     }
 
     private static void start(Minecraft mc) {
@@ -139,22 +154,39 @@ public final class RemoteAutoTest {
         STEPS.add(new Step("remote_01_hurricane", 40, m -> command(m, String.format(Locale.ROOT, "storms hurricane 5 %d %d %d pinned 0",
             cx - 110, top, cz)), null));
         for (String resistance : new String[]{"1", "0.5", "0"}) {
-            STEPS.add(new Step("remote_02_wind_" + resistance, 32, m -> {
+            // In the south-east corner: the wind carries the player north and west, across the floor.
+            Vec3 target = new Vec3(padX + 12.5, padY, padZ + 22.5);
+            STEPS.add(new Step("remote_02_wind_" + resistance, 120, m -> {
+                anchor = null;
+                arrived = -1;
                 command(m, "attribute @s storms:wind_resistance base set " + resistance);
-                command(m, String.format(Locale.ROOT, "tp @s %.1f %d %.1f", padX - 11.5, padY, padZ + 18.5));
+                command(m, String.format(Locale.ROOT, "tp @s %.1f %d %.1f", target.x, padY, target.z));
             }, m -> {
-                if (stepTick <= 5) {
+                // Wait for the teleport to come back from the server, settle for 5 ticks, then 25 ticks in the wind.
+                if (arrived < 0 && m.player.position().subtract(target).horizontalDistance() < 1.0) {
+                    arrived = stepTick;
+                }
+                if (arrived < 0 || stepTick <= arrived + 5) {
                     m.player.setDeltaMovement(Vec3.ZERO);
                 }
-                if (stepTick == 5) {
+                if (arrived >= 0 && stepTick == arrived + 5) {
                     anchor = m.player.position();
                 }
-                if (stepTick == 31 && anchor != null) {
+                if (arrived >= 0 && stepTick == arrived + 15 && anchor != null) {
+                    early = m.player.position().subtract(anchor).horizontalDistance();
+                }
+                if (arrived >= 0 && stepTick == arrived + 30 && anchor != null) {
                     StormState s = ClientStormManager.storms().stream().findFirst().orElse(null);
-                    LOG.info("[remote] wind resistance {} (the client sees {}): moved {} blocks in 26 ticks; storms here {}, wind {} m/s",
-                        resistance, String.format(Locale.ROOT, "%.2f", StormShelter.of(m.player, ModAttributes.WIND_RESISTANCE)),
-                        String.format(Locale.ROOT, "%.1f", m.player.position().subtract(anchor).horizontalDistance()),
-                        ClientStormManager.storms().size(), s == null ? "-" : Math.round(s.hurricaneWind()));
+                    Vec3 moved = m.player.position().subtract(anchor);
+                    LOG.info("[remote] wind resistance {} (the client sees {}): moved {} blocks in 10 ticks and {} blocks in 25 ticks "
+                            + "({} east, {} south); storms here {}, wind {} m/s (the teleport took {} ticks)", resistance,
+                        String.format(Locale.ROOT, "%.2f", StormShelter.of(m.player, ModAttributes.WIND_RESISTANCE)),
+                        String.format(Locale.ROOT, "%.1f", early), String.format(Locale.ROOT, "%.1f", moved.horizontalDistance()),
+                        String.format(Locale.ROOT, "%.1f", moved.x), String.format(Locale.ROOT, "%.1f", moved.z),
+                        ClientStormManager.storms().size(), s == null ? "-" : Math.round(s.hurricaneWind()), arrived);
+                }
+                if (stepTick == 119 && arrived < 0) {
+                    LOG.warn("[remote] wind resistance {}: the teleport never arrived", resistance);
                 }
             }));
         }

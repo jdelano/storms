@@ -18,11 +18,18 @@ out vec4 fragColor;
 // a half times its end distance and thickening out to six times it, and render-distance fog only
 // partly washes them out so that they remain visible on the horizon beyond the loaded terrain.
 // Soft edges are kept by blending down to a low alpha instead of the vanilla particle cutout.
+// The same shader, with DEPTH_CUTOUT defined, draws the depth-only pass (see StormRenderPipelines).
 void main() {
     vec4 color = texture(Sampler0, texCoord0) * vertexColor * ColorModulator;
     if (color.a < 0.012) {
         discard;
     }
+#ifdef DEPTH_CUTOUT
+    // Depth-only pass (Improved Transparency): only fairly opaque parts of a sprite count.
+    if (color.a < DEPTH_CUTOUT) {
+        discard;
+    }
+#endif
     float environmental = linear_fog_value(sphericalVertexDistance, max(FogEnvironmentalStart * 3.0, FogEnvironmentalEnd * 1.5),
         FogEnvironmentalEnd * 6.0);
     float distant = linear_fog_value(cylindricalVertexDistance, FogRenderDistanceStart, FogRenderDistanceEnd * 4.0) * 0.55;

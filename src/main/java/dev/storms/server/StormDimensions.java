@@ -8,6 +8,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.dimension.DimensionType;
 
 /**
  * Which dimensions the mod's weather happens in: storms, earthquakes, tsunamis and floods. The
@@ -40,14 +41,22 @@ public final class StormDimensions {
             answers = current;
         }
         return current.byDimension().computeIfAbsent(level.dimension(), key -> matches(patterns,
-            key.identifier().toString(), level.dimensionType().hasSkyLight() && !level.dimensionType().hasCeiling()));
+            key.identifier().toString(), openSky(level.dimensionType())));
+    }
+
+    /**
+     * Whether a dimension has an overworld-like sky over it: sky light, no ceiling, and the
+     * overworld's sky rather than the End's (which has sky light too) or none.
+     */
+    static boolean openSky(DimensionType type) {
+        return type.hasSkyLight() && !type.hasCeiling() && type.skybox() == DimensionType.Skybox.OVERWORLD;
     }
 
     /**
      * Whether a dimension is on the list.
      *
      * @param id      the dimension's ID, like {@code minecraft:overworld}
-     * @param openSky whether it has a sky and no roof over it, which wildcards ask for
+     * @param openSky whether it has an overworld-like sky with no roof over it, which wildcards ask for
      */
     public static boolean matches(Collection<? extends String> patterns, String id, boolean openSky) {
         int colon = id.indexOf(':');

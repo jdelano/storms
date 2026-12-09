@@ -1623,7 +1623,10 @@ public final class AutoTest {
             LOG.info("[autotest] prevailing wind at game time {}: storms moving {} ({} degrees)", level.getGameTime(),
                 StormManager.compass(Math.cos(wind), Math.sin(wind)), Math.round(Math.toDegrees(wind)));
             callFromController(level, controller, CalledStorm.SUPERCELL, CalledStorm.RAINSTORM, CalledStorm.BLIZZARD,
-                CalledStorm.SANDSTORM, CalledStorm.EARTHQUAKE, CalledStorm.TORNADO);
+                CalledStorm.SANDSTORM, CalledStorm.EARTHQUAKE);
+            // With the storms cleared away, so they don't fill the dimension.
+            StormManager.get(level).clear();
+            callFromController(level, controller, CalledStorm.TORNADO);
             StormManager.get(level).clear();
             dev.storms.server.QuakeManager.get(level).clear();
         }), null));

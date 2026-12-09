@@ -21,9 +21,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.WeakHashMap;
 import java.util.random.RandomGenerator;
-import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
-import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.BiomeTags;
@@ -202,8 +200,9 @@ public final class StormManager {
         t.topX = s.x;
         t.topZ = s.z;
         t.groundY = environment.groundHeight(x, z);
+        s.tornadic = true;
         t.syncVortex();
-        announce(s, t);
+        TornadoAlerts.update(level);
         return s;
     }
 
@@ -275,7 +274,9 @@ public final class StormManager {
         }
         for (StormLifecycle.Event e : pendingEvents) {
             if (e.type() == StormLifecycle.EventType.TORNADO_FORMED) {
-                announce(e.storm(), e.tornado());
+                // The warning goes out the moment it touches down.
+                TornadoAlerts.update(level);
+                break;
             }
         }
         pendingEvents.clear();
@@ -737,28 +738,6 @@ public final class StormManager {
 
     // ------------------------------------------------------------------------------------------
     // Warnings
-
-    private void announce(StormState storm, TornadoState t) {
-        if (!StormsConfig.SERVER.tornadoWarnings.get()) {
-            return;
-        }
-        for (ServerPlayer p : level.players()) {
-            double dx = t.x - p.getX();
-            double dz = t.z - p.getZ();
-            double dist = Math.sqrt(dx * dx + dz * dz);
-            if (dist > 900.0) {
-                continue;
-            }
-            String from = compass(dx, dz);
-            String toward = compass(storm.vx, storm.vz);
-            int kmh = (int) Math.round(storm.speed() * 3.6);
-            Component msg = Component.translatable("storms.warning.tornado",
-                    Component.translatable("storms.warning.title").withStyle(ChatFormatting.RED, ChatFormatting.BOLD),
-                    (int) dist, Component.translatable("storms.compass." + from), Component.translatable("storms.compass." + toward), kmh)
-                .withStyle(ChatFormatting.GOLD);
-            p.sendSystemMessage(msg);
-        }
-    }
 
     /** Eight-point compass direction of a vector in Minecraft axes (north = −z). */
     public static String compass(double dx, double dz) {

@@ -38,6 +38,7 @@ public final class StormsConfig {
         public final ModConfigSpec.ConfigValue<List<? extends Double>> efWeights;
         public final ModConfigSpec.IntValue maxEF;
         public final ModConfigSpec.BooleanValue tornadoWarnings;
+        public final ModConfigSpec.BooleanValue alertsPreventSleep;
         public final ModConfigSpec.BooleanValue naturalBlizzards;
         public final ModConfigSpec.BooleanValue naturalRainstorms;
         public final ModConfigSpec.BooleanValue naturalSandstorms;
@@ -113,7 +114,8 @@ public final class StormsConfig {
                 .defineInRange("spawnChanceRain", 0.06, 0.0, 1.0);
             spawnChanceClear = b.comment("Same, in clear weather (supercells can erupt out of a clear sky).")
                 .defineInRange("spawnChanceClear", 0.008, 0.0, 1.0);
-            tornadoChance = b.comment("Likelihood that a mature supercell produces a tornado (0 = never, 1 = almost always).")
+            tornadoChance = b.comment("Likelihood that a supercell produces a tornado (0 = never, 1 = almost always). It is settled as the",
+                    "storm forms, and puts the country around it under a tornado watch.")
                 .defineInRange("tornadoChance", 0.75, 0.0, 1.0);
             speedMultiplier = b.comment("Multiplier on storm forward speed (real storms move 5-15 m/s).")
                 .defineInRange("speedMultiplier", 1.0, 0.0, 4.0);
@@ -126,8 +128,12 @@ public final class StormsConfig {
                 .defineList("efWeights", List.of(20.0, 26.0, 24.0, 16.0, 10.0, 4.0), () -> 10.0, o -> o instanceof Number n && n.doubleValue() >= 0);
             maxEF = b.comment("Strongest rating natural tornadoes may reach.")
                 .defineInRange("maxEF", 5, 0, 5);
-            tornadoWarnings = b.comment("Send a chat warning to nearby players when a tornado touches down.")
+            tornadoWarnings = b.comment("Tell players in chat when a tornado watch (a supercell that will produce a tornado is within",
+                    "1200 blocks) or a tornado warning (a tornado is on the ground within 900 blocks) starts and ends where they are.")
                 .define("tornadoWarnings", true);
+            alertsPreventSleep = b.comment("Players can't sleep during a tornado watch or warning, and one wakes them. Players can always sleep",
+                    "through a storm's thunder when no watch or warning is in effect, day or night.")
+                .define("alertsPreventSleep", true);
             naturalBlizzards = b.comment("Whether blizzards form naturally near players in snowy places. They use the same spawn chances",
                     "as supercells, which form in warmer places instead.")
                 .define("naturalBlizzards", true);

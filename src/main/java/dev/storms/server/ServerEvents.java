@@ -21,6 +21,7 @@ import net.neoforged.neoforge.event.level.ChunkEvent;
 import net.neoforged.neoforge.event.level.block.CreateFluidSourceEvent;
 import net.neoforged.neoforge.event.tick.EntityTickEvent;
 import net.neoforged.neoforge.event.tick.LevelTickEvent;
+import net.neoforged.neoforge.event.tick.ServerTickEvent;
 
 /** Game-bus event handlers for the server side of the simulation. */
 public final class ServerEvents {
@@ -34,6 +35,8 @@ public final class ServerEvents {
 
     public static void register(IEventBus bus) {
         bus.addListener(ServerEvents::onLevelTick);
+        bus.addListener(ServerEvents::onServerTick);
+        bus.addListener(ServerEvents::onLogout);
         bus.addListener(ServerEvents::onEntityTickPre);
         bus.addListener(ServerEvents::onEntityTickPost);
         bus.addListener(ServerEvents::onLogin);
@@ -50,6 +53,18 @@ public final class ServerEvents {
             StormManager.get(level).tick();
             QuakeManager.get(level).tick();
             FloodManager.get(level).tick();
+        }
+    }
+
+    private static void onServerTick(ServerTickEvent.Post event) {
+        if (event.getServer().getTickCount() % 20 == 0) {
+            TornadoAlerts.update(event.getServer());
+        }
+    }
+
+    private static void onLogout(PlayerEvent.PlayerLoggedOutEvent event) {
+        if (event.getEntity() instanceof ServerPlayer p) {
+            TornadoAlerts.forget(p);
         }
     }
 
@@ -123,7 +138,7 @@ public final class ServerEvents {
         }
         FIELD.sample(storms, player.getX(), player.getY() + 0.9, player.getZ(), WIND);
         double speed = Math.sqrt(WIND[0] * WIND[0] + WIND[1] * WIND[1] + WIND[2] * WIND[2]);
-        if (speed < EntityWindPhysics.FULL_WIND) {
+        if (speed < EntityWindPhysics.FULL_WIND || SkyExposure.of(player) < 0.3) {
             return;
         }
         player.connection.resetFlyingTicks();

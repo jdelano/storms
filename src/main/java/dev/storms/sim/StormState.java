@@ -47,6 +47,12 @@ public final class StormState {
     public int tornadoCooldown;
     public int tornadoCount;
     /**
+     * Whether this supercell will produce tornadoes, decided as it forms: such a storm puts the
+     * country around it under a tornado watch ({@link TornadoOutlook}). Other supercells only
+     * thunder, and other kinds of storm never make tornadoes.
+     */
+    public boolean tornadic;
+    /**
      * A hurricane's peak sustained wind at full strength, m/s. It falls once the hurricane is over
      * land. Other kinds of storm don't use it.
      */
@@ -576,6 +582,7 @@ public final class StormState {
         age = o.age;
         tornadoCooldown = o.tornadoCooldown;
         tornadoCount = o.tornadoCount;
+        tornadic = o.tornadic;
         maxWind = o.maxWind;
         if (o.tornado == null) {
             tornado = null;

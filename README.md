@@ -33,6 +33,8 @@ swirling dust cloud.
     its top. The fall is deadly without an elytra, slow falling or water to land in.
   - Walls and a roof shelter you. Indoors you stay put until the tornado tears your shelter away,
     instead of being dragged through the walls.
+  - The wind only reaches you along open air from the sky. It fades a few blocks into a cave or a
+    tunnel, and down in a mine or a sealed cellar there is none at all, and no wind noise either.
 - **Structural damage.**
   - Every block fails at a wind speed set by what it's made of: leaves and glass first, then wood,
     then masonry.
@@ -120,8 +122,14 @@ swirling dust cloud.
   - Inside the debris cloud the fog is thick and brown.
   - The camera shakes in violent wind.
   - A tornado's roar comes from its direction and is audible from far away.
-- **Tornado warnings** in chat when one touches down nearby, with its distance, direction and
-  speed.
+- **Tornado watches and warnings.** A supercell decides as it forms whether it will make
+  tornadoes. If it will, everyone within 1200 blocks gets a tornado watch in chat, with where the
+  storm is and where it's heading. When a tornado touches down, everyone within 900 blocks gets a
+  tornado warning. You hear when each one ends, too.
+- **Sleeping through storms.** You can sleep while a storm thunders overhead, by day as well as by
+  night, as in a vanilla thunderstorm. You can't sleep during a tornado watch or warning, and one
+  wakes you if it goes out while you sleep. If there's no watch or warning, you can sleep. The
+  storms have blown over by morning.
 - **A weather radar.** A block that shows the storms around it the way a weather service does,
   with rain and hail, snow, dust, hurricanes, Doppler winds, hook echoes and tornado markers. It sounds an
   alert and gives off a redstone signal when a tornado comes near.
@@ -301,7 +309,8 @@ the edge):
   so bright red right beside bright green means rotation, and that's where tornadoes come from.
 
 Each storm is marked with a ring and its number, and a track showing where it will be every 15
-seconds for the next minute. A green diamond marks a hail core. A tornado gets a red triangle with
+seconds for the next minute. A storm under a tornado watch has a yellow ring, and while the radar
+itself is in the watch, a yellow banner across the top says so. A green diamond marks a hail core. A tornado gets a red triangle with
 its rating (in place of its storm's ring, when the two would overlap), inside a red box: the
 tornado warning, covering the path it will take over the next minute and a half. The panel on the
 right lists the storms, nearest first, with how far away they are, where they're heading, when and
@@ -384,12 +393,15 @@ Server settings live in `serverconfig/storms-server.toml` (per world). Client se
 - `maxStormsPerDimension` caps how many storms can exist at once.
 - `spawnChanceThunder`, `spawnChanceRain` and `spawnChanceClear` set how often storms form in each
   kind of weather.
-- `tornadoChance` controls how likely a storm is to produce a tornado.
+- `tornadoChance` controls how likely a supercell is to produce a tornado. It's settled as the
+  storm forms, and those that will produce one bring a tornado watch.
 - `speedMultiplier`, `lifetimeMultiplier` and `sizeMultiplier` scale how fast storms move, how long
   they last and how big they are.
 - `efWeights` and `maxEF` control how strong natural tornadoes are. The defaults favour exciting
   tornadoes. Set `efWeights` to `[55, 30, 10, 3.5, 1, 0.1]` for real-world odds.
-- `tornadoWarnings` turns the chat warnings on or off.
+- `tornadoWarnings` turns the tornado watches and warnings in chat on or off.
+- `alertsPreventSleep` stops players sleeping during a tornado watch or warning. Turn it off to let
+  them sleep through anything.
 - `naturalRainstorms` and `rainstormFrequency` control ordinary rain storms. They form at
   `rainstormFrequency` (3 by default) times the supercells' chances, and don't count toward
   `maxStormsPerDimension`'s cap on the others.
@@ -564,7 +576,9 @@ That runs an automated in-game check:
    (fewer, more opaque sprites) and once as usual, to compare the two.
 3. It builds a wooden barn in the tornado's path, then counts the twisted wood left of it and
    photographs the ruins. It lets the tornado catch the player, and a player in survival flying
-   beside it, once with `affectFlyingPlayers` on and once off.
+   beside it, once with `affectFlyingPlayers` on and once off. It digs a sealed tunnel 15 blocks
+   down beside the tornado and checks that the wind moves neither the cow nor the player in it,
+   but does move a cow on the surface.
 4. It places a weather controller and tries each setting. It checks where it rains, bottles some
    storm rain, and confirms the recipes are loaded.
 5. It checks that tearing wood away twists the logs and planks around it (but not stone, and not
@@ -602,7 +616,12 @@ That runs an automated in-game check:
 11. It bottles a charged creeper's lightning, strikes an enderman with lightning, and kills the
     charged enderman to check its drops. It also checks that charged endermen can spawn in a
     thunderstorm chunk at night, but not in clear weather.
-12. It logs the simulation state and the frame rate, then quits.
+12. It puts a bed under a thunderstorm that won't make a tornado, by day, and checks that the
+    player can sleep, the night is skipped and the storm is gone by morning. At night it lets the
+    player fall asleep, then forms a storm that will make a tornado. It checks that the watch wakes
+    the player and stops them sleeping again, and that a tornado touching down brings a warning
+    that ends when the tornado is gone.
+13. It logs the simulation state and the frame rate, then quits.
 
 Set `STORMS_AUTOTEST_QUICK=1` to skip the tornado photo shoot and test only the controller and the
 creatures. Set `STORMS_AUTOTEST_ONLY` to a comma-separated list of step name prefixes (such as

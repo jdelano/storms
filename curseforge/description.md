@@ -26,10 +26,14 @@ particles there to keep the frame rate up, and with Improved Transparency.
 - **Buildings come apart realistically.** Each block gives way at a wind speed set by what it's
   made of: leaves and glass first, then wood, then stone. Roof edges and corners go before walls.
   Torn-off blocks fly as debris and hurt whatever they hit, then land as a debris field.
-- **Shelter works.** Walls and a roof keep you in place until the tornado tears them away.
+- **Shelter works.** Walls and a roof keep you in place until the tornado tears them away. Down
+  in a mine or a cellar the wind can't reach you at all.
 - **Twisted wood.** Wood the tornado wrenches but doesn't carry off is left twisted where it
   stands, as twisted logs and twisted timber.
-- **Warnings** in chat when one touches down nearby, with its distance, direction and speed.
+- **Tornado watches and warnings.** A watch goes out when a storm forms that will make a tornado,
+  and a warning when one touches down nearby.
+- **Sleep through storms.** You can sleep while a storm thunders overhead, by day or night, unless
+  a tornado watch or warning is in effect.
 
 ## Storms
 

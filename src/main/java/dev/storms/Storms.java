@@ -13,6 +13,7 @@ import dev.storms.registry.ModParticles;
 import dev.storms.registry.ModSounds;
 import dev.storms.server.Remnants;
 import dev.storms.server.ServerEvents;
+import dev.storms.server.StormSleep;
 import dev.storms.server.TornadoDrops;
 import net.minecraft.world.entity.SpawnPlacementTypes;
 import net.minecraft.world.level.levelgen.Heightmap;
@@ -48,6 +49,7 @@ public final class Storms {
         container.registerConfig(ModConfig.Type.SERVER, StormsConfig.SERVER_SPEC);
         container.registerConfig(ModConfig.Type.CLIENT, StormsConfig.CLIENT_SPEC);
         ServerEvents.register(NeoForge.EVENT_BUS);
+        StormSleep.register(NeoForge.EVENT_BUS);
         Remnants.register(NeoForge.EVENT_BUS);
         TornadoDrops.register(NeoForge.EVENT_BUS);
     }

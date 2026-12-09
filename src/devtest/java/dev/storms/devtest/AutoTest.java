@@ -19,7 +19,10 @@ import dev.storms.registry.ModBlocks;
 import dev.storms.registry.ModEntities;
 import dev.storms.registry.ModItems;
 import dev.storms.server.Remnants;
+import dev.storms.server.SkyExposure;
 import dev.storms.server.StormManager;
+import dev.storms.server.TornadoAlerts;
+import dev.storms.sim.StormPhase;
 import dev.storms.sim.StormState;
 import dev.storms.sim.TornadoState;
 import dev.storms.weather.ChunkWeather;
@@ -68,10 +71,12 @@ import net.minecraft.world.item.enchantment.Enchantments;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.LevelSettings;
 import net.minecraft.world.level.WorldDataConfiguration;
+import net.minecraft.world.level.block.BedBlock;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.RotatedPillarBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BedPart;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.levelgen.WorldOptions;
 import net.minecraft.world.level.levelgen.presets.WorldPresets;
@@ -1481,6 +1486,11 @@ public final class AutoTest {
             endFlyer(level);
         }), null));
 
+        // Underground: a cow and the player in a sealed tunnel fifteen blocks down, beside a
+        // tornado, and a cow on the surface above them. The wind reaches only the one up top.
+        STEPS.add(new Step("storms_09k_underground", 60, m -> onServer(m, AutoTest::buildUndergroundTest), null));
+        STEPS.add(new Step("storms_09l_underground_check", 1, m -> onServer(m, AutoTest::checkUndergroundTest), null));
+
         // Weather controller: a rain chunk in a dry world, then a clear chunk in a world-wide storm.
         if (System.getenv("STORMS_AUTOTEST_QUICK") != null) {
             STEPS.removeIf(st -> !st.name().equals("storms_00_setup"));
@@ -2649,6 +2659,41 @@ public final class AutoTest {
         STEPS.add(new Step("storms_24_charged_enderman_night", 100, m -> onServer(m, level -> {
             spawnStill(level, ModEntities.CHARGED_ENDERMAN.get(), groundNear(level, 1, -6), 180.0F);
         }), creatureView(4.5)));
+        // Sleeping through a storm by day: a thunderstorm that won't make a tornado rains on the
+        // bed. The player sleeps, the night is skipped, and the storms have blown over.
+        STEPS.add(new Step("storms_25_sleep_thunder", 170, m -> {
+            command(m, "storms clear");
+            command(m, "weather clear");
+            command(m, "time set 6000");
+            command(m, "gamerule advance_time true");
+            CHAT.clear();
+            onServer(m, level -> sleepSite(level, false));
+        }, atTick(40, m -> onServer(m, level -> trySleep(level, "day, thunderstorm overhead, no watch")),
+            atTick(165, m -> onServer(m, level -> logSleep(level, "after sleeping")), null))));
+        // A night's sleep cut short: a supercell that will make a tornado forms, the watch goes
+        // out and wakes the player, who can't sleep again until it ends.
+        STEPS.add(new Step("storms_25b_sleep_watch", 90, m -> {
+            command(m, "storms clear");
+            command(m, "time set 18000");
+            CHAT.clear();
+            onServer(m, level -> sleepSite(level, true));
+        }, atTick(10, m -> onServer(m, level -> trySleep(level, "night, no storm")),
+            atTick(20, m -> onServer(m, level -> tornadicStorm(level, 600.0)),
+                atTick(60, m -> onServer(m, level -> {
+                    logSleep(level, "after the watch went out");
+                    trySleep(level, "night, tornado watch");
+                }), atTick(85, m -> logChat("watch"), null))))));
+        // A tornado touches down nearby: the warning goes out at once, and ends when it is gone.
+        STEPS.add(new Step("storms_25c_warning", 80, m -> CHAT.clear(), atTick(5, m -> onServer(m, level -> {
+            ServerPlayer player = level.getServer().getPlayerList().getPlayers().get(0);
+            StormManager.get(level).createTornado(player.getX() + 500.0, player.getZ(), Math.PI, EnhancedFujita.EF2);
+            LOG.info("[autotest] alerts right after touchdown: {}", TornadoAlerts.outlook(player).alert());
+            trySleep(level, "night, tornado warning");
+        }), atTick(40, m -> command(m, "storms clear"), atTick(75, m -> {
+            logChat("warning");
+            command(m, "gamerule advance_time false");
+            onServer(m, level -> level.getServer().getPlayerList().getPlayers().get(0).setGameMode(GameType.SPECTATOR));
+        }, null)))));
         if (System.getenv("STORMS_AUTOTEST_STORM_ONLY") != null) {
             STEPS.removeIf(st -> st.name().compareTo("storms_10") >= 0);
             LOG.info("[autotest] storm-only run: skipping the steps after the tornado");
@@ -2671,6 +2716,182 @@ public final class AutoTest {
         }
         stepIndex = 0;
         stepTick = 0;
+    }
+
+    /** System chat messages the client received, for the alert tests. */
+    private static final List<String> CHAT = java.util.Collections.synchronizedList(new ArrayList<>());
+    private static BlockPos bed;
+    private static BlockPos tunnel;
+    private static net.minecraft.world.entity.animal.cow.Cow cowUnder;
+    private static net.minecraft.world.entity.animal.cow.Cow cowAbove;
+    private static Vec3 cowUnderStart;
+    private static Vec3 cowAboveStart;
+    private static Vec3 playerUnderStart;
+
+    @SubscribeEvent
+    public static void onChat(net.neoforged.neoforge.client.event.ClientChatReceivedEvent event) {
+        if (ENABLED && event.isSystem()) {
+            CHAT.add(event.getMessage().getString());
+        }
+    }
+
+    private static void logChat(String what) {
+        synchronized (CHAT) {
+            LOG.info("[autotest] chat during the {} test: {}", what, CHAT.isEmpty() ? "(none)" : String.join(" | ", CHAT));
+        }
+    }
+
+    /**
+     * A bed on open ground beside the player, who stands at it in survival. With {@code night}
+     * nothing else; otherwise a mature supercell that won't make a tornado rains on it.
+     */
+    private static void sleepSite(ServerLevel level, boolean night) {
+        ServerPlayer player = level.getServer().getPlayerList().getPlayers().get(0);
+        BlockPos at = level.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, BlockPos.containing(player.getX() + 6, 0, player.getZ()));
+        for (int dx = -1; dx <= 2; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                level.setBlock(at.offset(dx, -1, dz), Blocks.STONE.defaultBlockState(), Block.UPDATE_ALL);
+                for (int dy = 0; dy <= 2; dy++) {
+                    level.setBlock(at.offset(dx, dy, dz), Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
+                }
+            }
+        }
+        bed = at;
+        BlockState foot = Blocks.RED_BED.defaultBlockState().setValue(BedBlock.FACING, Direction.EAST);
+        level.setBlock(at, foot, Block.UPDATE_ALL);
+        level.setBlock(at.east(), foot.setValue(BedBlock.PART, BedPart.HEAD), Block.UPDATE_ALL);
+        player.setGameMode(GameType.SURVIVAL);
+        player.getAbilities().invulnerable = true;
+        player.onUpdateAbilities();
+        player.teleportTo(at.getX() + 0.5, at.getY(), at.getZ() - 0.5);
+        if (night) {
+            return;
+        }
+        StormManager manager = StormManager.get(level);
+        StormState s = manager.createStorm(at.getX(), at.getZ(), manager.prevailingHeading());
+        s.tornadic = false;
+        s.phase = StormPhase.MATURE;
+        s.phaseTicks = 0;
+        s.phaseDuration = 20000;
+        s.intensity = 0.95;
+        // Put its heaviest rain over the bed.
+        double bestRain = -1;
+        double bx = s.x;
+        double bz = s.z;
+        for (int dx = -240; dx <= 240; dx += 8) {
+            for (int dz = -240; dz <= 240; dz += 8) {
+                s.x = at.getX() + dx;
+                s.z = at.getZ() + dz;
+                double r = s.rainAt(at.getX() + 0.5, at.getZ() + 0.5);
+                if (r > bestRain) {
+                    bestRain = r;
+                    bx = s.x;
+                    bz = s.z;
+                }
+            }
+        }
+        s.x = bx;
+        s.z = bz;
+        s.vx *= 0.05;
+        s.vz *= 0.05;
+        LOG.info("[autotest] sleep site: bed at {}, storm {} tornadic={} rain on the bed {}", at, s.id, s.tornadic, String.format("%.2f", bestRain));
+    }
+
+    private static void tornadicStorm(ServerLevel level, double distance) {
+        ServerPlayer player = level.getServer().getPlayerList().getPlayers().get(0);
+        StormManager manager = StormManager.get(level);
+        StormState s = manager.createStorm(player.getX() - distance, player.getZ(), 0.0);
+        s.tornadic = true;
+        // Not mature yet: no tornado in this test, only the watch.
+        s.phaseDuration = 100000;
+        LOG.info("[autotest] tornadic supercell {} formed {} blocks west of the player", s.id, (int) distance);
+    }
+
+    private static void trySleep(ServerLevel level, String when) {
+        ServerPlayer player = level.getServer().getPlayerList().getPlayers().get(0);
+        var result = player.startSleepInBed(bed);
+        LOG.info("[autotest] sleep ({}): stormy={} alert={} dark={} -> {}", when,
+            LocalPrecipitation.isStormyAt(level, player.blockPosition()), TornadoAlerts.outlook(player).alert(), level.isDarkOutside(),
+            result.map(problem -> "refused: " + (problem.message() == null ? "(no message)" : problem.message().getString()), ok -> "asleep"));
+    }
+
+    private static void logSleep(ServerLevel level, String when) {
+        ServerPlayer player = level.getServer().getPlayerList().getPlayers().get(0);
+        LOG.info("[autotest] sleep, {}: sleeping={} clock={} storms left={} alert={}", when, player.isSleeping(),
+            level.getDefaultClockTime(), StormManager.get(level).storms().size(), TornadoAlerts.outlook(player).alert());
+    }
+
+    /** The sealed tunnel, the cows and the player, beside a tornado (one touches down if there is none). */
+    private static void buildUndergroundTest(ServerLevel level) {
+        ServerPlayer player = level.getServer().getPlayerList().getPlayers().get(0);
+        TornadoState t = serverTornado(level);
+        if (t == null) {
+            StormManager.get(level).createTornado(player.getX() + 60.0, player.getZ(), Math.PI, EnhancedFujita.EF3);
+            t = serverTornado(level);
+        }
+        double speed = Math.max(1e-3, Math.hypot(t.vx, t.vz));
+        double fx = t.vx / speed;
+        double fz = t.vz / speed;
+        double out = t.coreRadius * 2.0 + 8.0;
+        BlockPos site = BlockPos.containing(t.x - fz * out + fx * 6.0, 0, t.z + fx * out + fz * 6.0);
+        level.getChunkAt(site);
+        int g = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, site.getX(), site.getZ());
+        tunnel = new BlockPos(site.getX(), g - 16, site.getZ());
+        for (int dx = -7; dx <= 7; dx++) {
+            for (int dz = -2; dz <= 2; dz++) {
+                for (int dy = -1; dy <= 3; dy++) {
+                    boolean inside = Math.abs(dx) <= 6 && Math.abs(dz) <= 1 && dy >= 0 && dy <= 2;
+                    level.setBlock(tunnel.offset(dx, dy, dz), inside ? Blocks.AIR.defaultBlockState() : Blocks.STONE.defaultBlockState(), Block.UPDATE_ALL);
+                }
+            }
+        }
+        // A shallow passage three blocks in from the bottom of a shaft, out of sight of the sky.
+        BlockPos shaft = new BlockPos(site.getX() + 12, g, site.getZ() + 8);
+        for (int dy = -5; dy <= 3; dy++) {
+            level.setBlock(shaft.offset(0, dy, 0), Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
+        }
+        for (int i = 1; i <= 3; i++) {
+            level.setBlock(shaft.offset(i, -5, 0), Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
+            level.setBlock(shaft.offset(i, -4, 0), Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
+        }
+        cowUnder = EntityType.COW.create(level, EntitySpawnReason.COMMAND);
+        cowAbove = EntityType.COW.create(level, EntitySpawnReason.COMMAND);
+        cowUnder.snapTo(tunnel.getX() - 3.5, tunnel.getY(), tunnel.getZ() + 0.5);
+        cowAbove.snapTo(site.getX() + 0.5, g, site.getZ() + 0.5);
+        cowUnder.setPersistenceRequired();
+        cowAbove.setPersistenceRequired();
+        level.addFreshEntity(cowUnder);
+        level.addFreshEntity(cowAbove);
+        cowUnderStart = cowUnder.position();
+        cowAboveStart = cowAbove.position();
+        player.setGameMode(GameType.SURVIVAL);
+        player.getAbilities().invulnerable = true;
+        player.getAbilities().flying = false;
+        player.onUpdateAbilities();
+        player.teleportTo(tunnel.getX() + 3.5, tunnel.getY(), tunnel.getZ() + 0.5);
+        player.setDeltaMovement(Vec3.ZERO);
+        playerUnderStart = new Vec3(tunnel.getX() + 3.5, tunnel.getY(), tunnel.getZ() + 0.5);
+        StormManager manager = StormManager.get(level);
+        LOG.info("[autotest] underground test: tunnel at {} ({} below the surface), wind there {} m/s and above it {} m/s",
+            tunnel, g - tunnel.getY(), Math.round(manager.windSpeedAt(tunnel.getX(), tunnel.getY() + 1, tunnel.getZ())),
+            Math.round(manager.windSpeedAt(site.getX(), g + 1, site.getZ())));
+        LOG.info("[autotest] sky exposure: tunnel {} surface {} passage end (3 in from the shaft) {} shaft bottom {}",
+            String.format("%.2f", SkyExposure.at(level, tunnel.getX(), tunnel.getY() + 1, tunnel.getZ())),
+            String.format("%.2f", SkyExposure.at(level, site.getX(), g + 1, site.getZ())),
+            String.format("%.2f", SkyExposure.at(level, shaft.getX() + 3, shaft.getY() - 4, shaft.getZ())),
+            String.format("%.2f", SkyExposure.at(level, shaft.getX(), shaft.getY() - 4, shaft.getZ())));
+    }
+
+    private static void checkUndergroundTest(ServerLevel level) {
+        ServerPlayer player = level.getServer().getPlayerList().getPlayers().get(0);
+        if (cowUnder == null) {
+            return;
+        }
+        LOG.info("[autotest] underground test, 3 s: cow in the tunnel moved {} (alive={}), player in the tunnel moved {}, cow on the surface moved {}",
+            String.format("%.1f", cowUnder.position().distanceTo(cowUnderStart)), cowUnder.isAlive(),
+            String.format("%.1f", player.position().distanceTo(playerUnderStart)),
+            String.format("%.1f", cowAbove.position().distanceTo(cowAboveStart)));
+        player.setGameMode(GameType.SPECTATOR);
     }
 
     /** Clears every particle and lets the storm emitters build them up again from nothing. */

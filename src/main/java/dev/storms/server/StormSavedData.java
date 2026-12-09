@@ -74,6 +74,7 @@ public final class StormSavedData extends SavedData {
         t.putInt("age", s.age);
         t.putInt("cooldown", s.tornadoCooldown);
         t.putInt("tornado_count", s.tornadoCount);
+        t.putBoolean("tornadic", s.tornadic);
         if (s.tornado != null) {
             TornadoState o = s.tornado;
             CompoundTag k = new CompoundTag();
@@ -122,6 +123,8 @@ public final class StormSavedData extends SavedData {
         s.age = t.getIntOr("age", 0);
         s.tornadoCooldown = t.getIntOr("cooldown", 0);
         s.tornadoCount = t.getIntOr("tornado_count", 0);
+        // Supercells saved before storms were told apart could all make tornadoes.
+        s.tornadic = t.getBooleanOr("tornadic", s.kind.rotates());
         t.getCompound("tornado").ifPresent(k -> {
             TornadoState o = new TornadoState();
             o.id = k.getIntOr("id", 0);

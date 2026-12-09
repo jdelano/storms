@@ -2,6 +2,7 @@ package dev.storms.client;
 
 import dev.storms.StormsConfig;
 import dev.storms.physics.Noise;
+import dev.storms.server.SkyExposure;
 import dev.storms.sim.StormState;
 import dev.storms.sim.TornadoState;
 import dev.storms.sim.WindField;
@@ -13,6 +14,7 @@ import net.minecraft.client.renderer.fog.FogData;
 import net.minecraft.client.renderer.state.level.LevelRenderState;
 import net.minecraft.core.BlockPos;
 import net.minecraft.util.ARGB;
+import net.minecraft.util.Mth;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.biome.Biome;
@@ -73,6 +75,8 @@ public final class LocalWeather {
     /** How far outside a controlled chunk its weather still reaches the camera, in blocks. */
     private static final double CONTROL_REACH = 10.0;
     private static double windSpeed;
+    /** 0..1 how much of the wind reaches the camera from the open sky. */
+    private static double windOpen = 1.0;
     private static double dust;
     private static double rumble;
     private static double shake;
@@ -263,7 +267,10 @@ public final class LocalWeather {
 
         if (!ClientStormManager.storms().isEmpty()) {
             FIELD.sample(ClientStormManager.storms(), cam.x, cam.y, cam.z, WIND);
-            windSpeed = Math.sqrt(WIND[0] * WIND[0] + WIND[1] * WIND[1] + WIND[2] * WIND[2]);
+            // Out of the wind's reach underground it is heard and felt as little as it pushes.
+            double open = SkyExposure.at(level, Mth.floor(cam.x), Mth.floor(cam.y), Mth.floor(cam.z));
+            windOpen += (open - windOpen) * 0.1;
+            windSpeed = windOpen * Math.sqrt(WIND[0] * WIND[0] + WIND[1] * WIND[1] + WIND[2] * WIND[2]);
         } else {
             windSpeed *= 0.9;
             WIND[0] *= 0.9;

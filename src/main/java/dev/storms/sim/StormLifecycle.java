@@ -49,6 +49,8 @@ public final class StormLifecycle {
     }
 
     private static final double DT = 0.05;
+    /** Mean wait, in ticks, for a mature tornadic supercell to put down a tornado. */
+    public static final double TORNADOGENESIS_TICKS = 1500.0;
 
     // ------------------------------------------------------------------------------------------
     // Creation
@@ -77,6 +79,8 @@ public final class StormLifecycle {
         s.phaseDuration = scaled(600 + r.nextInt(600), cfg.lifetimeMultiplier());
         s.intensity = 0.05;
         s.tornadoCooldown = 300 + r.nextInt(900);
+        // Whether it will make tornadoes is settled now, so a watch can go out as it forms.
+        s.tornadic = cfg.tornadoChance() > 0.0 && r.nextDouble() < cfg.tornadoChance();
         return s;
     }
 
@@ -425,11 +429,10 @@ public final class StormLifecycle {
                         + 0.5 * (1.0 - MATURE_HURRICANE_LOW) * Noise.smooth(s.seed + 11, s.age / 900.0), MATURE_HURRICANE_LOW, 1.0);
                     case SUPERCELL -> Noise.clamp(0.9 + 0.1 * Noise.smooth(s.seed + 11, s.age / 400.0), 0.0, 1.0);
                 };
-                if (s.kind.rotates() && s.tornado == null && s.tornadoCooldown <= 0 && cfg.tornadoChance() > 0) {
-                    // Spread the configured chance over roughly the first 2.5 minutes of maturity,
-                    // so a storm usually produces at most one or two tornadoes.
-                    double perTick = cfg.tornadoChance() / 3000.0;
-                    if (r.nextDouble() < perTick) {
+                if (s.kind.rotates() && s.tornadic && s.tornado == null && s.tornadoCooldown <= 0) {
+                    // A tornadic supercell puts one down in its first minute or two of maturity,
+                    // almost always before it weakens, and may cycle and make another after it.
+                    if (r.nextDouble() < 1.0 / TORNADOGENESIS_TICKS) {
                         TornadoState t = spawnTornado(s, ids.next(), rollRating(env), env);
                         events.accept(new Event(EventType.TORNADO_FORMED, s, t));
                     }

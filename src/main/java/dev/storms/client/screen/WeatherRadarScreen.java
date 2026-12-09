@@ -12,6 +12,7 @@ import dev.storms.server.StormManager;
 import dev.storms.sim.Radar;
 import dev.storms.sim.StormPhase;
 import dev.storms.sim.StormState;
+import dev.storms.sim.TornadoOutlook;
 import dev.storms.sim.TornadoState;
 import dev.storms.weather.ChunkWeather;
 import dev.storms.weather.WeatherMode;
@@ -181,6 +182,9 @@ public class WeatherRadarScreen extends Screen {
     private double range() {
         return RANGES[rangeIndex];
     }
+
+    /** Ring around a storm under a tornado watch. */
+    private static final int WATCH_YELLOW = 0xFFFFD020;
 
     private static int warningRange() {
         try {
@@ -425,7 +429,8 @@ public class WeatherRadarScreen extends Screen {
             // A tornado's mark stands in for its storm's when the two would overlap.
             boolean marked = t != null && Math.hypot(texX(t.x) - sx, texY(t.z) - sy) < 16.0;
             if (!marked) {
-                circle(sx, sy, 6.0, 0xFFFFFFFF);
+                // A storm under a tornado watch is ringed in yellow.
+                circle(sx, sy, 6.0, TornadoOutlook.watched(s) ? WATCH_YELLOW : 0xFFFFFFFF);
                 circle(sx, sy, 7.0, 0xFF000000);
             }
             String id = String.valueOf(s.id);
@@ -574,6 +579,15 @@ public class WeatherRadarScreen extends Screen {
                 (int) Math.hypot(t.x - rx, t.z - rz), Component.translatable("storms.compass." + StormManager.compass(t.x - rx, t.z - rz)))
                 .withStyle(ChatFormatting.BOLD);
             graphics.centeredText(font, text, x + WIDTH / 2, y + 6, 0xFFFFFFFF);
+            return;
+        }
+        TornadoOutlook.Outlook watch = TornadoOutlook.at(ClientStormManager.storms(), rx, rz);
+        if (watch.alert() == TornadoOutlook.Alert.WATCH && watch.storm() != null) {
+            StormState s = watch.storm();
+            graphics.fill(x + 3, y + 3, x + WIDTH - 3, y + 16, 0xFFE0B000);
+            Component text = Component.translatable("gui.storms.radar.watch", s.id, (int) watch.distance(),
+                Component.translatable("storms.compass." + StormManager.compass(s.x - rx, s.z - rz))).withStyle(ChatFormatting.BOLD);
+            graphics.centeredText(font, text, x + WIDTH / 2, y + 6, 0xFF201800);
             return;
         }
         graphics.text(font, title, x + 8, y + 6, LABEL, false);
@@ -754,6 +768,9 @@ public class WeatherRadarScreen extends Screen {
                 ? Component.translatable("gui.storms.radar.danger.funnel")
                 : Component.translatable("gui.storms.radar.danger.tornado", rating.name(), (int) Math.round(t.peakGroundWind() * MS_TO_MPH));
             color = 0xFFC01818;
+        } else if (TornadoOutlook.watched(s)) {
+            danger = Component.translatable("gui.storms.radar.danger.watch");
+            color = 0xFFB07800;
         } else if (hailCore(s) > 0.3) {
             danger = Component.translatable("gui.storms.radar.danger.hail");
             color = 0xFF1C7A1C;

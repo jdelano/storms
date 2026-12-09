@@ -44,6 +44,7 @@ public record StormSyncPayload(List<StormState> storms) implements CustomPacketP
             buf.writeFloat((float) s.maxWind);
             buf.writeByte(s.phase.ordinal());
             buf.writeVarInt(s.age);
+            buf.writeBoolean(s.tornadic);
             TornadoState t = s.tornado;
             buf.writeBoolean(t != null);
             if (t != null) {
@@ -90,6 +91,7 @@ public record StormSyncPayload(List<StormState> storms) implements CustomPacketP
             s.maxWind = buf.readFloat();
             s.phase = StormPhase.byId(buf.readByte());
             s.age = buf.readVarInt();
+            s.tornadic = buf.readBoolean();
             if (buf.readBoolean()) {
                 TornadoState t = new TornadoState();
                 t.id = buf.readVarInt();

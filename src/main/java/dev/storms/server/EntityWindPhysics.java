@@ -34,7 +34,8 @@ import net.minecraft.world.phys.Vec3;
  * <p>Walls and roofs give shelter. A solid wall a few blocks upwind breaks the wind, and a roof
  * overhead keeps the updraft from lifting anyone into it, so a player sheltering indoors stays
  * put until the tornado tears the shelter away, instead of being dragged along against the walls
- * and sucked out through any gap.
+ * and sucked out through any gap. Away from the open sky the wind fades with the length of the
+ * way in ({@link SkyExposure}), and underground, out of its reach, there is none.
  *
  * <p>In a tornado's core the updraft takes hold ({@link FunnelRide}): a body is carried up the
  * funnel, circling the axis, and thrown out sideways near the top, to sail clear before it falls.
@@ -153,6 +154,14 @@ public final class EntityWindPhysics {
         Scratch s = SCRATCH.get();
         double cy = e.getY() + e.getBbHeight() * 0.5;
         TornadoState core = coreHolding(e, storms, cy, s);
+        double open = -1.0;
+        if (core != null) {
+            open = SkyExposure.of(e);
+            s.grip *= open;
+            if (s.grip <= 0.0) {
+                core = null;
+            }
+        }
         if (core != null && FunnelRide.atTop(cy - core.groundY, core.height()) && s.grip > 0.5) {
             return throwOut(e, core, integrator, gameTime, s);
         }
@@ -161,8 +170,18 @@ public final class EntityWindPhysics {
         if (speed < MIN_WIND && core == null) {
             return null;
         }
+        if (open < 0.0) {
+            open = SkyExposure.of(e);
+        }
+        if (open <= 0.0) {
+            // Underground or shut in: no path from the open sky lets the wind in.
+            return null;
+        }
         WindField.addTurbulence(e.getUUID().getLeastSignificantBits(), gameTime / 20.0, 0.24, s.wind);
         shelter(e, s.wind, s.pos);
+        s.wind[0] *= open;
+        s.wind[1] *= open;
+        s.wind[2] *= open;
         speed = Math.sqrt(s.wind[0] * s.wind[0] + s.wind[1] * s.wind[1] + s.wind[2] * s.wind[2]);
         if (speed < MIN_WIND && core == null) {
             return null;

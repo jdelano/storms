@@ -218,6 +218,44 @@ public final class StormManager {
         sync(true);
     }
 
+    /** Removes every storm that isn't pinned, and returns how many went. */
+    public int clearUnpinned() {
+        int before = data.storms.size();
+        data.storms.removeIf(s -> !s.pinned);
+        int removed = before - data.storms.size();
+        if (removed > 0) {
+            data.setDirty();
+            sync(true);
+        }
+        return removed;
+    }
+
+    /** The storm with this ID, or null if there is none. */
+    public @Nullable StormState byId(int id) {
+        for (StormState s : data.storms) {
+            if (s.id == id) {
+                return s;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Pins a storm within {@code radius} blocks of (x, z) until it is unpinned (see
+     * {@link StormLifecycle#pin}).
+     */
+    public void pin(StormState s, double x, double z, int radius, @Nullable EnhancedFujita lowestRating) {
+        StormLifecycle.pin(s, x, z, radius, lowestRating, environment);
+        data.setDirty();
+    }
+
+    /** Releases a pinned storm, which carries on from where it is in its life. */
+    public void unpin(StormState s) {
+        StormLifecycle.unpin(s);
+        data.setDirty();
+        sync(true);
+    }
+
     public boolean remove(StormState storm) {
         boolean removed = data.storms.remove(storm);
         data.setDirty();
@@ -255,7 +293,8 @@ public final class StormManager {
         while (it.hasNext()) {
             StormState s = it.next();
             boolean alive = StormLifecycle.tick(s, environment, data::nextId, pendingEvents::add);
-            if (alive && !isObserved(s)) {
+            if (alive && !s.pinned && !isObserved(s)) {
+                // Far from everyone, it is forgotten: unless pinned, which keeps it until released.
                 s.unobservedTicks++;
                 alive = s.unobservedTicks < 1200;
             } else {
@@ -498,8 +537,22 @@ public final class StormManager {
         var random = level.getRandom();
         double chance = level.isThundering() ? cfg.spawnChanceThunder.get()
             : level.isRaining() ? cfg.spawnChanceRain.get() : cfg.spawnChanceClear.get();
-        int rainstorms = (int) data.storms.stream().filter(StormState::isRainstorm).count();
-        int hurricanes = (int) data.storms.stream().filter(StormState::isHurricane).count();
+        // Pinned storms are left out of every count: they take no natural storm's place.
+        int rainstorms = 0;
+        int hurricanes = 0;
+        int others = 0;
+        for (StormState s : data.storms) {
+            if (s.pinned) {
+                continue;
+            }
+            if (s.isRainstorm()) {
+                rainstorms++;
+            } else if (s.isHurricane()) {
+                hurricanes++;
+            } else {
+                others++;
+            }
+        }
         // Hurricanes are rarer still and come only to coasts and the open sea, one at a time. They
         // take no supercell's place either.
         if (cfg.naturalHurricanes.get() && hurricanes == 0
@@ -517,7 +570,7 @@ public final class StormManager {
                 spawnRainstormNear(target);
             }
         }
-        if (!cfg.naturalStorms.get() || data.storms.size() - rainstorms - hurricanes >= cfg.maxStormsPerDimension.get()) {
+        if (!cfg.naturalStorms.get() || others >= cfg.maxStormsPerDimension.get()) {
             return;
         }
         if (random.nextDouble() >= chance) {

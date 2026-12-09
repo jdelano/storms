@@ -26,9 +26,12 @@ public final class TornadoOutlook {
         public static final Outlook NONE = new Outlook(Alert.NONE, null, 0.0);
     }
 
-    /** Whether the storm puts the country around it under a watch: a tornadic supercell that is not yet weakening. */
+    /**
+     * Whether the storm puts the country around it under a watch: a tornadic supercell that is not
+     * yet weakening. A pinned storm never does; its tornadoes still raise warnings.
+     */
     public static boolean watched(StormState s) {
-        return s.kind.rotates() && s.tornadic && s.phase != StormPhase.DISSIPATING;
+        return s.kind.rotates() && s.tornadic && !s.pinned && s.phase != StormPhase.DISSIPATING;
     }
 
     /** The alert in effect at (x, z): the nearest tornado's warning, or else the nearest watched storm's watch. */

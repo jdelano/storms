@@ -45,6 +45,8 @@ public record StormSyncPayload(List<StormState> storms) implements CustomPacketP
             buf.writeByte(s.phase.ordinal());
             buf.writeVarInt(s.age);
             buf.writeBoolean(s.tornadic);
+            // Only so the radar agrees that a pinned storm is under no watch.
+            buf.writeBoolean(s.pinned);
             TornadoState t = s.tornado;
             buf.writeBoolean(t != null);
             if (t != null) {
@@ -92,6 +94,7 @@ public record StormSyncPayload(List<StormState> storms) implements CustomPacketP
             s.phase = StormPhase.byId(buf.readByte());
             s.age = buf.readVarInt();
             s.tornadic = buf.readBoolean();
+            s.pinned = buf.readBoolean();
             if (buf.readBoolean()) {
                 TornadoState t = new TornadoState();
                 t.id = buf.readVarInt();

@@ -75,12 +75,15 @@ public final class StormSleep {
         }
     }
 
-    /** The night (or the stormy day) was slept through: the storms of the evening are long gone. */
+    /**
+     * The night (or the stormy day) was slept through: the storms of the evening are long gone,
+     * except the pinned ones, which stay until released.
+     */
     private static void onSleepFinished(SleepFinishedTimeEvent event) {
         if (event.getLevel() instanceof ServerLevel level && StormManager.supportsStorms(level)) {
             StormManager manager = StormManager.existing(level);
             if (manager != null && !manager.storms().isEmpty()) {
-                manager.clear();
+                manager.clearUnpinned();
             }
         }
     }

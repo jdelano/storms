@@ -1,5 +1,6 @@
 package dev.storms.sim;
 
+import dev.storms.physics.EnhancedFujita;
 import dev.storms.physics.Noise;
 import dev.storms.physics.Vortex;
 import org.jspecify.annotations.Nullable;
@@ -57,6 +58,21 @@ public final class StormState {
      * land. Other kinds of storm don't use it.
      */
     public double maxWind;
+    /**
+     * Whether a command has pinned the storm: it stays within {@link #pinRadius} blocks of
+     * ({@link #anchorX}, {@link #anchorZ}) and never dies away until it is unpinned. Natural
+     * spawning doesn't count it, and it puts out no tornado watch.
+     */
+    public boolean pinned;
+    public double anchorX;
+    public double anchorZ;
+    /** How far, in blocks, a pinned storm may wander from its anchor (it may overshoot a little as it turns back). */
+    public int pinRadius;
+    /**
+     * For a pinned supercell, the weakest rating its tornadoes may have, or null for none. A
+     * supercell pinned with one makes tornadoes one after another.
+     */
+    public @Nullable EnhancedFujita lowestRating;
     /** Server-side counter for ticks without any player nearby. */
     public transient int unobservedTicks;
 
@@ -584,6 +600,11 @@ public final class StormState {
         tornadoCount = o.tornadoCount;
         tornadic = o.tornadic;
         maxWind = o.maxWind;
+        pinned = o.pinned;
+        anchorX = o.anchorX;
+        anchorZ = o.anchorZ;
+        pinRadius = o.pinRadius;
+        lowestRating = o.lowestRating;
         if (o.tornado == null) {
             tornado = null;
         } else {

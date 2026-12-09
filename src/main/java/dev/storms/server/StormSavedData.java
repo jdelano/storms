@@ -1,6 +1,7 @@
 package dev.storms.server;
 
 import dev.storms.Storms;
+import dev.storms.physics.EnhancedFujita;
 import dev.storms.sim.StormKind;
 import dev.storms.sim.StormPhase;
 import dev.storms.sim.StormState;
@@ -75,6 +76,15 @@ public final class StormSavedData extends SavedData {
         t.putInt("cooldown", s.tornadoCooldown);
         t.putInt("tornado_count", s.tornadoCount);
         t.putBoolean("tornadic", s.tornadic);
+        if (s.pinned) {
+            t.putBoolean("pinned", true);
+            t.putDouble("anchor_x", s.anchorX);
+            t.putDouble("anchor_z", s.anchorZ);
+            t.putInt("pin_radius", s.pinRadius);
+            if (s.lowestRating != null) {
+                t.putInt("lowest_rating", s.lowestRating.ordinal());
+            }
+        }
         if (s.tornado != null) {
             TornadoState o = s.tornado;
             CompoundTag k = new CompoundTag();
@@ -125,6 +135,13 @@ public final class StormSavedData extends SavedData {
         s.tornadoCount = t.getIntOr("tornado_count", 0);
         // Supercells saved before storms were told apart could all make tornadoes.
         s.tornadic = t.getBooleanOr("tornadic", s.kind.rotates());
+        // Storms saved before storms could be pinned aren't.
+        s.pinned = t.getBooleanOr("pinned", false);
+        s.anchorX = t.getDoubleOr("anchor_x", s.x);
+        s.anchorZ = t.getDoubleOr("anchor_z", s.z);
+        s.pinRadius = Math.max(0, t.getIntOr("pin_radius", 0));
+        int lowest = t.getIntOr("lowest_rating", -1);
+        s.lowestRating = s.pinned && lowest >= 0 && lowest <= 5 ? EnhancedFujita.byLevel(lowest) : null;
         t.getCompound("tornado").ifPresent(k -> {
             TornadoState o = new TornadoState();
             o.id = k.getIntOr("id", 0);

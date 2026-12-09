@@ -5,6 +5,7 @@ import dev.storms.physics.Noise;
 import dev.storms.physics.Vortex;
 import java.util.function.Consumer;
 import java.util.random.RandomGenerator;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Evolution of storms and tornadoes over time. Pure logic: the server supplies terrain height and
@@ -340,6 +341,19 @@ public final class StormLifecycle {
         return t;
     }
 
+    /** How long a storm of this kind stays at its height. */
+    private static int matureDuration(StormKind kind, RandomGenerator r, Settings cfg) {
+        // Blizzards rage for longer: up to a whole in-game day.
+        return switch (kind) {
+            case BLIZZARD -> scaled(9000 + r.nextInt(12000), cfg.lifetimeMultiplier());
+            case RAINSTORM -> scaled(3000 + r.nextInt(5000), cfg.lifetimeMultiplier());
+            case SANDSTORM -> scaled(2400 + r.nextInt(3600), cfg.lifetimeMultiplier());
+            // A hurricane lasts as long as the sea feeds it: landfall cuts it short.
+            case HURRICANE -> scaled(9000 + r.nextInt(9000), cfg.lifetimeMultiplier());
+            case SUPERCELL -> scaled(4200 + r.nextInt(6000), cfg.lifetimeMultiplier());
+        };
+    }
+
     private static int matureDuration(int ef, RandomGenerator r, double mult) {
         int[] lo = {700, 1000, 1500, 2400, 3200, 3800};
         int[] hi = {1300, 1900, 3000, 4200, 6000, 7200};
@@ -373,6 +387,9 @@ public final class StormLifecycle {
         double nvz = s.vx * sn + s.vz * c;
         s.vx = nvx;
         s.vz = nvz;
+        if (s.pinned) {
+            holdNearAnchor(s);
+        }
         s.x += s.vx * DT;
         s.z += s.vz * DT;
 
@@ -387,8 +404,9 @@ public final class StormLifecycle {
                 case SUPERCELL -> targetCloudBase(ground, rnd);
             };
             s.cloudBaseY += (target - s.cloudBaseY) * 0.05;
-            if (s.isHurricane() && !env.overWater(s.x, s.z)) {
-                // Landfall: away from the warm sea that feeds it, the hurricane runs down.
+            if (s.isHurricane() && !s.pinned && !env.overWater(s.x, s.z)) {
+                // Landfall: away from the warm sea that feeds it, the hurricane runs down. A
+                // pinned one keeps its strength.
                 s.maxWind = Math.max(15.0, s.maxWind * LANDFALL_DECAY);
                 if (s.maxWind < REMNANT_WIND && s.phase == StormPhase.MATURE) {
                     s.phase = StormPhase.DISSIPATING;
@@ -405,15 +423,7 @@ public final class StormLifecycle {
                 if (p >= 1.0) {
                     s.phase = StormPhase.MATURE;
                     s.phaseTicks = 0;
-                    // Blizzards rage for longer: up to a whole in-game day.
-                    s.phaseDuration = switch (s.kind) {
-                        case BLIZZARD -> scaled(9000 + r.nextInt(12000), cfg.lifetimeMultiplier());
-                        case RAINSTORM -> scaled(3000 + r.nextInt(5000), cfg.lifetimeMultiplier());
-                        case SANDSTORM -> scaled(2400 + r.nextInt(3600), cfg.lifetimeMultiplier());
-                        // A hurricane lasts as long as the sea feeds it: landfall cuts it short.
-                        case HURRICANE -> scaled(9000 + r.nextInt(9000), cfg.lifetimeMultiplier());
-                        case SUPERCELL -> scaled(4200 + r.nextInt(6000), cfg.lifetimeMultiplier());
-                    };
+                    s.phaseDuration = matureDuration(s.kind, r, cfg);
                 }
             }
             case MATURE -> {
@@ -429,15 +439,22 @@ public final class StormLifecycle {
                         + 0.5 * (1.0 - MATURE_HURRICANE_LOW) * Noise.smooth(s.seed + 11, s.age / 900.0), MATURE_HURRICANE_LOW, 1.0);
                     case SUPERCELL -> Noise.clamp(0.9 + 0.1 * Noise.smooth(s.seed + 11, s.age / 400.0), 0.0, 1.0);
                 };
-                if (s.kind.rotates() && s.tornadic && s.tornado == null && s.tornadoCooldown <= 0) {
+                if (s.kind.rotates() && s.tornado == null && s.tornadoCooldown <= 0) {
                     // A tornadic supercell puts one down in its first minute or two of maturity,
                     // almost always before it weakens, and may cycle and make another after it.
-                    if (r.nextDouble() < 1.0 / TORNADOGENESIS_TICKS) {
-                        TornadoState t = spawnTornado(s, ids.next(), rollRating(env), env);
+                    // A pinned one asked for tornadoes puts one down as soon as it can.
+                    boolean forms = makesTornadoesOnDemand(s) ? cfg.tornadoChance() > 0.0
+                        : s.tornadic && r.nextDouble() < 1.0 / TORNADOGENESIS_TICKS;
+                    if (forms) {
+                        TornadoState t = spawnTornado(s, ids.next(), rollRating(s, env), env);
                         events.accept(new Event(EventType.TORNADO_FORMED, s, t));
                     }
                 }
-                if (p >= 1.0) {
+                if (p >= 1.0 && s.pinned) {
+                    // A pinned storm never weakens: it starts over on another spell at its height.
+                    s.phaseTicks = 0;
+                    s.phaseDuration = matureDuration(s.kind, r, cfg);
+                } else if (p >= 1.0) {
                     s.phase = StormPhase.DISSIPATING;
                     s.phaseTicks = 0;
                     s.phaseDuration = scaled(900 + r.nextInt(900), cfg.lifetimeMultiplier());
@@ -568,6 +585,97 @@ public final class StormLifecycle {
         }
         t.syncVortex();
         return true;
+    }
+
+    // ------------------------------------------------------------------------------------------
+    // Pinned storms
+
+    /**
+     * The radius, in blocks, of the turn a pinned storm makes back toward its anchor once it has
+     * strayed past its pin radius. It decides how far the storm overshoots: never more than about
+     * twice this.
+     */
+    static final double PIN_TURN_RADIUS = 14.0;
+    /** A pinned storm outside its radius turns until it heads within this angle of its anchor (radians). */
+    static final double PIN_AIM = Math.toRadians(30.0);
+    /** The longest wait, in ticks, before a newly pinned supercell with a lowest rating puts down its first tornado. */
+    static final int PIN_FIRST_TORNADO = 1200;
+
+    /**
+     * Pins a storm within {@code radius} blocks of (x, z) until {@link #unpin}: it turns back
+     * whenever it strays further, never dies away, and a hurricane keeps its strength over land.
+     * With a radius of 0 it stands still on the anchor. A supercell given a {@code lowestRating}
+     * makes tornadoes of at least that rating one after another (none if tornadoChance is 0).
+     */
+    public static void pin(StormState s, double x, double z, int radius, @Nullable EnhancedFujita lowestRating, Environment env) {
+        s.pinned = true;
+        s.anchorX = x;
+        s.anchorZ = z;
+        s.pinRadius = Math.max(0, radius);
+        s.lowestRating = s.kind == StormKind.SUPERCELL ? lowestRating : null;
+        if (s.lowestRating != null) {
+            s.tornadic = env.settings().tornadoChance() > 0.0;
+            // Several pinned at once don't all touch down together.
+            s.tornadoCooldown = env.random().nextInt(PIN_FIRST_TORNADO + 1);
+        }
+        holdNearAnchor(s);
+    }
+
+    /** Releases a pinned storm: it moves on as it is going and lives out the rest of its life as any other storm would. */
+    public static void unpin(StormState s) {
+        s.pinned = false;
+        s.lowestRating = null;
+    }
+
+    /** Whether a storm is a pinned supercell asked for tornadoes: it makes them one after another, skipping the chance roll. */
+    static boolean makesTornadoesOnDemand(StormState s) {
+        return s.pinned && s.lowestRating != null && s.kind.rotates();
+    }
+
+    /**
+     * Keeps a pinned storm near its anchor. Inside its radius it goes its own way. Once beyond it,
+     * unless it is already heading in toward the anchor, its course turns smoothly back toward
+     * the anchor at the same speed, no tighter than a circle {@link #PIN_TURN_RADIUS} blocks
+     * across. With a radius of 0 it stays on the anchor and doesn't move.
+     */
+    static void holdNearAnchor(StormState s) {
+        if (s.pinRadius <= 0) {
+            s.x = s.anchorX;
+            s.z = s.anchorZ;
+            s.vx = 0.0;
+            s.vz = 0.0;
+            return;
+        }
+        double dx = s.anchorX - s.x;
+        double dz = s.anchorZ - s.z;
+        double d2 = dx * dx + dz * dz;
+        double speed = s.speed();
+        if (d2 <= (double) s.pinRadius * s.pinRadius || speed < 1e-9) {
+            return;
+        }
+        double have = Math.atan2(s.vz, s.vx);
+        double off = Math.atan2(dz, dx) - have;
+        off = Math.atan2(Math.sin(off), Math.cos(off));
+        if (Math.abs(off) <= PIN_AIM) {
+            return;
+        }
+        double most = speed * DT / PIN_TURN_RADIUS;
+        double turn = Math.copySign(Math.min(most, Math.abs(off) - PIN_AIM), off);
+        s.vx = Math.cos(have + turn) * speed;
+        s.vz = Math.sin(have + turn) * speed;
+    }
+
+    /**
+     * A tornado rating for a storm's next tornado: drawn from the configured weights, then raised
+     * to the storm's lowest rating if it has one, but never above maxEF.
+     */
+    public static EnhancedFujita rollRating(StormState s, Environment env) {
+        EnhancedFujita roll = rollRating(env);
+        if (s.lowestRating == null || roll.ordinal() >= s.lowestRating.ordinal()) {
+            return roll;
+        }
+        int max = Math.max(0, Math.min(5, env.settings().maxEF()));
+        return EnhancedFujita.byLevel(Math.min(max, s.lowestRating.ordinal()));
     }
 
     /** Supplies unique ids for new tornadoes. */

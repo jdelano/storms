@@ -2,10 +2,16 @@ package dev.storms.command;
 
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.DoubleArgumentType;
+import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
+import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import com.mojang.brigadier.exceptions.DynamicCommandExceptionType;
 import com.mojang.brigadier.exceptions.SimpleCommandExceptionType;
+import com.mojang.brigadier.suggestion.SuggestionProvider;
+import com.mojang.brigadier.suggestion.Suggestions;
+import com.mojang.brigadier.suggestion.SuggestionsBuilder;
 import dev.storms.physics.EnhancedFujita;
 import dev.storms.server.FloodManager;
 import dev.storms.server.QuakeManager;
@@ -16,6 +22,7 @@ import dev.storms.sim.StormState;
 import dev.storms.sim.TornadoState;
 import dev.storms.sim.Tsunami;
 import java.util.Locale;
+import java.util.concurrent.CompletableFuture;
 import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
@@ -34,6 +41,11 @@ import net.minecraft.world.phys.Vec3;
  * /storms rainstorm [location]                    start an ordinary rain storm (default: just upwind, heading your way)
  * /storms sandstorm [location]                    start a sand storm (default: a few hundred blocks off, heading your way)
  * /storms hurricane [1..5|random] [location]      start a hurricane (default: out to sea, or south-east, heading your way)
+ * /storms supercell &lt;location&gt; pinned &lt;radius&gt; [lowestRating]
+ * /storms hurricane &lt;category&gt; &lt;location&gt; pinned &lt;radius&gt;
+ * /storms blizzard|rainstorm|sandstorm &lt;location&gt; pinned &lt;radius&gt;
+ *                                                 a storm that stays within radius blocks of location until unpinned
+ * /storms unpin &lt;id&gt;                              release a pinned storm
  * /storms earthquake &lt;magnitude&gt; [location]      an earthquake, 1.0 to 10.0 (default: just in front of you, its fault across your view)
  * /storms tsunami [height] [location]             send a tsunami ashore (default: 8 blocks high, from out to sea)
  * /storms wind                                    the wind where you stand, and which way storms are moving today
@@ -42,6 +54,7 @@ import net.minecraft.world.phys.Vec3;
  * /storms dissipate                               make every tornado rope out
  * /storms clear                                   remove all storms immediately
  * </pre>
+ * The commands that start a storm return its ID.
  */
 public final class StormsCommand {
     private static final SimpleCommandExceptionType NO_STORMS = new SimpleCommandExceptionType(Component.translatable("storms.command.no_storms"));
@@ -49,6 +62,16 @@ public final class StormsCommand {
     private static final SimpleCommandExceptionType BAD_RATING = new SimpleCommandExceptionType(Component.translatable("storms.command.bad_rating"));
     private static final SimpleCommandExceptionType BAD_CATEGORY = new SimpleCommandExceptionType(Component.translatable("storms.command.bad_category"));
     private static final SimpleCommandExceptionType NO_SEA = new SimpleCommandExceptionType(Component.translatable("storms.command.no_sea"));
+    private static final DynamicCommandExceptionType NO_SUCH_STORM = new DynamicCommandExceptionType(
+        id -> Component.translatable("storms.command.no_such_storm", id));
+    private static final DynamicCommandExceptionType NOT_PINNED = new DynamicCommandExceptionType(
+        id -> Component.translatable("storms.command.not_pinned", id));
+    /** The furthest a pinned storm may be allowed to wander from where it was placed, in blocks. */
+    private static final int MAX_PIN_RADIUS = 1000;
+    /** Not pinned. */
+    private static final int UNPINNED = -1;
+    private static final SuggestionProvider<CommandSourceStack> RATINGS =
+        (c, b) -> SharedSuggestionProvider.suggest(new String[]{"EF0", "EF1", "EF2", "EF3", "EF4", "EF5", "random"}, b);
 
     private StormsCommand() {
     }
@@ -62,38 +85,55 @@ public final class StormsCommand {
                 .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
                 .executes(c -> tornado(c, null, null))
                 .then(Commands.argument("rating", StringArgumentType.word())
-                    .suggests((c, b) -> SharedSuggestionProvider.suggest(new String[]{"EF0", "EF1", "EF2", "EF3", "EF4", "EF5", "random"}, b))
+                    .suggests(RATINGS)
                     .executes(c -> tornado(c, StringArgumentType.getString(c, "rating"), null))
                     .then(Commands.argument("location", Vec3Argument.vec3())
                         .executes(c -> tornado(c, StringArgumentType.getString(c, "rating"), Vec3Argument.getVec3(c, "location"))))))
             .then(Commands.literal("supercell")
                 .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
-                .executes(c -> supercell(c, null))
+                .executes(c -> supercell(c, null, UNPINNED, null))
                 .then(Commands.argument("location", Vec3Argument.vec3())
-                    .executes(c -> supercell(c, Vec3Argument.getVec3(c, "location")))))
+                    .executes(c -> supercell(c, Vec3Argument.getVec3(c, "location"), UNPINNED, null))
+                    .then(Commands.literal("pinned")
+                        .then(Commands.argument("radius", IntegerArgumentType.integer(0, MAX_PIN_RADIUS))
+                            .executes(c -> supercell(c, Vec3Argument.getVec3(c, "location"), IntegerArgumentType.getInteger(c, "radius"), null))
+                            .then(Commands.argument("lowestRating", StringArgumentType.word())
+                                .suggests(RATINGS)
+                                .executes(c -> supercell(c, Vec3Argument.getVec3(c, "location"), IntegerArgumentType.getInteger(c, "radius"),
+                                    StringArgumentType.getString(c, "lowestRating"))))))))
             .then(Commands.literal("blizzard")
                 .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
-                .executes(c -> blizzard(c, null))
+                .executes(c -> blizzard(c, null, UNPINNED))
                 .then(Commands.argument("location", Vec3Argument.vec3())
-                    .executes(c -> blizzard(c, Vec3Argument.getVec3(c, "location")))))
+                    .executes(c -> blizzard(c, Vec3Argument.getVec3(c, "location"), UNPINNED))
+                    .then(pinned((c, radius) -> blizzard(c, Vec3Argument.getVec3(c, "location"), radius)))))
             .then(Commands.literal("rainstorm")
                 .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
-                .executes(c -> rainstorm(c, null))
+                .executes(c -> rainstorm(c, null, UNPINNED))
                 .then(Commands.argument("location", Vec3Argument.vec3())
-                    .executes(c -> rainstorm(c, Vec3Argument.getVec3(c, "location")))))
+                    .executes(c -> rainstorm(c, Vec3Argument.getVec3(c, "location"), UNPINNED))
+                    .then(pinned((c, radius) -> rainstorm(c, Vec3Argument.getVec3(c, "location"), radius)))))
             .then(Commands.literal("sandstorm")
                 .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
-                .executes(c -> sandstorm(c, null))
+                .executes(c -> sandstorm(c, null, UNPINNED))
                 .then(Commands.argument("location", Vec3Argument.vec3())
-                    .executes(c -> sandstorm(c, Vec3Argument.getVec3(c, "location")))))
+                    .executes(c -> sandstorm(c, Vec3Argument.getVec3(c, "location"), UNPINNED))
+                    .then(pinned((c, radius) -> sandstorm(c, Vec3Argument.getVec3(c, "location"), radius)))))
             .then(Commands.literal("hurricane")
                 .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
-                .executes(c -> hurricane(c, null, null))
+                .executes(c -> hurricane(c, null, null, UNPINNED))
                 .then(Commands.argument("category", StringArgumentType.word())
                     .suggests((c, b) -> SharedSuggestionProvider.suggest(new String[]{"1", "2", "3", "4", "5", "random"}, b))
-                    .executes(c -> hurricane(c, StringArgumentType.getString(c, "category"), null))
+                    .executes(c -> hurricane(c, StringArgumentType.getString(c, "category"), null, UNPINNED))
                     .then(Commands.argument("location", Vec3Argument.vec3())
-                        .executes(c -> hurricane(c, StringArgumentType.getString(c, "category"), Vec3Argument.getVec3(c, "location"))))))
+                        .executes(c -> hurricane(c, StringArgumentType.getString(c, "category"), Vec3Argument.getVec3(c, "location"), UNPINNED))
+                        .then(pinned((c, radius) -> hurricane(c, StringArgumentType.getString(c, "category"),
+                            Vec3Argument.getVec3(c, "location"), radius))))))
+            .then(Commands.literal("unpin")
+                .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+                .then(Commands.argument("id", IntegerArgumentType.integer(0))
+                    .suggests(StormsCommand::suggestPinned)
+                    .executes(c -> unpin(c, IntegerArgumentType.getInteger(c, "id")))))
             .then(Commands.literal("earthquake")
                 .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
                 .then(Commands.argument("magnitude", DoubleArgumentType.doubleArg(Earthquake.MIN_MAGNITUDE, Earthquake.MAX_MAGNITUDE))
@@ -113,6 +153,52 @@ public final class StormsCommand {
             .then(Commands.literal("clear")
                 .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
                 .executes(StormsCommand::clear)));
+    }
+
+    @FunctionalInterface
+    private interface PinnedCommand {
+        int run(CommandContext<CommandSourceStack> c, int radius) throws CommandSyntaxException;
+    }
+
+    /** {@code pinned <radius>}, after a storm command's location. */
+    private static LiteralArgumentBuilder<CommandSourceStack> pinned(PinnedCommand command) {
+        return Commands.literal("pinned")
+            .then(Commands.argument("radius", IntegerArgumentType.integer(0, MAX_PIN_RADIUS))
+                .executes(c -> command.run(c, IntegerArgumentType.getInteger(c, "radius"))));
+    }
+
+    /** Pins a storm just made at {@code where}, if asked to, and says so. */
+    private static void pinIfAsked(CommandSourceStack source, StormManager manager, StormState s, Vec3 where, int radius,
+                                   EnhancedFujita lowestRating) {
+        if (radius == UNPINNED) {
+            return;
+        }
+        manager.pin(s, where.x, where.z, radius, lowestRating);
+        source.sendSuccess(() -> Component.translatable("storms.command.pinned", s.id, radius, (int) where.x, (int) where.z), true);
+    }
+
+    /** Suggests the IDs of the pinned storms in the dimension. */
+    private static CompletableFuture<Suggestions> suggestPinned(CommandContext<CommandSourceStack> c, SuggestionsBuilder b) {
+        ServerLevel level = c.getSource().getLevel();
+        if (!StormManager.supportsStorms(level)) {
+            return b.buildFuture();
+        }
+        return SharedSuggestionProvider.suggest(StormManager.get(level).storms().stream().filter(s -> s.pinned).map(s -> Integer.toString(s.id)), b);
+    }
+
+    private static int unpin(CommandContext<CommandSourceStack> c, int id) throws CommandSyntaxException {
+        CommandSourceStack source = c.getSource();
+        StormManager manager = manager(source);
+        StormState s = manager.byId(id);
+        if (s == null) {
+            throw NO_SUCH_STORM.create(id);
+        }
+        if (!s.pinned) {
+            throw NOT_PINNED.create(id);
+        }
+        manager.unpin(s);
+        source.sendSuccess(() -> Component.translatable("storms.command.unpinned", id), true);
+        return id;
     }
 
     private static StormManager manager(CommandSourceStack source) throws CommandSyntaxException {
@@ -161,12 +247,14 @@ public final class StormsCommand {
         final Vec3 where = at;
         source.sendSuccess(() -> Component.translatable("storms.command.tornado", rating.name(),
             (int) where.x, (int) where.z, (int) Math.round(t.peakVMax + storm.speed())), true);
-        return 1;
+        return storm.id;
     }
 
-    private static int supercell(CommandContext<CommandSourceStack> c, Vec3 location) throws CommandSyntaxException {
+    private static int supercell(CommandContext<CommandSourceStack> c, Vec3 location, int pinRadius, String lowestRatingText)
+        throws CommandSyntaxException {
         CommandSourceStack source = c.getSource();
         StormManager manager = manager(source);
+        EnhancedFujita lowestRating = lowestRatingText == null ? null : parseRating(lowestRatingText, manager);
         Vec3 origin = source.getPosition();
         // On the prevailing wind, from upwind of you.
         double heading = manager.prevailingHeading();
@@ -177,10 +265,11 @@ public final class StormsCommand {
         StormState s = manager.createStorm(at.x, at.z, heading);
         final Vec3 where = at;
         source.sendSuccess(() -> Component.translatable("storms.command.supercell", s.id, (int) where.x, (int) where.z), true);
-        return 1;
+        pinIfAsked(source, manager, s, where, pinRadius, lowestRating);
+        return s.id;
     }
 
-    private static int blizzard(CommandContext<CommandSourceStack> c, Vec3 location) throws CommandSyntaxException {
+    private static int blizzard(CommandContext<CommandSourceStack> c, Vec3 location, int pinRadius) throws CommandSyntaxException {
         CommandSourceStack source = c.getSource();
         StormManager manager = manager(source);
         Vec3 origin = source.getPosition();
@@ -193,10 +282,11 @@ public final class StormsCommand {
         StormState s = manager.createBlizzard(at.x, at.z, heading);
         final Vec3 where = at;
         source.sendSuccess(() -> Component.translatable("storms.command.blizzard", s.id, (int) where.x, (int) where.z), true);
-        return 1;
+        pinIfAsked(source, manager, s, where, pinRadius, null);
+        return s.id;
     }
 
-    private static int rainstorm(CommandContext<CommandSourceStack> c, Vec3 location) throws CommandSyntaxException {
+    private static int rainstorm(CommandContext<CommandSourceStack> c, Vec3 location, int pinRadius) throws CommandSyntaxException {
         CommandSourceStack source = c.getSource();
         StormManager manager = manager(source);
         Vec3 origin = source.getPosition();
@@ -209,10 +299,11 @@ public final class StormsCommand {
         StormState s = manager.createRainstorm(at.x, at.z, heading);
         final Vec3 where = at;
         source.sendSuccess(() -> Component.translatable("storms.command.rainstorm", s.id, (int) where.x, (int) where.z), true);
-        return 1;
+        pinIfAsked(source, manager, s, where, pinRadius, null);
+        return s.id;
     }
 
-    private static int sandstorm(CommandContext<CommandSourceStack> c, Vec3 location) throws CommandSyntaxException {
+    private static int sandstorm(CommandContext<CommandSourceStack> c, Vec3 location, int pinRadius) throws CommandSyntaxException {
         CommandSourceStack source = c.getSource();
         StormManager manager = manager(source);
         Vec3 origin = source.getPosition();
@@ -225,10 +316,12 @@ public final class StormsCommand {
         StormState s = manager.createSandstorm(at.x, at.z, heading);
         final Vec3 where = at;
         source.sendSuccess(() -> Component.translatable("storms.command.sandstorm", s.id, (int) where.x, (int) where.z), true);
-        return 1;
+        pinIfAsked(source, manager, s, where, pinRadius, null);
+        return s.id;
     }
 
-    private static int hurricane(CommandContext<CommandSourceStack> c, String categoryText, Vec3 location) throws CommandSyntaxException {
+    private static int hurricane(CommandContext<CommandSourceStack> c, String categoryText, Vec3 location, int pinRadius)
+        throws CommandSyntaxException {
         CommandSourceStack source = c.getSource();
         StormManager manager = manager(source);
         int category;
@@ -269,7 +362,8 @@ public final class StormsCommand {
         final Vec3 where = at;
         final int cat = category;
         source.sendSuccess(() -> Component.translatable("storms.command.hurricane", cat, s.id, (int) where.x, (int) where.z), true);
-        return 1;
+        pinIfAsked(source, manager, s, where, pinRadius, null);
+        return s.id;
     }
 
     private static int earthquake(CommandContext<CommandSourceStack> c, double magnitude, Vec3 location) throws CommandSyntaxException {
@@ -347,12 +441,22 @@ public final class StormsCommand {
         for (StormState s : manager.storms()) {
             int dist = (int) Math.hypot(s.x - p.x, s.z - p.z);
             String dir = StormManager.compass(s.x - p.x, s.z - p.z);
-            if (!s.kind.rotates()) {
-                Component strength = !s.isHurricane() ? Component.empty()
-                    : s.category() > 0 ? Component.translatable("storms.command.list.category", s.category())
+            // A pinned storm says where it is held, and how far it may wander.
+            Component pin = !s.pinned ? Component.empty()
+                : Component.translatable("storms.command.list.pinned", s.pinRadius, (int) Math.floor(s.anchorX), (int) Math.floor(s.anchorZ))
+                    .withStyle(ChatFormatting.AQUA);
+            if (s.isHurricane()) {
+                Component strength = s.category() > 0 ? Component.translatable("storms.command.list.category", s.category())
                     : Component.translatable("storms.command.list.tropical_storm");
+                source.sendSuccess(() -> Component.translatable("storms.command.list.hurricane", s.id,
+                    s.phase.name().toLowerCase(Locale.ROOT), dist, Component.translatable("storms.compass." + dir), strength,
+                    (int) Math.round(s.eyeRadius()), (int) Math.round(s.eyewallRadius())).append(pin), false);
+                continue;
+            }
+            if (!s.kind.rotates()) {
                 source.sendSuccess(() -> Component.translatable("storms.command.list." + s.kind.id(), s.id,
-                    s.phase.name().toLowerCase(Locale.ROOT), dist, Component.translatable("storms.compass." + dir), strength), false);
+                    s.phase.name().toLowerCase(Locale.ROOT), dist, Component.translatable("storms.compass." + dir), Component.empty())
+                    .append(pin), false);
                 continue;
             }
             Component tornado = s.tornado == null
@@ -360,7 +464,7 @@ public final class StormsCommand {
                 : Component.translatable("storms.command.list.tornado", ratingName(s.tornado), s.tornado.stage.name().toLowerCase(Locale.ROOT))
                     .withStyle(ChatFormatting.RED);
             source.sendSuccess(() -> Component.translatable("storms.command.list.entry", s.id,
-                s.phase.name().toLowerCase(Locale.ROOT), dist, Component.translatable("storms.compass." + dir), tornado), false);
+                s.phase.name().toLowerCase(Locale.ROOT), dist, Component.translatable("storms.compass." + dir), tornado).append(pin), false);
         }
         return manager.storms().size() + quakes.quakes().size() + quakes.tsunamis().size();
     }

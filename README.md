@@ -342,7 +342,9 @@ The mod has to be installed on both the client and the server.
 **Shader packs.** Storms show with shader packs loaded through Iris, which draws clouds, funnels
 and dust with the pack's program for translucent particles. A shader pack makes each of those
 sprites far costlier to draw, so while one is on, storms are drawn with half as many sprites, each
-more opaque so they look about as dense (`shaderPackDetail` in the client settings). Storms also
+more opaque so they look about as dense (`shaderPackDetail` in the client settings). The pack's
+own fog applies to storms too, so far-off storms fade at your render distance instead of staying
+visible on the horizon. Storms also
 look right with **Video Settings → Improved Transparency**: water is no longer drawn over a
 tornado out at sea.
 

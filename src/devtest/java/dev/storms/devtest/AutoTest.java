@@ -2339,7 +2339,19 @@ public final class AutoTest {
         // settles some of a patch of sand by the player: the top block here and there.
         STEPS.add(new Step("storms_19r_quake_light_sand", 140, m -> onServer(m, level -> {
             dev.storms.server.QuakeManager.get(level).clear();
+            // Dry land for the patch: its middle and corners above the sea.
             BlockPos spot = inland(level, 240.0);
+            for (double d = 200.0; d <= 520.0; d += 20.0) {
+                BlockPos at = inland(level, d);
+                boolean dryPatch = true;
+                for (int[] o : new int[][]{{8, 0}, {1, -7}, {1, 7}, {15, -7}, {15, 7}}) {
+                    dryPatch &= dry(level, at.getX() + o[0], at.getZ() + o[1]);
+                }
+                if (dryPatch) {
+                    spot = at;
+                    break;
+                }
+            }
             moveTo(level, spot);
             int cx = spot.getX() + 8;
             int cz = spot.getZ();

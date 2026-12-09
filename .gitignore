@@ -23,3 +23,4 @@ bin/
 Thumbs.db
 run-autotest/
 __pycache__/
+run-autotest-remote/

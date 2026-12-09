@@ -50,6 +50,15 @@ neoForge {
             systemProperty 'storms.autotest', 'true'
             programArguments.addAll '--width', '1280', '--height', '720'
         }
+        // ./gradlew runAutotestRemote — while ./gradlew runServer is up: joins it and checks the
+        // player's side of the storm shelter attributes on a dedicated server.
+        autotestRemote {
+            client()
+            sourceSet = sourceSets.devtest
+            gameDirectory = project.file('run-autotest-remote')
+            systemProperty 'storms.autotest.remote', 'true'
+            programArguments.addAll '--width', '1280', '--height', '720', '--quickPlayMultiplayer', 'localhost:25565'
+        }
         configureEach {
             systemProperty 'forge.logging.markers', 'REGISTRIES'
             logLevel = org.slf4j.event.Level.INFO

@@ -30,6 +30,7 @@ import dev.storms.weather.LocalPrecipitation;
 import dev.storms.weather.WeatherMode;
 import java.io.IOException;
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -69,6 +70,7 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.item.enchantment.Enchantment;
 import net.minecraft.world.item.enchantment.Enchantments;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.LevelSettings;
 import net.minecraft.world.level.WorldDataConfiguration;
@@ -223,6 +225,13 @@ public final class AutoTest {
             }
             return;
         }
+        if (reopenWorld && mc.level == null && mc.getSingleplayerServer() == null && mc.getOverlay() == null) {
+            // Back from the restart test's save and quit: load the same world again.
+            reopenWorld = false;
+            LOG.info("[autotest] opening the world again");
+            mc.createWorldOpenFlows().openWorld(WORLD, () -> LOG.warn("[autotest] reopening the world was cancelled"));
+            return;
+        }
         if (mc.player == null || mc.level == null || mc.getSingleplayerServer() == null) {
             return;
         }
@@ -232,6 +241,13 @@ public final class AutoTest {
         }
         if (stepIndex < 0 || stepIndex >= STEPS.size()) {
             return;
+        }
+        if (holdUntil != null) {
+            // The step waits here (a /tick sprint) until this says it may go on.
+            if (!holdUntil.getAsBoolean()) {
+                return;
+            }
+            holdUntil = null;
         }
         Step step = STEPS.get(stepIndex);
         if (stepTick == 0) {
@@ -2157,42 +2173,7 @@ public final class AutoTest {
             onServer(m, level -> {
                 LOG.info("[autotest] sea near the controller: share {} bearing {}", seaShare(level, controller.getX(), controller.getZ()),
                     StormManager.get(level).seawardBearing(controller.getX(), controller.getZ()));
-                // Deep ocean is only ever found in a big ocean, so its shore is a real coast.
-                var found = level.findClosestBiome3d(b -> b.is(net.minecraft.tags.BiomeTags.IS_DEEP_OCEAN)
-                    && b.value().getPrecipitationAt(controller.atY(level.getSeaLevel()), level.getSeaLevel())
-                        == net.minecraft.world.level.biome.Biome.Precipitation.RAIN,
-                    controller, 6400, 32, 64);
-                if (found == null) {
-                    LOG.warn("[autotest] no ocean within 6400 blocks");
-                    return;
-                }
-                // Walk back from the sea toward the controller to the shore, then a little inland.
-                BlockPos sea = found.getFirst();
-                double dx = controller.getX() - sea.getX();
-                double dz = controller.getZ() - sea.getZ();
-                double len = Math.hypot(dx, dz);
-                dx /= len;
-                dz /= len;
-                double x = sea.getX();
-                double z = sea.getZ();
-                for (int i = 0; i < 400 && level.getBiome(BlockPos.containing(x, level.getSeaLevel(), z)).is(net.minecraft.tags.BiomeTags.IS_OCEAN); i++) {
-                    x += dx * 8.0;
-                    z += dz * 8.0;
-                }
-                x += dx * 24.0;
-                z += dz * 24.0;
-                level.getChunk((int) Math.floor(x) >> 4, (int) Math.floor(z) >> 4);
-                int y = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, (int) Math.floor(x), (int) Math.floor(z));
-                BlockPos c = BlockPos.containing(x, y, z);
-                coastSeaward = Math.atan2(-dz, -dx);
-                for (ServerPlayer sp : level.players()) {
-                    sp.teleportTo(c.getX() + 0.5, y + 1, c.getZ() + 0.5);
-                }
-                coast = c;
-                LOG.info("[autotest] deep ocean found at {} ({} blocks away); shore at {} biome={} sea share {} bearing {} (from the walk {})",
-                    sea, (int) len, c, level.getBiome(c).unwrapKey().map(k -> k.identifier().toString()).orElse("?"),
-                    seaShare(level, c.getX(), c.getZ()), StormManager.get(level).seawardBearing(c.getX(), c.getZ()),
-                    String.format("%.2f", coastSeaward));
+                coast = findCoast(level, controller);
             });
         }, null));
         // A tornado out at sea, seen from up on the shore with the sea behind it: it stands on the
@@ -2705,6 +2686,190 @@ public final class AutoTest {
             command(m, "gamerule advance_time false");
             onServer(m, level -> level.getServer().getPlayerList().getPlayers().get(0).setGameMode(GameType.SPECTATOR));
         }, null)))));
+        // ---- Storm shelter attributes, storm lightning, pinned storms and dimensionFrequencies.
+        // Wind resistance: the player (at 1, then 0.5, then 0) and three zombies (at 0, 0.5 and 1)
+        // on a bare floor in the eyewall gales of a category 5 hurricane pinned where it stands.
+        STEPS.add(new Step("storms_26a_wind_site", 80, m -> {
+            command(m, "storms clear");
+            command(m, "time set 6000");
+            command(m, "gamerule advance_time false");
+            command(m, "difficulty hard");
+            command(m, "gamerule spawn_mobs false");
+            onServer(m, level -> {
+                // Go there first, so that the land is loaded before the floor is laid on it.
+                BlockPos c = groundNear(level, 0, 240);
+                level.getServer().getPlayerList().getPlayers().get(0).teleportTo(c.getX() + 0.5, c.getY() + 30, c.getZ() + 0.5);
+            });
+        }, null));
+        STEPS.add(new Step("storms_26a_wind_pad", 80, m -> onServer(m, AutoTest::buildWindTest), null));
+        STEPS.add(new Step("storms_26b_wind_player_1", 30, m -> onServer(m, level -> resetWindTest(level, 1.0)), windRig()));
+        STEPS.add(new Step("storms_26c_wind_player_half", 30, m -> onServer(m, level -> {
+            logWindTest(level, "1");
+            resetWindTest(level, 0.5);
+        }), windRig()));
+        STEPS.add(new Step("storms_26d_wind_player_0", 30, m -> onServer(m, level -> {
+            logWindTest(level, "0.5");
+            resetWindTest(level, 0.0);
+        }), windRig()));
+        STEPS.add(new Step("storms_26e_wind_done", 1, m -> onServer(m, level -> {
+            logWindTest(level, "0");
+            endWindTest(level);
+        }), null));
+        // Quake resistance: an earthquake shakes the player's view until their resistance is 1,
+        // and jostles a zombie on the floor but not one beside it with a resistance of 1.
+        STEPS.add(new Step("storms_26f_quake", 100, m -> onServer(m, AutoTest::startQuakeTest), quakeRig()));
+        STEPS.add(new Step("storms_26g_quake_check", 1, m -> onServer(m, AutoTest::endQuakeTest), null));
+        // In an EF3's core: a player and a zombie with a wind resistance of 1 stay where they are,
+        // while a zombie without it is carried up the funnel.
+        STEPS.add(new Step("storms_26g_core_form", 20, m -> {
+            coreMature = false;
+            onServer(m, AutoTest::startCoreTest);
+            // Wait, holding it still, until it has touched down and grown to its full strength.
+            int[] waited = {0};
+            holdUntil = () -> {
+                onServer(m, AutoTest::holdCoreTornado);
+                return coreMature || ++waited[0] > 1200;
+            };
+        }, m -> {
+            onServer(m, AutoTest::holdCoreTornado);
+            return null;
+        }));
+        STEPS.add(new Step("storms_26g_core", 60, m -> onServer(m, AutoTest::placeInCore), m -> {
+            onServer(m, AutoTest::holdCoreTornado);
+            if (stepTick <= 4) {
+                m.player.setDeltaMovement(Vec3.ZERO);
+            }
+            if (stepTick == 4) {
+                coreClientStart = m.player.position();
+                onServer(m, AutoTest::anchorCore);
+            }
+            if (stepTick > 4 && coreClientStart != null) {
+                coreClientMoved = Math.max(coreClientMoved, m.player.position().distanceTo(coreClientStart));
+            }
+            if (stepTick > 4) {
+                onServer(m, AutoTest::trackCore);
+            }
+            if (stepTick == 59) {
+                onServer(m, AutoTest::endCoreTest);
+            }
+            return null;
+        }));
+        // Storm sight: from inside a sand storm, the dust closes in, and with a storm sight of 1 it doesn't.
+        STEPS.add(new Step("storms_26h_sight_0", 100, m -> onServer(m, AutoTest::startSightTest), sightRig("0")));
+        STEPS.add(new Step("storms_26i_sight_1", 80, m -> command(m, "attribute @p storms:storm_sight base set 1"), sightRig("1")));
+        // Storm lightning carries the storms.storm_lightning tag; a summoned bolt doesn't.
+        STEPS.add(new Step("storms_26j_lightning_tag", 400, m -> {
+            command(m, "attribute @p storms:storm_sight base set 0");
+            onServer(m, AutoTest::startLightningTest);
+        }, m -> {
+            onServer(m, AutoTest::watchLightning);
+            if (stepTick == 200) {
+                onServer(m, level -> run(level, String.format(java.util.Locale.ROOT, "summon minecraft:lightning_bolt %d %d %d",
+                    windPad.getX() + 30, windPad.getY(), windPad.getZ())));
+            }
+            if (stepTick == 260 || stepTick == 300) {
+                onServer(m, AutoTest::controllerStrike);
+            }
+            if (stepTick == 399) {
+                onServer(m, AutoTest::logLightning);
+            }
+            return null;
+        }));
+        // Pinned storms: a category 5 hurricane, a supercell that makes EF4+ tornadoes and a rain
+        // storm, through two in-game days, a restart, unpinning and /storms clear.
+        STEPS.add(new Step("storms_26k_pinned", 20, m -> {
+            PIN_FURTHEST.clear();
+            CHAT.clear();
+            onServer(m, AutoTest::createPinnedStorms);
+        }, null));
+        STEPS.add(new Step("storms_26l_sprint_2d", 20, m -> {
+            trackTornadoes = true;
+            sprint(m, "2d");
+        }, null));
+        STEPS.add(new Step("storms_26m_after_2d", 20, m -> onServer(m, level -> logPinned(level, "after /tick sprint 2d")), null));
+        STEPS.add(new Step("storms_26n_restart", 60, m -> {
+            trackTornadoes = false;
+            LOG.info("[autotest] leaving the world to restart it");
+            reopenWorld = true;
+            m.disconnectWithSavingScreen();
+        }, null));
+        STEPS.add(new Step("storms_26o_after_restart", 20, m -> {
+            CHAT.clear();
+            onServer(m, level -> {
+                logPinned(level, "after the restart");
+                runAsPlayer(level, "storms list");
+                checkOldSave(level);
+            });
+        }, atTick(15, m -> logChat("list after the restart"), null)));
+        STEPS.add(new Step("storms_26p_unpin", 20, m -> onServer(m, AutoTest::unpinTest), null));
+        STEPS.add(new Step("storms_26q_sprint_unpinned", 20, m -> sprint(m, "2400"), null));
+        STEPS.add(new Step("storms_26r_after_unpin", 20, m -> onServer(m, level -> logPinned(level, "unpinned hurricane, 2400 ticks later")), null));
+        STEPS.add(new Step("storms_26s_clear", 20, m -> onServer(m, level -> {
+            int before = StormManager.get(level).storms().size();
+            int removed = run(level, "storms clear");
+            LOG.info("[autotest] /storms clear with pinned storms: {} storms before, the command returned {}, {} left",
+                before, removed, StormManager.get(level).storms().size());
+        }), null));
+        // Sleeping through the night clears the storms but for the pinned ones.
+        STEPS.add(new Step("storms_26t_sleep_pinned", 170, m -> {
+            command(m, "time set 6000");
+            command(m, "gamerule advance_time true");
+            onServer(m, level -> {
+                sleepSite(level, false);
+                ServerPlayer player = level.getServer().getPlayerList().getPlayers().get(0);
+                int id = run(level, String.format(java.util.Locale.ROOT, "storms rainstorm %d %d %d pinned 0",
+                    (int) player.getX() + 400, (int) player.getY(), (int) player.getZ()));
+                LOG.info("[autotest] before sleeping: storms {}", describeStorms(level));
+            });
+        }, atTick(40, m -> onServer(m, level -> trySleep(level, "day, thunderstorm overhead, a pinned rain storm 400 blocks off")),
+            atTick(165, m -> onServer(m, level -> {
+                logSleep(level, "after sleeping, with a pinned storm");
+                LOG.info("[autotest] after sleeping: storms {}", describeStorms(level));
+            }), null))));
+        // Natural spawning leaves pinned storms out of its counts.
+        STEPS.add(new Step("storms_26u_natural_pinned", 640, m -> {
+            command(m, "gamerule advance_time false");
+            command(m, "storms clear");
+            onServer(m, AutoTest::startNaturalPinned);
+        }, atTick(635, m -> onServer(m, level -> endNatural(level, "with pinned storms filling every count")), null)));
+        // Nor does a pinned hurricane keep a natural one from forming: on a coast, with one pinned out at sea.
+        STEPS.add(new Step("storms_26u_coast", 80, m -> {
+            command(m, "storms clear");
+            // The ocean the hurricane test on the coast uses: open sea far enough out for one to form.
+            onServer(m, level -> naturalCoast = findCoast(level, controller != null ? controller
+                : level.getServer().getPlayerList().getPlayers().get(0).blockPosition()));
+        }, null));
+        STEPS.add(new Step("storms_26u_natural_hurricane", 640, m -> onServer(m, AutoTest::startNaturalHurricane),
+            atTick(635, m -> onServer(m, AutoTest::endNaturalHurricane), null)));
+        // dimensionFrequencies "minecraft:overworld 0": no natural storms or earthquakes, but commands work.
+        STEPS.add(new Step("storms_26v_frequency_0", 640, m -> {
+            command(m, "storms clear");
+            onServer(m, AutoTest::startFrequencyZero);
+        }, atTick(635, m -> onServer(m, level -> {
+            endNatural(level, "with dimensionFrequencies [\"minecraft:overworld 0\"]");
+            LOG.info("[autotest] natural earthquakes with frequency 0: {}", dev.storms.server.QuakeManager.get(level).quakes().size());
+        }), null)));
+        // And three days in thunder bring none either, while /storms tornado still works.
+        STEPS.add(new Step("storms_26w_frequency_sprint", 20, m -> {
+            command(m, "weather thunder");
+            SEEN_STORMS.clear();
+            SEEN_QUAKES.clear();
+            trackNatural = true;
+            sprint(m, "3d");
+        }, null));
+        STEPS.add(new Step("storms_26x_frequency_done", 20, m -> onServer(m, level -> {
+            trackNatural = false;
+            LOG.info("[autotest] /tick sprint 3d in thunder (thundering {}) with dimensionFrequencies [\"minecraft:overworld 0\"]: "
+                + "{} natural storms and {} earthquakes came", level.isThundering(), SEEN_STORMS.size(), SEEN_QUAKES.size());
+            int id = run(level, "storms tornado");
+            LOG.info("[autotest] /storms tornado with frequency 0 returned {}; storms now {}", id, describeStorms(level));
+            StormsConfig.SERVER.dimensionFrequencies.set(List.of());
+            StormsConfig.SERVER.earthquakeFrequency.set(earthquakeFrequency);
+            level.getServer().getCommands().performPrefixedCommand(level.getServer().createCommandSourceStack(), "storms clear");
+            level.getServer().getCommands().performPrefixedCommand(level.getServer().createCommandSourceStack(), "weather clear");
+            ServerPlayer player = level.getServer().getPlayerList().getPlayers().get(0);
+            player.setGameMode(GameType.SPECTATOR);
+        }), null));
         if (System.getenv("STORMS_AUTOTEST_STORM_ONLY") != null) {
             STEPS.removeIf(st -> st.name().compareTo("storms_10") >= 0);
             LOG.info("[autotest] storm-only run: skipping the steps after the tornado");
@@ -3362,5 +3527,708 @@ public final class AutoTest {
         } catch (ReflectiveOperationException e) {
             LOG.warn("[autotest] can't count funnel patches: {}", e.toString());
         }
+    }
+
+    // ---- Storm shelter attributes, storm lightning, pinned storms and dimensionFrequencies
+
+    /** While set, the current step doesn't go on until it answers true. */
+    private static volatile java.util.function.BooleanSupplier holdUntil;
+    /** Set by the restart test: once the world has been saved and left, open it again. */
+    private static volatile boolean reopenWorld;
+    private static final String SCORE = "storms_test";
+    private static BlockPos windPad;
+    private static final List<Mob> TEST_ZOMBIES = new ArrayList<>();
+    private static final double[] ZOMBIE_RESISTANCE = {0.0, 0.5, 1.0};
+    /** Where the player and the zombies were put, and where they stood once settled. */
+    private static final List<Vec3> testStarts = new ArrayList<>();
+    private static final List<Vec3> testAnchors = new ArrayList<>();
+    private static final double[] quakePath = new double[2];
+    private static final Vec3[] quakeLast = new Vec3[2];
+    private static double shakeFree;
+    private static double shakeSteady;
+    private static double rawShakeSteady;
+    private static final java.util.Map<java.util.UUID, String> BOLTS = new java.util.concurrent.ConcurrentHashMap<>();
+    private static int taggedTicks;
+    private static int untaggedTicks;
+    private static int pinnedHurricane;
+    private static int pinnedSupercell;
+    private static int pinnedRainstorm;
+    private static volatile boolean trackTornadoes;
+    private static final java.util.Map<Integer, String> TORNADOES = new java.util.concurrent.ConcurrentHashMap<>();
+    /** The furthest each pinned storm has been from its anchor while the server ticked. */
+    private static final java.util.Map<Integer, Double> PIN_FURTHEST = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final List<Mob> CORE_ZOMBIES = new ArrayList<>();
+    private static final List<Vec3> CORE_STARTS = new ArrayList<>();
+    private static final double[] CORE_MOVED = new double[3];
+    private static Vec3 coreClientStart;
+    private static volatile boolean coreMature;
+    private static int lightningStorm;
+    private static BlockPos naturalCoast;
+    private static volatile boolean trackNatural;
+    private static final java.util.Set<Integer> SEEN_STORMS = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private static final java.util.Set<Integer> SEEN_QUAKES = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private static double coreClientMoved;
+    private static int coreTornado;
+    private static int savedMaxStorms;
+    private static double savedSpawnChance;
+    private static long sprintStarted;
+
+    /**
+     * Runs a command as the server and returns its result, the way a datapack's {@code execute
+     * store result} sees it (0 if it failed).
+     */
+    private static int run(ServerLevel level, String cmd) {
+        var server = level.getServer();
+        var source = server.createCommandSourceStack();
+        if (server.getScoreboard().getObjective(SCORE) == null) {
+            server.getCommands().performPrefixedCommand(source, "scoreboard objectives add " + SCORE + " dummy");
+        }
+        server.getCommands().performPrefixedCommand(source, "scoreboard players set #result " + SCORE + " -1");
+        server.getCommands().performPrefixedCommand(source, "execute store result score #result " + SCORE + " run " + cmd);
+        var objective = server.getScoreboard().getObjective(SCORE);
+        var info = server.getScoreboard().getPlayerScoreInfo(net.minecraft.world.scores.ScoreHolder.forNameOnly("#result"), objective);
+        int result = info == null ? Integer.MIN_VALUE : info.value();
+        LOG.info("[autotest] /{} -> {}", cmd, result);
+        return result;
+    }
+
+    /** Runs a command as the player, so that what it says comes to their chat. */
+    private static void runAsPlayer(ServerLevel level, String cmd) {
+        ServerPlayer player = level.getServer().getPlayerList().getPlayers().get(0);
+        level.getServer().getCommands().performPrefixedCommand(player.createCommandSourceStack(), cmd);
+    }
+
+    /** Starts a /tick sprint and holds the steps until it has run its course. */
+    /**
+     * The shore of the deep ocean nearest {@code from}, a little inland, with every player moved
+     * there and {@link #coastSeaward} set; or null.
+     */
+    private static BlockPos findCoast(ServerLevel level, BlockPos from) {
+        // Deep ocean is only ever found in a big ocean, so its shore is a real coast.
+        var found = level.findClosestBiome3d(b -> b.is(net.minecraft.tags.BiomeTags.IS_DEEP_OCEAN)
+            && b.value().getPrecipitationAt(from.atY(level.getSeaLevel()), level.getSeaLevel())
+                == net.minecraft.world.level.biome.Biome.Precipitation.RAIN,
+            from, 6400, 32, 64);
+        if (found == null) {
+            LOG.warn("[autotest] no ocean within 6400 blocks");
+            return null;
+        }
+        // Walk back from the sea toward where the search started to the shore, then a little inland.
+        BlockPos sea = found.getFirst();
+        double dx = from.getX() - sea.getX();
+        double dz = from.getZ() - sea.getZ();
+        double len = Math.hypot(dx, dz);
+        dx /= len;
+        dz /= len;
+        double x = sea.getX();
+        double z = sea.getZ();
+        for (int i = 0; i < 400 && level.getBiome(BlockPos.containing(x, level.getSeaLevel(), z)).is(net.minecraft.tags.BiomeTags.IS_OCEAN); i++) {
+            x += dx * 8.0;
+            z += dz * 8.0;
+        }
+        x += dx * 24.0;
+        z += dz * 24.0;
+        level.getChunk((int) Math.floor(x) >> 4, (int) Math.floor(z) >> 4);
+        int y = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, (int) Math.floor(x), (int) Math.floor(z));
+        BlockPos c = BlockPos.containing(x, y, z);
+        coastSeaward = Math.atan2(-dz, -dx);
+        for (ServerPlayer sp : level.players()) {
+            sp.teleportTo(c.getX() + 0.5, y + 1, c.getZ() + 0.5);
+        }
+        LOG.info("[autotest] deep ocean found at {} ({} blocks away); shore at {} biome={} sea share {} bearing {} (from the walk {})",
+            sea, (int) len, c, level.getBiome(c).unwrapKey().map(k -> k.identifier().toString()).orElse("?"),
+            seaShare(level, c.getX(), c.getZ()), StormManager.get(level).seawardBearing(c.getX(), c.getZ()),
+            String.format("%.2f", coastSeaward));
+        return c;
+    }
+
+    private static void sprint(Minecraft mc, String time) {
+        IntegratedServer server = mc.getSingleplayerServer();
+        boolean[] seen = {false};
+        sprintStarted = System.currentTimeMillis();
+        command(mc, "tick sprint " + time);
+        holdUntil = () -> {
+            boolean sprinting = server.tickRateManager().isSprinting();
+            seen[0] |= sprinting;
+            if (seen[0] && !sprinting) {
+                LOG.info("[autotest] /tick sprint {} took {} s", time, (System.currentTimeMillis() - sprintStarted) / 1000);
+                return true;
+            }
+            return false;
+        };
+    }
+
+    private static String describeStorms(ServerLevel level) {
+        List<String> out = new ArrayList<>();
+        for (StormState s : StormManager.get(level).storms()) {
+            out.add(s.kind.id() + " #" + s.id + (s.pinned ? " (pinned)" : ""));
+        }
+        return out.isEmpty() ? "(none)" : String.join(", ", out);
+    }
+
+    /** A bare stone floor with open sky, a category 5 hurricane pinned with its eyewall to the west, and three zombies. */
+    private static void buildWindTest(ServerLevel level) {
+        BlockPos c = groundNear(level, 0, 240);
+        level.getChunkAt(c);
+        int top = level.getSeaLevel() + 2;
+        for (int dx = -18; dx <= 18; dx++) {
+            for (int dz = -26; dz <= 26; dz++) {
+                level.getChunkAt(c.offset(dx, 0, dz));
+                top = Math.max(top, level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, c.getX() + dx, c.getZ() + dz));
+            }
+        }
+        for (int dx = -18; dx <= 18; dx++) {
+            for (int dz = -26; dz <= 26; dz++) {
+                level.setBlock(new BlockPos(c.getX() + dx, top, c.getZ() + dz), Blocks.SMOOTH_STONE.defaultBlockState(), Block.UPDATE_CLIENTS);
+                for (int dy = 1; dy <= 34; dy++) {
+                    level.setBlock(new BlockPos(c.getX() + dx, top + dy, c.getZ() + dz), Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
+                }
+            }
+        }
+        windPad = new BlockPos(c.getX(), top + 1, c.getZ());
+        int id = run(level, String.format(java.util.Locale.ROOT, "storms hurricane 5 %d %d %d pinned 0", c.getX() - 110, top, c.getZ()));
+        StormState s = StormManager.get(level).byId(id);
+        LOG.info("[autotest] wind test: floor at {}; /storms hurricane returned {}: {} category {} eyewall radius {} pinned={} radius {} speed {}",
+            windPad, id, s == null ? "no such storm" : s.kind.id() + " #" + s.id, s == null ? 0 : s.category(),
+            s == null ? 0 : Math.round(s.eyewallRadius()), s != null && s.pinned, s == null ? 0 : s.pinRadius,
+            s == null ? 0 : String.format("%.2f", s.speed()));
+        for (Mob z : TEST_ZOMBIES) {
+            z.discard();
+        }
+        TEST_ZOMBIES.clear();
+        testStarts.clear();
+        testStarts.add(new Vec3(windPad.getX() - 11.5, windPad.getY(), windPad.getZ() + 18.5));
+        for (int i = 0; i < 3; i++) {
+            Mob z = spawnStill(level, EntityType.ZOMBIE, windPad.offset(-4 + 8 * i, 0, 18), 180.0F);
+            // A mob without AI isn't moved at all, by the wind or anything else: these keep their AI
+            // but can't walk or look for the player.
+            z.setNoAi(false);
+            z.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.MOVEMENT_SPEED).setBaseValue(0.0);
+            z.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.FOLLOW_RANGE).setBaseValue(0.0);
+            z.setItemSlot(net.minecraft.world.entity.EquipmentSlot.HEAD, new ItemStack(Items.LEATHER_HELMET));
+            TEST_ZOMBIES.add(z);
+            testStarts.add(z.position());
+            run(level, "attribute " + z.getStringUUID() + " storms:wind_resistance base set " + ZOMBIE_RESISTANCE[i]);
+        }
+        ServerPlayer player = level.getServer().getPlayerList().getPlayers().get(0);
+        player.setGameMode(GameType.SURVIVAL);
+        player.getAbilities().invulnerable = true;
+        player.onUpdateAbilities();
+        LOG.info("[autotest] wind at the floor: {} m/s", Math.round(StormManager.get(level).windSpeedAt(windPad.getX(), windPad.getY() + 1, windPad.getZ() + 18)));
+    }
+
+    private static void resetWindTest(ServerLevel level, double playerResistance) {
+        run(level, "attribute @p storms:wind_resistance base set " + playerResistance);
+        ServerPlayer player = level.getServer().getPlayerList().getPlayers().get(0);
+        Vec3 p = testStarts.get(0);
+        player.teleportTo(p.x, p.y, p.z);
+        player.setDeltaMovement(Vec3.ZERO);
+        for (int i = 0; i < TEST_ZOMBIES.size(); i++) {
+            Mob z = TEST_ZOMBIES.get(i);
+            Vec3 at = testStarts.get(i + 1);
+            z.teleportTo(at.x, at.y, at.z);
+            z.setDeltaMovement(Vec3.ZERO);
+        }
+    }
+
+    /** Lets the player and the zombies settle for a few ticks, then measures from where they stand. */
+    private static CameraRig windRig() {
+        return m -> {
+            if (stepTick <= 4) {
+                m.player.setDeltaMovement(Vec3.ZERO);
+            }
+            if (stepTick == 4) {
+                onServer(m, AutoTest::anchorTest);
+            }
+            return null;
+        };
+    }
+
+    private static void anchorTest(ServerLevel level) {
+        testAnchors.clear();
+        testAnchors.add(level.getServer().getPlayerList().getPlayers().get(0).position());
+        for (Mob z : TEST_ZOMBIES) {
+            testAnchors.add(z.position());
+        }
+    }
+
+    private static void logWindTest(ServerLevel level, String playerResistance) {
+        if (testAnchors.size() < 4) {
+            LOG.warn("[autotest] wind test: nothing measured");
+            return;
+        }
+        ServerPlayer player = level.getServer().getPlayerList().getPlayers().get(0);
+        double client = Minecraft.getInstance().player == null ? -1
+            : StormShelterView.of(Minecraft.getInstance().player);
+        StormManager manager = StormManager.get(level);
+        for (Mob z : TEST_ZOMBIES) {
+            LOG.info("[autotest]   zombie: removed={} onGround={} noAi={} at {} wind there {} m/s, sky {}, resistance {}", z.isRemoved(), z.onGround(),
+                z.isNoAi(), z.blockPosition(), Math.round(manager.windSpeedAt(z.getX(), z.getY() + 1, z.getZ())),
+                String.format("%.2f", SkyExposure.of(z)), dev.storms.server.StormShelter.of(z, dev.storms.registry.ModAttributes.WIND_RESISTANCE));
+        }
+        LOG.info("[autotest] wind resistance, 25 ticks in the eyewall: player at {} (client sees {}) moved {} blocks; zombies at 0 / 0.5 / 1 moved {} / {} / {} blocks",
+            playerResistance, String.format("%.2f", client), String.format("%.1f", player.position().subtract(testAnchors.get(0)).horizontalDistance()),
+            String.format("%.1f", TEST_ZOMBIES.get(0).position().subtract(testAnchors.get(1)).horizontalDistance()),
+            String.format("%.1f", TEST_ZOMBIES.get(1).position().subtract(testAnchors.get(2)).horizontalDistance()),
+            String.format("%.1f", TEST_ZOMBIES.get(2).position().subtract(testAnchors.get(3)).horizontalDistance()));
+    }
+
+    /** The local player's wind resistance as the client sees it. */
+    private static final class StormShelterView {
+        static double of(net.minecraft.world.entity.player.Player p) {
+            return dev.storms.server.StormShelter.of(p, dev.storms.registry.ModAttributes.WIND_RESISTANCE);
+        }
+    }
+
+    private static void endWindTest(ServerLevel level) {
+        run(level, "attribute @p storms:wind_resistance base set 0");
+        level.getServer().getCommands().performPrefixedCommand(level.getServer().createCommandSourceStack(), "storms clear");
+    }
+
+    /** A Weather Controller's own strike, in a chunk 300 blocks east of the supercell. */
+    private static void controllerStrike(ServerLevel level) {
+        BlockPos at = windPad.offset(48, 0, -48);
+        ChunkPos chunk = ChunkPos.containing(at);
+        try {
+            Method strike = dev.storms.block.WeatherControllerBlock.class.getDeclaredMethod("strike", ServerLevel.class, BlockPos.class,
+                net.minecraft.util.RandomSource.class);
+            strike.setAccessible(true);
+            strike.invoke(null, level, at, level.getRandom());
+        } catch (ReflectiveOperationException e) {
+            LOG.warn("[autotest] couldn't make a Weather Controller strike: {}", e.toString());
+        }
+        // The controller's bolt is the new one in its chunk, there the moment it was made.
+        for (LightningBolt bolt : level.getEntities(EntityType.LIGHTNING_BOLT,
+            b -> !BOLTS.containsKey(b.getUUID()) && ChunkPos.containing(b.blockPosition()).equals(chunk))) {
+            BOLTS.put(bolt.getUUID(), bolt.entityTags().contains(StormManager.STORM_LIGHTNING_TAG) ? "controller tagged" : "controller untagged");
+        }
+    }
+
+    /** An EF3 held still over the floor, and two zombies, one with a wind resistance of 1. */
+    private static void startCoreTest(ServerLevel level) {
+        level.getServer().getCommands().performPrefixedCommand(level.getServer().createCommandSourceStack(), "storms clear");
+        StormState s = StormManager.get(level).createTornado(windPad.getX() + 0.5, windPad.getZ() + 0.5, 0.0, EnhancedFujita.EF3);
+        coreTornado = s.id;
+        holdCoreTornado(level);
+        for (Mob z : CORE_ZOMBIES) {
+            z.discard();
+        }
+        CORE_ZOMBIES.clear();
+        for (int i = 0; i < 2; i++) {
+            Mob z = spawnStill(level, EntityType.ZOMBIE, windPad.offset(-12 + 24 * i, 0, -20), 0.0F);
+            z.setNoAi(false);
+            z.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.MOVEMENT_SPEED).setBaseValue(0.0);
+            z.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.FOLLOW_RANGE).setBaseValue(0.0);
+            z.setItemSlot(net.minecraft.world.entity.EquipmentSlot.HEAD, new ItemStack(Items.LEATHER_HELMET));
+            run(level, "effect give " + z.getStringUUID() + " minecraft:resistance infinite 255 true");
+            run(level, "attribute " + z.getStringUUID() + " storms:wind_resistance base set " + (i == 0 ? 1 : 0));
+            CORE_ZOMBIES.add(z);
+        }
+        ServerPlayer player = level.getServer().getPlayerList().getPlayers().get(0);
+        player.teleportTo(windPad.getX() + 0.5, windPad.getY(), windPad.getZ() - 22.5);
+        run(level, "attribute @p storms:wind_resistance base set 1");
+    }
+
+    private static void holdCoreTornado(ServerLevel level) {
+        StormState s = StormManager.get(level).byId(coreTornado);
+        coreMature = s != null && s.tornado != null && s.tornado.stage == dev.storms.sim.TornadoStage.MATURE;
+        if (s != null) {
+            s.vx = 0;
+            s.vz = 0;
+            if (s.tornado != null) {
+                s.tornado.vx = 0;
+                s.tornado.vz = 0;
+            }
+        }
+    }
+
+    /** Puts the player and the zombies on the tornado's axis. */
+    private static void placeInCore(ServerLevel level) {
+        StormState s = StormManager.get(level).byId(coreTornado);
+        TornadoState t = s == null ? null : s.tornado;
+        if (t == null) {
+            LOG.warn("[autotest] core test: no tornado");
+            return;
+        }
+        t.axisCenter(windPad.getY() + 1.0, AXIS_SERVER);
+        double ax = AXIS_SERVER[0];
+        double az = AXIS_SERVER[1];
+        ServerPlayer player = level.getServer().getPlayerList().getPlayers().get(0);
+        player.teleportTo(ax, windPad.getY(), az);
+        player.setDeltaMovement(Vec3.ZERO);
+        for (int i = 0; i < CORE_ZOMBIES.size(); i++) {
+            Mob z = CORE_ZOMBIES.get(i);
+            z.teleportTo(ax - 1.5 + 3.0 * i, windPad.getY(), az + 1.5);
+            z.setDeltaMovement(Vec3.ZERO);
+        }
+        coreClientStart = null;
+        coreClientMoved = 0;
+        java.util.Arrays.fill(CORE_MOVED, 0);
+        LOG.info("[autotest] core test: {} {} at ({}, {}), core radius {}, the player and the zombies within 2 blocks of its axis",
+            t.peakRating(), t.stage, Math.round(ax), Math.round(az), Math.round(t.coreRadius));
+    }
+
+    private static void anchorCore(ServerLevel level) {
+        CORE_STARTS.clear();
+        CORE_STARTS.add(level.getServer().getPlayerList().getPlayers().get(0).position());
+        for (Mob z : CORE_ZOMBIES) {
+            CORE_STARTS.add(z.position());
+        }
+    }
+
+    private static void trackCore(ServerLevel level) {
+        if (CORE_STARTS.size() < 3) {
+            return;
+        }
+        CORE_MOVED[0] = Math.max(CORE_MOVED[0], level.getServer().getPlayerList().getPlayers().get(0).position().distanceTo(CORE_STARTS.get(0)));
+        for (int i = 0; i < CORE_ZOMBIES.size(); i++) {
+            CORE_MOVED[i + 1] = Math.max(CORE_MOVED[i + 1], CORE_ZOMBIES.get(i).position().distanceTo(CORE_STARTS.get(i + 1)));
+        }
+    }
+
+    private static void endCoreTest(ServerLevel level) {
+        LOG.info("[autotest] in an EF3's core for 55 ticks: player at 1 moved at most {} blocks (on its own client {}), zombie at 1 {} blocks, "
+                + "zombie at 0 {} blocks (rose {})",
+            String.format("%.2f", CORE_MOVED[0]), String.format("%.2f", coreClientMoved), String.format("%.2f", CORE_MOVED[1]),
+            String.format("%.1f", CORE_MOVED[2]), CORE_STARTS.size() < 3 ? "?" : String.format("%.1f", CORE_ZOMBIES.get(1).getY() - CORE_STARTS.get(2).y));
+        for (Mob z : CORE_ZOMBIES) {
+            z.discard();
+        }
+        CORE_ZOMBIES.clear();
+        run(level, "attribute @p storms:wind_resistance base set 0");
+        level.getServer().getCommands().performPrefixedCommand(level.getServer().createCommandSourceStack(), "storms clear");
+    }
+
+    private static void startQuakeTest(ServerLevel level) {
+        ServerPlayer player = level.getServer().getPlayerList().getPlayers().get(0);
+        player.teleportTo(windPad.getX() + 0.5, windPad.getY(), windPad.getZ() + 0.5);
+        player.setDeltaMovement(Vec3.ZERO);
+        run(level, "attribute @p storms:quake_resistance base set 0");
+        for (int i = 0; i < 2; i++) {
+            Mob z = TEST_ZOMBIES.get(i * 2);
+            z.teleportTo(windPad.getX() - 3.5 + 7 * i, windPad.getY(), windPad.getZ() - 4.5);
+            z.setDeltaMovement(Vec3.ZERO);
+            run(level, "attribute " + z.getStringUUID() + " storms:wind_resistance base set 0");
+            run(level, "attribute " + z.getStringUUID() + " storms:quake_resistance base set " + (i == 0 ? 0 : 1));
+            quakePath[i] = 0;
+            quakeLast[i] = z.position();
+        }
+        shakeFree = 0;
+        shakeSteady = 0;
+        rawShakeSteady = 0;
+        run(level, String.format(java.util.Locale.ROOT, "storms earthquake 6.0 %d %d %d", windPad.getX() + 70, windPad.getY(), windPad.getZ()));
+    }
+
+    /** Through the quake: the view's shake as the client draws it, and how far the zombies are jostled. */
+    private static CameraRig quakeRig() {
+        return m -> {
+            double shake = dev.storms.client.ClientQuakes.cameraShake();
+            if (stepTick < 50) {
+                shakeFree = Math.max(shakeFree, shake);
+            } else if (stepTick >= 55) {
+                shakeSteady = Math.max(shakeSteady, shake);
+                rawShakeSteady = Math.max(rawShakeSteady, rawShake());
+            }
+            if (stepTick == 50) {
+                command(m, "attribute @p storms:quake_resistance base set 1");
+            }
+            onServer(m, level -> {
+                for (int i = 0; i < 2; i++) {
+                    Mob z = TEST_ZOMBIES.get(i * 2);
+                    quakePath[i] += z.position().distanceTo(quakeLast[i]);
+                    quakeLast[i] = z.position();
+                }
+            });
+            return null;
+        };
+    }
+
+    private static double rawShake() {
+        try {
+            Field f = dev.storms.client.ClientQuakes.class.getDeclaredField("shake");
+            f.setAccessible(true);
+            return f.getDouble(null);
+        } catch (ReflectiveOperationException e) {
+            return -1;
+        }
+    }
+
+    private static void endQuakeTest(ServerLevel level) {
+        LOG.info("[autotest] quake resistance: view shake {} with resistance 0, {} with resistance 1 (the quake itself shaking {} then); "
+                + "zombies jostled {} blocks with resistance 0, {} with resistance 1",
+            String.format("%.3f", shakeFree), String.format("%.3f", shakeSteady), String.format("%.3f", rawShakeSteady),
+            String.format("%.2f", quakePath[0]), String.format("%.2f", quakePath[1]));
+        run(level, "attribute @p storms:quake_resistance base set 0");
+        level.getServer().getCommands().performPrefixedCommand(level.getServer().createCommandSourceStack(), "storms clear");
+    }
+
+    private static void startSightTest(ServerLevel level) {
+        for (Mob z : TEST_ZOMBIES) {
+            z.discard();
+        }
+        TEST_ZOMBIES.clear();
+        ServerPlayer player = level.getServer().getPlayerList().getPlayers().get(0);
+        player.setGameMode(GameType.SPECTATOR);
+        run(level, "attribute @p storms:storm_sight base set 0");
+        // Standing still, it faces north-east: put the floor in the thick dust just behind its wall.
+        int id = run(level, String.format(java.util.Locale.ROOT, "storms sandstorm %d %d %d pinned 0", windPad.getX() - 55, windPad.getY(),
+            windPad.getZ() + 55));
+        StormState s = StormManager.get(level).byId(id);
+        if (s != null) {
+            s.phase = StormPhase.MATURE;
+            s.phaseTicks = 0;
+            s.phaseDuration = 20000;
+            s.intensity = 1.0;
+        }
+    }
+
+    /** On the floor in the dust, looking along it; logs how far off the fog closes in. */
+    private static CameraRig sightRig(String sight) {
+        return m -> {
+            if (stepTick == 0 || windPad == null) {
+                return null;
+            }
+            double[] cam = {windPad.getX() + 0.5, windPad.getY() + 1.8, windPad.getZ() + 20.5, windPad.getX() + 0.5, windPad.getY() + 4.0,
+                windPad.getZ() - 60.0};
+            if (stepTick == 70) {
+                LOG.info("[autotest] storm sight {}: fog ends {} blocks off, dust overhead {}", sight, lastFogEnd,
+                    String.format("%.2f", ClientStormManager.storms().stream().mapToDouble(st -> st.dustAt(cam[0], cam[2])).max().orElse(0)));
+            }
+            return cam;
+        };
+    }
+
+    private static void startLightningTest(ServerLevel level) {
+        level.getServer().getCommands().performPrefixedCommand(level.getServer().createCommandSourceStack(), "storms clear");
+        BOLTS.clear();
+        taggedTicks = 0;
+        untaggedTicks = 0;
+        int id = run(level, String.format(java.util.Locale.ROOT, "storms supercell %d %d %d pinned 0", windPad.getX(), windPad.getY(), windPad.getZ()));
+        lightningStorm = id;
+        StormState s = StormManager.get(level).byId(id);
+        if (s != null) {
+            s.phase = StormPhase.MATURE;
+            s.phaseTicks = 0;
+            s.phaseDuration = 20000;
+            s.intensity = 1.0;
+            s.precipitation = 1.5;
+            s.tornadic = false;
+        }
+    }
+
+    private static void watchLightning(ServerLevel level) {
+        for (LightningBolt bolt : level.getEntities(EntityType.LIGHTNING_BOLT, e -> true)) {
+            BOLTS.putIfAbsent(bolt.getUUID(), bolt.entityTags().contains(StormManager.STORM_LIGHTNING_TAG) ? "tagged" : "untagged");
+        }
+        var server = level.getServer();
+        var source = server.createCommandSourceStack();
+        if (server.getScoreboard().getObjective(SCORE) == null) {
+            server.getCommands().performPrefixedCommand(source, "scoreboard objectives add " + SCORE + " dummy");
+        }
+        server.getCommands().performPrefixedCommand(source, "execute store success score #tagged " + SCORE
+            + " if entity @e[type=minecraft:lightning_bolt,tag=storms.storm_lightning]");
+        server.getCommands().performPrefixedCommand(source, "execute store success score #untagged " + SCORE
+            + " if entity @e[type=minecraft:lightning_bolt,tag=!storms.storm_lightning]");
+        var objective = server.getScoreboard().getObjective(SCORE);
+        var tagged = server.getScoreboard().getPlayerScoreInfo(net.minecraft.world.scores.ScoreHolder.forNameOnly("#tagged"), objective);
+        var untagged = server.getScoreboard().getPlayerScoreInfo(net.minecraft.world.scores.ScoreHolder.forNameOnly("#untagged"), objective);
+        taggedTicks += tagged != null && tagged.value() > 0 ? 1 : 0;
+        untaggedTicks += untagged != null && untagged.value() > 0 ? 1 : 0;
+    }
+
+    private static void logLightning(ServerLevel level) {
+        java.util.Map<String, Integer> counts = new java.util.TreeMap<>();
+        for (String v : BOLTS.values()) {
+            counts.merge(v, 1, Integer::sum);
+        }
+        StormState s = StormManager.get(level).byId(lightningStorm);
+        ServerPlayer player = level.getServer().getPlayerList().getPlayers().get(0);
+        LOG.info("[autotest] lightning tag: bolts seen {}; ticks when execute found a tagged bolt {}, an untagged one {} "
+                + "(the supercell: {} intensity {} precipitation {} at ({}, {}); the player at ({}, {}))",
+            counts, taggedTicks, untaggedTicks, s == null ? "gone" : s.phase, s == null ? 0 : String.format("%.2f", s.intensity),
+            s == null ? 0 : String.format("%.2f", s.precipitation), s == null ? 0 : (int) s.x, s == null ? 0 : (int) s.z,
+            (int) player.getX(), (int) player.getZ());
+        level.getServer().getCommands().performPrefixedCommand(level.getServer().createCommandSourceStack(), "storms clear");
+    }
+
+    private static void createPinnedStorms(ServerLevel level) {
+        level.getServer().getCommands().performPrefixedCommand(level.getServer().createCommandSourceStack(), "storms clear");
+        TORNADOES.clear();
+        ServerPlayer player = level.getServer().getPlayerList().getPlayers().get(0);
+        player.setGameMode(GameType.SPECTATOR);
+        player.teleportTo(windPad.getX() + 0.5, windPad.getY() + 20, windPad.getZ() + 0.5);
+        int y = windPad.getY();
+        pinnedHurricane = run(level, String.format(java.util.Locale.ROOT, "storms hurricane 5 %d %d %d pinned 0", windPad.getX(), y, windPad.getZ()));
+        pinnedSupercell = run(level, String.format(java.util.Locale.ROOT, "storms supercell %d %d %d pinned 150 EF4",
+            windPad.getX() + 600, y, windPad.getZ()));
+        pinnedRainstorm = run(level, String.format(java.util.Locale.ROOT, "storms rainstorm %d %d %d pinned 50", windPad.getX() - 500, y, windPad.getZ()));
+        logPinned(level, "just pinned");
+        runAsPlayer(level, "storms list");
+    }
+
+    private static void logPinned(ServerLevel level, String when) {
+        ServerPlayer player = level.getServer().getPlayerList().getPlayers().get(0);
+        StormManager manager = StormManager.get(level);
+        for (int id : new int[]{pinnedHurricane, pinnedSupercell, pinnedRainstorm}) {
+            StormState s = manager.byId(id);
+            if (s == null) {
+                LOG.info("[autotest] {}: storm #{} is gone", when, id);
+                continue;
+            }
+            LOG.info("[autotest] {}: {} #{} pinned={} anchor ({}, {}) radius {} lowest {} phase {} age {} {} blocks from its anchor "
+                    + "(furthest so far {}), category {}, tornadoes so far {}, tornado now {}, tornadic={}",
+                when, s.kind.id(), s.id, s.pinned, (int) s.anchorX, (int) s.anchorZ, s.pinRadius, s.lowestRating, s.phase, s.age,
+                Math.round(Math.hypot(s.x - s.anchorX, s.z - s.anchorZ)), Math.round(PIN_FURTHEST.getOrDefault(id, 0.0)),
+                s.isHurricane() ? s.category() : "-", s.tornadoCount,
+                s.tornado == null ? "none" : s.tornado.peakRating() + " " + s.tornado.stage, s.tornadic);
+        }
+        java.util.Map<String, Integer> ratings = new java.util.TreeMap<>();
+        for (String r : TORNADOES.values()) {
+            ratings.merge(r, 1, Integer::sum);
+        }
+        LOG.info("[autotest] {}: tornadoes seen from the pinned supercell {}; alert at the player {}; all storms {}", when, ratings,
+            TornadoAlerts.outlook(player).alert(), describeStorms(level));
+    }
+
+    @SubscribeEvent
+    public static void onServerTick(net.neoforged.neoforge.event.tick.ServerTickEvent.Post event) {
+        if (ENABLED && trackNatural) {
+            for (StormState s : StormManager.get(event.getServer().overworld()).storms()) {
+                SEEN_STORMS.add(s.id);
+            }
+            for (var q : dev.storms.server.QuakeManager.get(event.getServer().overworld()).quakes()) {
+                SEEN_QUAKES.add(q.id);
+            }
+        }
+        if (!ENABLED || !trackTornadoes) {
+            return;
+        }
+        StormManager manager = StormManager.existing(event.getServer().overworld());
+        StormState s = manager == null ? null : manager.byId(pinnedSupercell);
+        if (s != null && s.tornado != null && s.tornado.stage == dev.storms.sim.TornadoStage.MATURE) {
+            TORNADOES.putIfAbsent(s.tornado.id, s.tornado.peakRating().name());
+        }
+        for (int id : new int[]{pinnedHurricane, pinnedSupercell, pinnedRainstorm}) {
+            StormState p = manager == null ? null : manager.byId(id);
+            if (p != null && p.pinned) {
+                PIN_FURTHEST.merge(id, Math.hypot(p.x - p.anchorX, p.z - p.anchorZ), Math::max);
+            }
+        }
+    }
+
+    /** A storm saved by 1.10.0 (no pin fields) loads unpinned, and saves again without them. */
+    private static void checkOldSave(ServerLevel level) {
+        net.minecraft.nbt.CompoundTag storm = new net.minecraft.nbt.CompoundTag();
+        storm.putInt("id", 7);
+        storm.putString("kind", "hurricane");
+        storm.putDouble("x", 10);
+        storm.putDouble("z", 20);
+        storm.putDouble("max_wind", 75);
+        storm.putBoolean("tornadic", false);
+        net.minecraft.nbt.ListTag list = new net.minecraft.nbt.ListTag();
+        list.add(storm);
+        net.minecraft.nbt.CompoundTag tag = new net.minecraft.nbt.CompoundTag();
+        tag.putInt("next_id", 8);
+        tag.put("storms", list);
+        @SuppressWarnings("deprecation")
+        var codec = dev.storms.server.StormSavedData.TYPE.codec();
+        var data = codec.parse(net.minecraft.nbt.NbtOps.INSTANCE, tag).getOrThrow();
+        var again = codec.encodeStart(net.minecraft.nbt.NbtOps.INSTANCE, data).getOrThrow();
+        LOG.info("[autotest] a 1.10.0 save loads and saves again as {}", again);
+    }
+
+    private static void unpinTest(ServerLevel level) {
+        StormManager manager = StormManager.get(level);
+        int first = run(level, "storms unpin " + pinnedHurricane);
+        StormState h = manager.byId(pinnedHurricane);
+        LOG.info("[autotest] unpinned hurricane #{}: the command returned {}, pinned now {}", pinnedHurricane, first, h != null && h.pinned);
+        int again = run(level, "storms unpin " + pinnedHurricane);
+        int missing = run(level, "storms unpin 99999");
+        LOG.info("[autotest] /storms unpin again returned {}, for a storm that doesn't exist {}", again, missing);
+        runAsPlayer(level, "storms list");
+        // Keep it near the player, who watches it weaken over land.
+        ServerPlayer player = level.getServer().getPlayerList().getPlayers().get(0);
+        if (h != null) {
+            player.teleportTo(h.x, player.getY(), h.z);
+        }
+    }
+
+    private static void startNaturalPinned(ServerLevel level) {
+        ServerPlayer player = level.getServer().getPlayerList().getPlayers().get(0);
+        player.setGameMode(GameType.CREATIVE);
+        savedMaxStorms = StormsConfig.SERVER.maxStormsPerDimension.get();
+        savedSpawnChance = StormsConfig.SERVER.spawnChanceClear.get();
+        StormsConfig.SERVER.maxStormsPerDimension.set(2);
+        StormsConfig.SERVER.spawnChanceClear.set(1.0);
+        int x = (int) player.getX();
+        int y = (int) player.getY();
+        int z = (int) player.getZ();
+        run(level, String.format(java.util.Locale.ROOT, "storms supercell %d %d %d pinned 0", x + 900, y, z));
+        run(level, String.format(java.util.Locale.ROOT, "storms supercell %d %d %d pinned 0", x - 900, y, z));
+        run(level, String.format(java.util.Locale.ROOT, "storms rainstorm %d %d %d pinned 0", x, y, z + 900));
+        run(level, String.format(java.util.Locale.ROOT, "storms rainstorm %d %d %d pinned 0", x, y, z - 900));
+        run(level, String.format(java.util.Locale.ROOT, "storms hurricane 1 %d %d %d pinned 0", x + 900, y, z + 900));
+        LOG.info("[autotest] natural spawning with pinned storms: maxStormsPerDimension 2, storms {}", describeStorms(level));
+    }
+
+    private static void endNatural(ServerLevel level, String when) {
+        int natural = 0;
+        int naturalRain = 0;
+        for (StormState s : StormManager.get(level).storms()) {
+            natural += s.pinned ? 0 : 1;
+            naturalRain += !s.pinned && s.isRainstorm() ? 1 : 0;
+        }
+        // Rain storms have a cap of their own, so up to twice maxStormsPerDimension may come.
+        LOG.info("[autotest] natural storms after 30 seconds at full chance {}: {} new ({} rain storms, {} others; each capped at {}); all storms {}",
+            when, natural, naturalRain, natural - naturalRain, StormsConfig.SERVER.maxStormsPerDimension.get(), describeStorms(level));
+        if (savedMaxStorms > 0) {
+            StormsConfig.SERVER.maxStormsPerDimension.set(savedMaxStorms);
+            StormsConfig.SERVER.spawnChanceClear.set(savedSpawnChance);
+            savedMaxStorms = 0;
+        }
+    }
+
+    /** A category 2 hurricane pinned 400 blocks out to sea, and natural hurricanes at full chance. */
+    private static void startNaturalHurricane(ServerLevel level) {
+        if (naturalCoast == null) {
+            LOG.warn("[autotest] natural hurricane test: no coast");
+            return;
+        }
+        naturalChance = StormsConfig.SERVER.spawnChanceClear.get();
+        hurricaneFrequency = StormsConfig.SERVER.hurricaneFrequency.get();
+        StormsConfig.SERVER.spawnChanceClear.set(1.0);
+        StormsConfig.SERVER.hurricaneFrequency.set(10.0);
+        int x = (int) (naturalCoast.getX() + Math.cos(coastSeaward) * 400.0);
+        int z = (int) (naturalCoast.getZ() + Math.sin(coastSeaward) * 400.0);
+        int id = run(level, String.format(java.util.Locale.ROOT, "storms hurricane 2 %d %d %d pinned 0", x, level.getSeaLevel(), z));
+        LOG.info("[autotest] natural hurricanes beside a pinned one: hurricane #{} pinned at ({}, {}), over the sea={}", id, x, z,
+            StormManager.get(level).environment().overWater(x, z));
+    }
+
+    private static void endNaturalHurricane(ServerLevel level) {
+        StormsConfig.SERVER.spawnChanceClear.set(naturalChance);
+        StormsConfig.SERVER.hurricaneFrequency.set(hurricaneFrequency);
+        int pinned = 0;
+        int natural = 0;
+        for (StormState s : StormManager.get(level).storms()) {
+            if (s.isHurricane()) {
+                pinned += s.pinned ? 1 : 0;
+                natural += s.pinned ? 0 : 1;
+            }
+        }
+        LOG.info("[autotest] natural hurricanes after 30 seconds at full chance beside a pinned one: {} natural, {} pinned; all storms {}",
+            natural, pinned, describeStorms(level));
+        level.getServer().getCommands().performPrefixedCommand(level.getServer().createCommandSourceStack(), "storms clear");
+    }
+
+    private static void startFrequencyZero(ServerLevel level) {
+        savedMaxStorms = StormsConfig.SERVER.maxStormsPerDimension.get();
+        savedSpawnChance = StormsConfig.SERVER.spawnChanceClear.get();
+        earthquakeFrequency = StormsConfig.SERVER.earthquakeFrequency.get();
+        StormsConfig.SERVER.spawnChanceClear.set(1.0);
+        StormsConfig.SERVER.earthquakeFrequency.set(100.0);
+        StormsConfig.SERVER.dimensionFrequencies.set(List.of("minecraft:overworld 0"));
+        LOG.info("[autotest] dimensionFrequencies {}: the overworld's multiplier is {}", StormsConfig.SERVER.dimensionFrequencies.get(),
+            dev.storms.server.StormDimensions.frequency(level));
     }
 }

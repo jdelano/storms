@@ -26,6 +26,7 @@ public final class StormsConfig {
 
     public static final class Server {
         public final ModConfigSpec.ConfigValue<List<? extends String>> dimensions;
+        public final ModConfigSpec.ConfigValue<List<? extends String>> dimensionFrequencies;
         public final ModConfigSpec.BooleanValue naturalStorms;
         public final ModConfigSpec.IntValue maxStormsPerDimension;
         public final ModConfigSpec.DoubleValue spawnChanceThunder;
@@ -102,6 +103,16 @@ public final class StormsConfig {
                     "dimensions with an open sky: not the Nether or the End. A dimension named in full always counts.")
                 .defineListAllowEmpty("dimensions", List.of("minecraft:overworld"), () -> "minecraft:overworld",
                     dev.storms.server.StormDimensions::valid);
+            dimensionFrequencies = b.comment(
+                    "How often natural weather comes to particular dimensions, as \"pattern multiplier\" entries, like",
+                    "[\"somemod:skylands 0\", \"othermod:* 3\"]. The patterns take the same forms as in dimensions (and the",
+                    "wildcards again only take in dimensions with an open sky); the first entry that matches a dimension decides,",
+                    "and a dimension that matches none gets 1. The multiplier, from 0 to 100, scales the chances of natural",
+                    "supercells, blizzards, sand storms, rain storms, hurricanes and earthquakes there. 0 means no natural weather",
+                    "at all, though commands and weather controllers still work. A dimension must also be on the dimensions list",
+                    "above to have any weather.")
+                .defineListAllowEmpty("dimensionFrequencies", List.of(), () -> "minecraft:overworld 1",
+                    dev.storms.server.StormDimensions::validFrequency);
 
             b.comment("Storm spawning and behaviour").push("storms");
             naturalStorms = b.comment("Whether supercell thunderstorms form naturally near players.")

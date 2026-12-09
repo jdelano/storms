@@ -525,6 +525,11 @@ public final class StormManager {
         if (!supportsStorms(level)) {
             return;
         }
+        // dimensionFrequencies: how often natural weather comes to this dimension.
+        double frequency = StormDimensions.frequency(level);
+        if (frequency <= 0.0) {
+            return;
+        }
         List<ServerPlayer> players = new ArrayList<>();
         for (ServerPlayer p : level.players()) {
             if (!p.isSpectator()) {
@@ -537,6 +542,7 @@ public final class StormManager {
         var random = level.getRandom();
         double chance = level.isThundering() ? cfg.spawnChanceThunder.get()
             : level.isRaining() ? cfg.spawnChanceRain.get() : cfg.spawnChanceClear.get();
+        chance *= frequency;
         // Pinned storms are left out of every count: they take no natural storm's place.
         int rainstorms = 0;
         int hurricanes = 0;
@@ -556,7 +562,7 @@ public final class StormManager {
         // Hurricanes are rarer still and come only to coasts and the open sea, one at a time. They
         // take no supercell's place either.
         if (cfg.naturalHurricanes.get() && hurricanes == 0
-            && random.nextDouble() < chance * cfg.hurricaneFrequency.get()) {
+            && random.nextDouble() < Math.min(1.0, chance * cfg.hurricaneFrequency.get())) {
             ServerPlayer target = players.get(random.nextInt(players.size()));
             spawnHurricaneNear(target);
         }
@@ -564,7 +570,7 @@ public final class StormManager {
         // own room: they never make tornadoes, and they take no supercell's place, so tornadoes
         // come as often as they would without them.
         if (cfg.naturalRainstorms.get() && rainstorms < cfg.maxStormsPerDimension.get()
-            && random.nextDouble() < chance * cfg.rainstormFrequency.get()) {
+            && random.nextDouble() < Math.min(1.0, chance * cfg.rainstormFrequency.get())) {
             ServerPlayer target = players.get(random.nextInt(players.size()));
             if (rainyClimate(target.blockPosition())) {
                 spawnRainstormNear(target);
@@ -573,7 +579,7 @@ public final class StormManager {
         if (!cfg.naturalStorms.get() || others >= cfg.maxStormsPerDimension.get()) {
             return;
         }
-        if (random.nextDouble() >= chance) {
+        if (random.nextDouble() >= Math.min(1.0, chance)) {
             return;
         }
         ServerPlayer target = players.get(random.nextInt(players.size()));

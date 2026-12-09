@@ -292,10 +292,15 @@ public final class QuakeManager {
         if (players.isEmpty()) {
             return;
         }
+        // dimensionFrequencies: how often natural earthquakes come to this dimension.
+        double frequency = StormDimensions.frequency(level);
+        if (frequency <= 0.0) {
+            return;
+        }
         RandomSource random = level.getRandom();
         StormsConfig.Server cfg = StormsConfig.SERVER;
         // earthquakeFrequency per player per day, checked every 30 seconds.
-        double chance = cfg.earthquakeFrequency.get() * NATURAL_CHECK_INTERVAL / 24000.0 * players.size();
+        double chance = cfg.earthquakeFrequency.get() * NATURAL_CHECK_INTERVAL / 24000.0 * players.size() * frequency;
         if (random.nextDouble() >= Math.min(1.0, chance)) {
             return;
         }

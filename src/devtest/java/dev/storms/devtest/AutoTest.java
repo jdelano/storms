@@ -2162,6 +2162,31 @@ public final class AutoTest {
                     String.format("%.2f", coastSeaward));
             });
         }, null));
+        // A tornado out at sea, seen from up on the shore with the sea behind it: it stands on the
+        // water, in front of it, with improved transparency as without.
+        STEPS.add(new Step("storms_19z_water_tornado", 240, m -> onServer(m, level -> {
+            if (coast == null) {
+                return;
+            }
+            StormManager.get(level).clear();
+            double x = coast.getX() + Math.cos(coastSeaward) * 70.0;
+            double z = coast.getZ() + Math.sin(coastSeaward) * 70.0;
+            // Held where it touched down, to photograph.
+            StormState s = StormManager.get(level).createTornado(x, z, coastSeaward, EnhancedFujita.EF4);
+            s.vx = 0;
+            s.vz = 0;
+            s.tornado.vx = 0;
+            s.tornado.vz = 0;
+            waterTornado = new Vec3(x, level.getSeaLevel(), z);
+            TornadoState t = serverTornado(level);
+            LOG.info("[autotest] tornado out at sea at ({}, {}): ground {}, sea level {}", (int) x, (int) z,
+                t == null ? "?" : String.format("%.1f", t.groundY), level.getSeaLevel());
+        }), m -> waterTornadoView()));
+        STEPS.add(new Step("storms_19z_water_tornado_improved", 60, m -> m.options.improvedTransparency().set(true), m -> waterTornadoView()));
+        STEPS.add(new Step("storms_19z_water_tornado_done", 10, m -> {
+            m.options.improvedTransparency().set(false);
+            command(m, "storms clear");
+        }, null));
         // On the coast a controller offers hurricanes and tsunamis too.
         STEPS.add(new Step("storms_19z_coast_controller", 50, m -> {
             onServer(m, level -> {
@@ -2882,6 +2907,20 @@ public final class AutoTest {
         if (shaken == 0) {
             LOG.warn("[autotest] no shaken sand after the {}", when);
         }
+    }
+
+    private static Vec3 waterTornado;
+
+    /** From high up behind the shore, looking down and out to sea at the tornado. */
+    private static double[] waterTornadoView() {
+        Vec3 w = waterTornado;
+        BlockPos c = coast;
+        if (w == null || c == null) {
+            return null;
+        }
+        double sx = Math.cos(coastSeaward);
+        double sz = Math.sin(coastSeaward);
+        return new double[]{c.getX() - sx * 10.0, w.y + 36.0, c.getZ() - sz * 10.0, w.x, w.y + 10.0, w.z};
     }
 
     private static void placeRiders(ServerLevel level) {

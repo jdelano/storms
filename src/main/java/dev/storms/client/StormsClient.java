@@ -48,6 +48,7 @@ public final class StormsClient {
         modBus.addListener(StormSprites::registerProviders);
         modBus.addListener(StormsClient::onRegisterParticleGroups);
         modBus.addListener(StormRenderPipelines::register);
+        modBus.addListener((net.neoforged.fml.event.lifecycle.FMLClientSetupEvent event) -> dev.storms.client.render.ShaderCompat.init());
         modBus.addListener(StormsClient::onRegisterRenderers);
         modBus.addListener(StormsClient::onRegisterLayers);
         modBus.addListener(StormsClient::onRegisterScreens);

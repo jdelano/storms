@@ -70,8 +70,8 @@ public final class QuakeManager {
     private static final int SURFACE_SEARCH = 12;
     /** Blocks shaken down per tick, at most. */
     private static final int MAX_COLLAPSES = 30;
-    /** How far down through sand the shaking turns it into shaken sand. */
-    private static final int SHAKEN_SAND_DEPTH = 3;
+    /** Positions examined around each player per tick for sand to settle, while it shakes hardest. */
+    private static final int SAND_SAMPLES = 320;
     /** How wide the patches of shaken sand are, roughly, in blocks. */
     private static final double SHAKEN_SAND_PATCH = 10.0;
 
@@ -264,6 +264,7 @@ public final class QuakeManager {
             if (cfg.earthquakeDamage.get()) {
                 collapses += shakeDown(q, MAX_COLLAPSES - collapses);
             }
+            settleSand(q);
             if ((q.age & 1) == 0) {
                 jostle(q);
             }
@@ -628,7 +629,6 @@ public final class QuakeManager {
                     // Most of what can come down is near the surface: roofs, bridges, overhangs.
                     // The first block down from the top with nothing under it.
                     int top = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z) - 1;
-                    settleSand(q, x, top, z, now, pos);
                     for (int d = 0; d < SURFACE_SEARCH; d++) {
                         pos.set(x, top - d - 1, z);
                         BlockState under = level.getBlockState(pos);
@@ -653,22 +653,47 @@ public final class QuakeManager {
     }
 
     /**
-     * Strong shaking packs sand down and sorts its grains into ripples: sand at the top of the
-     * column at (x, z) becomes shaken sand, down through the sand to a few blocks deep. Stronger
-     * shaking takes in more of the ground: none at intensity VI, about a third of it at VII,
-     * most at VIII and all at IX. Which ground goes first is fixed for each earthquake, in
-     * patches, so the shaken sand lies in patches too, as liquefied ground does.
+     * Settles sand around players wherever they feel the shaking. In patches, a share of the
+     * columns of sand and red sand ({@link Earthquake#settledSandShare}) turns to shaken sand: the
+     * top block where the shaking is light, down to three blocks where it's strong. Whether a
+     * column settles is decided once for each earthquake, so looking at it again changes nothing,
+     * and each earthquake settles more.
      */
-    private void settleSand(Earthquake q, int x, int top, int z, double intensity, BlockPos.MutableBlockPos pos) {
-        double share = Noise.clamp((intensity - 6.0) / 3.0, 0.0, 1.0);
-        if (share <= 0.0) {
-            return;
+    private void settleSand(Earthquake q) {
+        RandomSource random = level.getRandom();
+        BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+        for (ServerPlayer player : level.players()) {
+            double distance = q.distanceToFault(player.getX(), player.getZ());
+            double envelope = q.envelope(distance, q.age);
+            if (envelope < 0.2 || Earthquake.intensity(q.magnitude, Math.max(0.0, distance - SHAKE_RADIUS)) < Earthquake.FELT_INTENSITY) {
+                continue;
+            }
+            int samples = (int) (SAND_SAMPLES * envelope);
+            int px = (int) Math.floor(player.getX());
+            int pz = (int) Math.floor(player.getZ());
+            for (int i = 0; i < samples; i++) {
+                int x = px + random.nextInt(2 * SHAKE_RADIUS + 1) - SHAKE_RADIUS;
+                int z = pz + random.nextInt(2 * SHAKE_RADIUS + 1) - SHAKE_RADIUS;
+                double intensity = Earthquake.intensity(q.magnitude, q.distanceToFault(x + 0.5, z + 0.5));
+                double share = Earthquake.settledSandShare(intensity);
+                double roll = 0.5 + 0.5 * Noise.hash(q.seed ^ 0x53414E44L, ((long) x << 32) ^ (z & 0xFFFFFFFFL));
+                // Looser ground, in patches, settles more: up to about twice the share.
+                if (share <= 0.0 || roll >= 1.0 - Math.pow(1.0 - share, 2.0) || !LoadedChunks.has(level, x >> 4, z >> 4)) {
+                    continue;
+                }
+                double loose = Noise.clamp(1.0 + 1.6 * Noise.fractal2(q.seed ^ 0x5A4D5A4DL, x / SHAKEN_SAND_PATCH, z / SHAKEN_SAND_PATCH), 0.0, 2.0);
+                if (roll >= 1.0 - Math.pow(1.0 - share, loose)) {
+                    continue;
+                }
+                int top = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z) - 1;
+                settleColumn(x, top, z, Earthquake.settledSandDepth(intensity), pos);
+            }
         }
-        double ground = 0.5 + 0.5 * Noise.fractal2(q.seed ^ 0x5A4D5A4DL, x / SHAKEN_SAND_PATCH, z / SHAKEN_SAND_PATCH);
-        if (ground >= share) {
-            return;
-        }
-        for (int d = 0; d < SHAKEN_SAND_DEPTH; d++) {
+    }
+
+    /** Turns sand and red sand at the top of a column into shaken sand, down to {@code depth} blocks. */
+    private void settleColumn(int x, int top, int z, int depth, BlockPos.MutableBlockPos pos) {
+        for (int d = 0; d < depth; d++) {
             pos.set(x, top - d, z);
             BlockState state = level.getBlockState(pos);
             Block shaken;

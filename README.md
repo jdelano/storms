@@ -87,9 +87,10 @@ swirling dust cloud.
     gorge 50 blocks deep, and at 10 an abyss a dozen blocks across and 2.5 kilometres long that
     goes right through the bottom of the world.
   - Aftershocks follow.
-  - Where the shaking reaches intensity VII, it packs patches of sand and red sand down into
-    **shaken sand**, up to three blocks deep. The harder the shaking, the more of it; at IX
-    nearly all the sand turns.
+  - Every earthquake you feel settles some of the sand and red sand around you into **shaken
+    sand**, in patches. Light shaking settles the top block here and there; the harder it shakes,
+    the more of it settles and the deeper, down to three blocks, and from intensity VII or so all
+    of it does.
   - Natural earthquakes are rare and mostly small, as in the real world.
 - **Tsunamis.** An earthquake of 6.5 or more in or near the sea sends a tsunami ashore, with a
   warning of when it will arrive and how high it will be.
@@ -140,7 +141,7 @@ swirling dust cloud.
 | **Bottled Rain** | Stand out in a storm's rain and use an empty glass bottle on the rain, the way you'd collect dragon's breath. Ordinary rain doesn't count: it has to be a supercell's rain core, a thunderstorm, or a chunk whose weather controller is set to thunderstorm. Using the bottle on water still fills it with water. |
 | **Lightning in a Bottle** | Use an empty glass bottle on a charged creeper (one that's been struck by lightning). The bottle takes its charge, and the creeper, now an ordinary creeper, comes after you. Get away before it blows up! |
 | **Charged Ender Pearl** | Dropped by a charged enderman when a player kills it (see below). |
-| **Shaken Sand and Shaken Red Sand** | Sand and red sand that strong earthquake shaking (intensity VII or more) has packed down, in patches up to three blocks deep. Dig it with a shovel. It falls like sand, cactus and sugar cane grow on it, and it smelts into glass. |
+| **Shaken Sand and Shaken Red Sand** | Sand and red sand an earthquake has shaken and packed down. Every earthquake you feel settles some of the sand within about 48 blocks of you, the top block here and there in light shaking and more of it, deeper, in strong shaking. Be in a desert or on a beach when one comes, or lay sand out around you and wait. Dig it with a shovel. It falls like sand, cactus and sugar cane grow on it, and it smelts into glass. |
 
 ## Twisted wood
 
@@ -197,7 +198,9 @@ Crafting it takes two steps.
 |---|---|---|
 | Hailstone | Bottled Rain | Hailstone |
 | Twisted Planks | Nether Star | Twisted Planks |
-| Hailstone | Lightning in a Bottle | Hailstone |
+| Shaken Sand | Lightning in a Bottle | Shaken Sand |
+
+Shaken red sand works as well as shaken sand.
 
 **Weather Controller**
 
@@ -438,7 +441,8 @@ Server settings live in `serverconfig/storms-server.toml` (per world). Client se
 - `maxNaturalMagnitude` is the biggest earthquake that strikes naturally (7.0 by default).
 - `faultRupture` lets earthquakes of 6.5 and up tear the ground open.
 - `earthquakeDamage` lets strong shaking bring down unsupported blocks and break glass. Blocks
-  with block entities, such as chests, are never shaken down.
+  with block entities, such as chests, are never shaken down. Sand settles into shaken sand
+  either way, so the weather controller can always be made.
 - `aftershocks` turns aftershocks on or off.
 - `quakeBlocksPerTick` caps how many blocks an opening chasm removes each tick.
 
@@ -576,11 +580,13 @@ That runs an automated in-game check:
     the tsunami it builds a wooden house, a yard walled with stone brick taller than the wave, two
     oak trees and some cows and sheep. It photographs the storm surge, the tsunami's front and the
     flood, and checks that all the water drains away afterwards, that the house and the trees are
-    gone, that the yard is dry inside, and how far the animals were carried. Inland it builds a wooden house and a stone footbridge and sets off
-    earthquakes of magnitude 5, 8 and 10. It photographs the ground splitting open and the abyss,
-    and logs what was shaken down, how much of a patch of sand turned to shaken sand, how deep the
-    chasm goes, the server's tick times, and whether the chasm carries on into chunks loaded
-    later. It also lets an earthquake strike naturally.
+    gone, that the yard is dry inside, and how far the animals were carried. Inland it builds a
+    wooden house and a stone footbridge and sets off earthquakes of magnitude 5, 8 and 10, after
+    a light one like most natural earthquakes. It photographs the ground splitting open and the
+    abyss, and logs what was shaken down, how much of a patch of sand turned to shaken sand in
+    the light earthquake and in the magnitude 8, how deep the chasm goes, the server's tick times,
+    and whether the chasm carries on into chunks loaded later. It also lets an earthquake strike
+    naturally.
 11. It bottles a charged creeper's lightning, strikes an enderman with lightning, and kills the
     charged enderman to check its drops. It also checks that charged endermen can spawn in a
     thunderstorm chunk at night, but not in clear weather.

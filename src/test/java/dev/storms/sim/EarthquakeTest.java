@@ -152,4 +152,24 @@ class EarthquakeTest {
         small.age = 1000;
         assertTrue(small.finished());
     }
+
+    @Test
+    void everyFeltQuakeSettlesSomeSandAndStrongerOnesMore() {
+        assertEquals(0.0, Earthquake.settledSandShare(2.9), 1e-9);
+        assertEquals(0.06, Earthquake.settledSandShare(Earthquake.FELT_INTENSITY), 1e-9);
+        double last = 0.0;
+        for (double i = 3.0; i <= 12.0; i += 0.25) {
+            double share = Earthquake.settledSandShare(i);
+            assertTrue(share >= last && share <= 1.0, "share " + share + " at " + i);
+            last = share;
+        }
+        assertEquals(1.0, Earthquake.settledSandShare(7.5), 1e-9);
+        // A natural magnitude 4 a few dozen blocks off, felt at about III to IV, settles some.
+        assertTrue(Earthquake.settledSandShare(Earthquake.intensity(4.0, 40.0)) > 0.08);
+        // The top block only in light shaking, deeper in strong.
+        assertEquals(1, Earthquake.settledSandDepth(3.5));
+        assertEquals(2, Earthquake.settledSandDepth(5.0));
+        assertEquals(3, Earthquake.settledSandDepth(7.0));
+        assertEquals(3, Earthquake.settledSandDepth(12.0));
+    }
 }

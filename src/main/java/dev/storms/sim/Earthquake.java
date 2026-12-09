@@ -40,6 +40,8 @@ public final class Earthquake {
     public static final double RUPTURE_SPEED = 3.0;
     /** The strongest intensity there is: XII, total destruction. */
     public static final double MAX_INTENSITY = 12.0;
+    /** Intensity III, from which people feel an earthquake and loose sand starts to settle. */
+    public static final double FELT_INTENSITY = 3.0;
 
     public int id;
     public long seed;
@@ -127,6 +129,23 @@ public final class Earthquake {
     public static double intensity(double magnitude, double distance) {
         double i = faultIntensity(magnitude) - 2.8 * Math.log10(1.0 + Math.max(0.0, distance) / 25.0);
         return Noise.clamp(i, 0.0, MAX_INTENSITY);
+    }
+
+    /**
+     * Of the sand where the shaking reaches {@code intensity}, the share that settles into shaken
+     * sand: about one column in sixteen where it's only just felt (III), nearly twice as much with
+     * each step up, and all of it from about VII and a half.
+     */
+    public static double settledSandShare(double intensity) {
+        if (intensity < FELT_INTENSITY) {
+            return 0.0;
+        }
+        return Math.min(1.0, 0.06 * Math.pow(1.9, intensity - FELT_INTENSITY));
+    }
+
+    /** How many blocks down sand settles: the top block in light shaking, two from V, three from VII. */
+    public static int settledSandDepth(double intensity) {
+        return intensity < 5.0 ? 1 : intensity < 7.0 ? 2 : 3;
     }
 
     /** How far from the fault the shaking is still at least {@code intensity}, blocks. */

@@ -6,12 +6,16 @@
     "R": "storms:bottled_rain",
     "T": "storms:twisted_planks",
     "S": "minecraft:nether_star",
-    "L": "storms:lightning_in_a_bottle"
+    "L": "storms:lightning_in_a_bottle",
+    "Q": [
+      "storms:shaken_sand",
+      "storms:shaken_red_sand"
+    ]
   },
   "pattern": [
     "HRH",
     "TST",
-    "HLH"
+    "QLQ"
   ],
   "result": {
     "id": "storms:storm_core"

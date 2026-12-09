@@ -57,8 +57,8 @@ server. It needs no other mods.
 - **The ground splits open** from magnitude 6.5, faster than you can run: a crack at 7, a chasm at
   8, a gorge at 9, and at 10 an abyss that goes right through the bottom of the world.
   Aftershocks follow.
-- **Shaken sand.** Strong shaking packs patches of sand and red sand down into shaken sand, up to
-  three blocks deep: the harder the shaking, the more of it.
+- **Shaken sand.** Every earthquake you feel settles some of the sand around you into shaken
+  sand: the top block here and there in light shaking, more of it and deeper the harder it shakes.
 - **Tsunamis** follow big earthquakes at sea, with a warning of when the wave will arrive and how
   high it will be. The front races in as a line of white water, then the sea rises and pours
   inland, up to twenty blocks or more for a magnitude 9.
@@ -80,7 +80,7 @@ server. It needs no other mods.
   tsunami from 3 to 30 blocks high. Storms that can't happen there are greyed out, with the
   reason.
 - **Storm remnants**, the ingredients of the weather controller, which you can only get from
-  storms:
+  storms and earthquakes:
 
 | Item | How to get it |
 |---|---|
@@ -89,6 +89,7 @@ server. It needs no other mods.
 | Lightning in a Bottle | Use an empty bottle on a charged creeper. |
 | Twisted Logs and Twisted Timber | Left standing where a tornado tore through wood. |
 | Charged Ender Pearl | Dropped by a charged enderman when you kill it. |
+| Shaken Sand | Sand an earthquake shook. Every earthquake you feel settles some of the sand around you. |
 
 - **Charged endermen.** Lightning turns an enderman into a tougher, crackling charged enderman,
   and they roam during thunderstorms.
@@ -101,7 +102,7 @@ server. It needs no other mods.
 |---|---|---|
 | Hailstone | Bottled Rain | Hailstone |
 | Twisted Planks | Nether Star | Twisted Planks |
-| Hailstone | Lightning in a Bottle | Hailstone |
+| Shaken Sand | Lightning in a Bottle | Shaken Sand |
 
 **Weather Controller**
 

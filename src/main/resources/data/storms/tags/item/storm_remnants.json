@@ -5,6 +5,8 @@
     "storms:hailstone",
     "storms:bottled_rain",
     "storms:lightning_in_a_bottle",
-    "storms:charged_ender_pearl"
+    "storms:charged_ender_pearl",
+    "storms:shaken_sand",
+    "storms:shaken_red_sand"
   ]
 }

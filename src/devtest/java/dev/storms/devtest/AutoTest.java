@@ -2335,6 +2335,17 @@ public final class AutoTest {
             atTick(35, m -> onServer(m, level -> logTsunamiSite(level, "after the drain")), AutoTest::tsunamiSiteView)));
 
         // Earthquakes: a 5 that is only felt, an 8 that splits the ground, and a 10 that opens an abyss.
+        // A light earthquake a little way off, felt at about III to IV like most natural ones,
+        // settles some of a patch of sand by the player: the top block here and there.
+        STEPS.add(new Step("storms_19r_quake_light_sand", 140, m -> onServer(m, level -> {
+            dev.storms.server.QuakeManager.get(level).clear();
+            BlockPos spot = inland(level, 240.0);
+            moveTo(level, spot);
+            int cx = spot.getX() + 8;
+            int cz = spot.getZ();
+            dev.storms.sim.Earthquake q = dev.storms.server.QuakeManager.get(level).startEarthquake(cx - 40.0, cz, 4.0, Math.PI / 2.0, false);
+            laySandPatch(level, cx, cz, q);
+        }), atTick(135, m -> onServer(m, level -> logSandPatch(level, "light earthquake")), m -> sandView())));
         STEPS.add(new Step("storms_19r_quake_m5", 160, m -> onServer(m, level -> {
             quakeSpot = inland(level, 160.0);
             moveTo(level, quakeSpot);
@@ -2388,13 +2399,7 @@ public final class AutoTest {
             double gy = quakeSpot == null ? 70 : quakeSpot.getY();
             return new double[]{from[0], gy + 14.0, from[1], to[0], gy - 8.0, to[1]};
         })));
-        STEPS.add(new Step("storms_19r_quake_m8_sand", 40, m -> onServer(m, level -> logSandPatch(level, "magnitude 8")), m -> {
-            BlockPos c = sandPatch;
-            if (c == null) {
-                return null;
-            }
-            return new double[]{c.getX() - 9.0, c.getY() + 9.0, c.getZ() - 9.0, c.getX() + 0.5, c.getY(), c.getZ() + 0.5};
-        }));
+        STEPS.add(new Step("storms_19r_quake_m8_sand", 40, m -> onServer(m, level -> logSandPatch(level, "magnitude 8")), m -> sandView()));
         STEPS.add(new Step("storms_19r_quake_m10_before", 80, m -> {
             quakeView = null;
             onServer(m, level -> {
@@ -2754,8 +2759,11 @@ public final class AutoTest {
     private static void laySandPatch(ServerLevel level, dev.storms.sim.Earthquake q, double toFault) {
         double[] p = new double[2];
         q.tracePoint(22.0, 0, p);
-        int cx = (int) Math.floor(p[0] - Math.cos(toFault) * 20.0);
-        int cz = (int) Math.floor(p[1] - Math.sin(toFault) * 20.0);
+        laySandPatch(level, (int) Math.floor(p[0] - Math.cos(toFault) * 20.0), (int) Math.floor(p[1] - Math.sin(toFault) * 20.0), q);
+    }
+
+    /** Lays sand, three blocks deep, over a square of ground centred on (cx, cz). */
+    private static void laySandPatch(ServerLevel level, int cx, int cz, dev.storms.sim.Earthquake q) {
         int laid = 0;
         for (int x = cx - SAND_HALF; x <= cx + SAND_HALF; x++) {
             for (int z = cz - SAND_HALF; z <= cz + SAND_HALF; z++) {
@@ -2774,9 +2782,19 @@ public final class AutoTest {
             }
         }
         sandPatch = new BlockPos(cx, level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, cx, cz), cz);
-        LOG.info("[autotest] sand patch of {} columns at {}, {} blocks from the fault, intensity {} there", laid, sandPatch,
+        LOG.info("[autotest] sand patch of {} columns at {}, {} blocks from the fault, intensity {} there, share {}", laid, sandPatch,
             Math.round(q.distanceToFault(cx, cz)),
-            String.format("%.1f", dev.storms.sim.Earthquake.intensity(q.magnitude, q.distanceToFault(cx, cz))));
+            String.format("%.1f", dev.storms.sim.Earthquake.intensity(q.magnitude, q.distanceToFault(cx, cz))),
+            String.format("%.2f", dev.storms.sim.Earthquake.settledSandShare(dev.storms.sim.Earthquake.intensity(q.magnitude, q.distanceToFault(cx, cz)))));
+    }
+
+    /** Looking down at the sand patch. */
+    private static double[] sandView() {
+        BlockPos c = sandPatch;
+        if (c == null) {
+            return null;
+        }
+        return new double[]{c.getX() - 9.0, c.getY() + 9.0, c.getZ() - 9.0, c.getX() + 0.5, c.getY(), c.getZ() + 0.5};
     }
 
     private static void logSandPatch(ServerLevel level, String when) {
@@ -2800,6 +2818,9 @@ public final class AutoTest {
             }
         }
         LOG.info("[autotest] sand patch after the {}: {} shaken sand, {} sand left", when, shaken, sand);
+        if (shaken == 0) {
+            LOG.warn("[autotest] no shaken sand after the {}", when);
+        }
     }
 
     private static void placeRiders(ServerLevel level) {

@@ -63,6 +63,8 @@ public final class StormSleep {
         }
         Player.BedSleepingProblem alert = alertProblem(player);
         if (alert != null) {
+            // Announce the watch or warning that woke them before telling them they can't sleep.
+            TornadoAlerts.update(player);
             event.setContinueSleeping(false);
             player.sendOverlayMessage(alert.message());
             return;

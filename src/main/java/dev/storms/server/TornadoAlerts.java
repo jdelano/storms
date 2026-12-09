@@ -53,7 +53,8 @@ public final class TornadoAlerts {
         ISSUED.remove(player.getUUID());
     }
 
-    private static void update(ServerPlayer player) {
+    /** Brings one player's alerts up to date: a watch or warning that has just gone out is announced at once. */
+    public static void update(ServerPlayer player) {
         Outlook now = outlook(player);
         Alert before = ISSUED.getOrDefault(player.getUUID(), Alert.NONE);
         if (now.alert() == before) {

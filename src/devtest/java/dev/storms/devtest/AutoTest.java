@@ -63,6 +63,7 @@ import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.monster.Creeper;
 import net.minecraft.world.entity.monster.EnderMan;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.Recipe;
@@ -1486,8 +1487,8 @@ public final class AutoTest {
             endFlyer(level);
         }), null));
 
-        // Underground: a cow and the player in a sealed tunnel fifteen blocks down, beside a
-        // tornado, and a cow on the surface above them. The wind reaches only the one up top.
+        // Underground: a dropped item and the player in a sealed tunnel fifteen blocks down,
+        // beside a tornado, and an item on the surface above them. The wind reaches only the one up top.
         STEPS.add(new Step("storms_09k_underground", 60, m -> onServer(m, AutoTest::buildUndergroundTest), null));
         STEPS.add(new Step("storms_09l_underground_check", 1, m -> onServer(m, AutoTest::checkUndergroundTest), null));
 
@@ -2722,10 +2723,10 @@ public final class AutoTest {
     private static final List<String> CHAT = java.util.Collections.synchronizedList(new ArrayList<>());
     private static BlockPos bed;
     private static BlockPos tunnel;
-    private static net.minecraft.world.entity.animal.cow.Cow cowUnder;
-    private static net.minecraft.world.entity.animal.cow.Cow cowAbove;
-    private static Vec3 cowUnderStart;
-    private static Vec3 cowAboveStart;
+    private static ItemEntity itemUnder;
+    private static ItemEntity itemAbove;
+    private static Vec3 itemUnderStart;
+    private static Vec3 itemAboveStart;
     private static Vec3 playerUnderStart;
 
     @SubscribeEvent
@@ -2854,16 +2855,16 @@ public final class AutoTest {
             level.setBlock(shaft.offset(i, -5, 0), Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
             level.setBlock(shaft.offset(i, -4, 0), Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
         }
-        cowUnder = EntityType.COW.create(level, EntitySpawnReason.COMMAND);
-        cowAbove = EntityType.COW.create(level, EntitySpawnReason.COMMAND);
-        cowUnder.snapTo(tunnel.getX() - 3.5, tunnel.getY(), tunnel.getZ() + 0.5);
-        cowAbove.snapTo(site.getX() + 0.5, g, site.getZ() + 0.5);
-        cowUnder.setPersistenceRequired();
-        cowAbove.setPersistenceRequired();
-        level.addFreshEntity(cowUnder);
-        level.addFreshEntity(cowAbove);
-        cowUnderStart = cowUnder.position();
-        cowAboveStart = cowAbove.position();
+        // Dropped items: light, and they don't wander off on their own the way a cow does.
+        itemUnder = new ItemEntity(level, tunnel.getX() - 4.5, tunnel.getY(), tunnel.getZ() + 0.5, new ItemStack(Items.OAK_PLANKS));
+        itemAbove = new ItemEntity(level, site.getX() + 0.5, g, site.getZ() + 0.5, new ItemStack(Items.OAK_PLANKS));
+        for (ItemEntity item : new ItemEntity[]{itemUnder, itemAbove}) {
+            item.setDeltaMovement(Vec3.ZERO);
+            item.setPickUpDelay(200);
+            level.addFreshEntity(item);
+        }
+        itemUnderStart = itemUnder.position();
+        itemAboveStart = itemAbove.position();
         player.setGameMode(GameType.SURVIVAL);
         player.getAbilities().invulnerable = true;
         player.getAbilities().flying = false;
@@ -2884,13 +2885,13 @@ public final class AutoTest {
 
     private static void checkUndergroundTest(ServerLevel level) {
         ServerPlayer player = level.getServer().getPlayerList().getPlayers().get(0);
-        if (cowUnder == null) {
+        if (itemUnder == null) {
             return;
         }
-        LOG.info("[autotest] underground test, 3 s: cow in the tunnel moved {} (alive={}), player in the tunnel moved {}, cow on the surface moved {}",
-            String.format("%.1f", cowUnder.position().distanceTo(cowUnderStart)), cowUnder.isAlive(),
+        LOG.info("[autotest] underground test, 3 s: item in the tunnel moved {}, player in the tunnel moved {}, item on the surface moved {}",
+            String.format("%.1f", itemUnder.position().distanceTo(itemUnderStart)),
             String.format("%.1f", player.position().distanceTo(playerUnderStart)),
-            String.format("%.1f", cowAbove.position().distanceTo(cowAboveStart)));
+            String.format("%.1f", itemAbove.position().distanceTo(itemAboveStart)));
         player.setGameMode(GameType.SPECTATOR);
     }
 

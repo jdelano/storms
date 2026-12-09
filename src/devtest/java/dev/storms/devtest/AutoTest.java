@@ -1515,7 +1515,20 @@ public final class AutoTest {
 
         // Underground: a dropped item and the player in a sealed tunnel fifteen blocks down,
         // beside a tornado, and an item on the surface above them. The wind reaches only the one up top.
-        STEPS.add(new Step("storms_09k_underground", 60, m -> onServer(m, AutoTest::buildUndergroundTest), null));
+        STEPS.add(new Step("storms_09k_underground", 60, m -> {
+            playerUnderStart = null;
+            underArrived = false;
+            onServer(m, AutoTest::buildUndergroundTest);
+        }, m -> {
+            // How fast the player was still going, on their own client, when they reached the tunnel.
+            Vec3 start = playerUnderStart;
+            if (start != null && !underArrived && m.player.position().distanceTo(start) < 1.5) {
+                underArrived = true;
+                LOG.info("[autotest] underground test: the player reached the tunnel on their own client going {} blocks a tick",
+                    String.format("%.2f", m.player.getDeltaMovement().horizontalDistance()));
+            }
+            return null;
+        }));
         STEPS.add(new Step("storms_09l_underground_check", 1, m -> onServer(m, AutoTest::checkUndergroundTest), null));
 
         // Weather controller: a rain chunk in a dry world, then a clear chunk in a world-wide storm.
@@ -3562,6 +3575,7 @@ public final class AutoTest {
     private static final double[] CORE_MOVED = new double[3];
     private static Vec3 coreClientStart;
     private static volatile boolean coreMature;
+    private static boolean underArrived;
     private static int lightningStorm;
     private static BlockPos naturalCoast;
     private static volatile boolean trackNatural;

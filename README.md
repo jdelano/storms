@@ -548,7 +548,8 @@ That runs an automated in-game check:
 2. It flies the camera around the tornado and saves screenshots to
    `run-autotest/screenshots/`.
 3. It builds a wooden barn in the tornado's path, then counts the twisted wood left of it and
-   photographs the ruins.
+   photographs the ruins. It lets the tornado catch the player, and a player in survival flying
+   beside it, once with `affectFlyingPlayers` on and once off.
 4. It places a weather controller and tries each setting. It checks where it rains, bottles some
    storm rain, and confirms the recipes are loaded.
 5. It checks that tearing wood away twists the logs and planks around it (but not stone, and not
@@ -558,7 +559,8 @@ That runs an automated in-game check:
    checks that one click on the call button does nothing and the second calls a tornado. It logs
    the called tornado's rating and how far away it touched down. It calls each other kind of
    storm from the controller and logs which came and which were refused, there, in a patch turned
-   to desert and on the coast.
+   to desert and on the coast, with the way each storm is moving against the prevailing wind. It
+   also checks which dimensions have storms with a few `dimensions` settings.
 7. It places a weather radar with a redstone lamp beside it, and a tornado siren, and checks that
    the called tornado sets off the radar's warning, lights the lamp and sounds the siren. Then it
    photographs the radar's screen in both views.
@@ -576,8 +578,9 @@ That runs an automated in-game check:
     flood, and checks that all the water drains away afterwards, that the house and the trees are
     gone, that the yard is dry inside, and how far the animals were carried. Inland it builds a wooden house and a stone footbridge and sets off
     earthquakes of magnitude 5, 8 and 10. It photographs the ground splitting open and the abyss,
-    and logs what was shaken down, how deep the chasm goes, the server's tick times, and whether
-    the chasm carries on into chunks loaded later. It also lets an earthquake strike naturally.
+    and logs what was shaken down, how much of a patch of sand turned to shaken sand, how deep the
+    chasm goes, the server's tick times, and whether the chasm carries on into chunks loaded
+    later. It also lets an earthquake strike naturally.
 11. It bottles a charged creeper's lightning, strikes an enderman with lightning, and kills the
     charged enderman to check its drops. It also checks that charged endermen can spawn in a
     thunderstorm chunk at night, but not in clear weather.

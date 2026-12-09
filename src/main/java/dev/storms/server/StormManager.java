@@ -42,6 +42,12 @@ import org.jspecify.annotations.Nullable;
  * Owns and simulates the storms of one dimension on the server.
  */
 public final class StormManager {
+    /**
+     * Entity tag on every lightning bolt a storm sends down (not a weather controller's own
+     * strikes), so that another mod can tell a storm's bolts from any other.
+     */
+    public static final String STORM_LIGHTNING_TAG = "storms.storm_lightning";
+
     private static final Map<ServerLevel, StormManager> MANAGERS = new WeakHashMap<>();
     private static final int SPAWN_CHECK_INTERVAL = 600;
     private static final double DESPAWN_DISTANCE = 1400.0;
@@ -379,6 +385,7 @@ public final class StormManager {
         if (bolt != null) {
             bolt.snapTo(Vec3.atBottomCenterOf(pos));
             bolt.setVisualOnly(!cfg.lightningFire.get());
+            bolt.addTag(STORM_LIGHTNING_TAG);
             level.addFreshEntity(bolt);
         }
     }

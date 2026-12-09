@@ -128,8 +128,14 @@ Operators can start anything on demand. `list`, `info` and `wind` are for everyo
 | `/storms hurricane [1..5]` | Starts a hurricane out at sea, heading for you. |
 | `/storms earthquake <magnitude>` | An earthquake just in front of you, its fault across your view. |
 | `/storms tsunami [height]` | Sends a tsunami ashore. |
+| `/storms supercell <x y z> pinned <radius> [EF0..EF5]` (and `hurricane`, `rainstorm`, `blizzard`, `sandstorm`) | A pinned storm: it stays within that many blocks of where it was placed and never dies away. A pinned hurricane keeps its strength over land, and a pinned supercell given a lowest rating makes tornadoes of at least that rating one after another. |
+| `/storms unpin <id>` | Lets a pinned storm go on its way. |
 | `/storms list`, `info`, `wind` | What's around, the nearest tornado's details, the wind where you stand and which way storms are moving. |
 | `/storms dissipate`, `clear` | Ropes out every tornado, or clears everything away. |
+
+Every command that starts a storm returns its ID. Pinned storms bring no tornado watch (their
+tornadoes still bring warnings), stay through a night slept away, and take no natural storm's
+place.
 
 ## Configuration
 
@@ -142,6 +148,23 @@ Chests, furnaces, beds and signs are safe from tornadoes by default.
 **For modpacks:** the `dimensions` setting chooses which dimensions have storms, earthquakes and
 floods. By default that's only the overworld. List dimensions by ID, or use `somemod:*` for every
 dimension a mod adds and `*` for all of them (those two only take in dimensions with an open sky).
+`dimensionFrequencies` then sets how often natural weather comes to each, with entries like
+`"somemod:skylands 0"` or `"othermod:* 3"`: a multiplier from 0 (none at all, though commands and
+the weather controller still work) to 100.
+
+## For other mods
+
+Storms works with other mods and datapacks without either depending on the other.
+
+- **Attributes**, on every living entity, from 0 to 1: `storms:wind_resistance` (how much of the
+  wind's push it shrugs off; at 1 the wind never moves it), `storms:quake_resistance` (how much
+  less earthquakes jostle it, and for a player how much less their view shakes) and
+  `storms:storm_sight` (how well a player sees through the fog and blowing sand and snow of a
+  storm). Set them with `/attribute`, equipment, effects or modifiers; they work on servers too.
+- **Storm lightning** carries the entity tag `storms.storm_lightning`.
+- **Damage types**: `storms:tornado`, `storms:flying_debris`, `storms:hail` and `storms:tsunami`.
+- **Tags**: `storms:wind_immune` (entity types the wind never moves), `storms:tornado_proof` and
+  `storms:quake_proof` (blocks storms and earthquakes never touch).
 
 ## Links
 

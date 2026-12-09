@@ -366,6 +366,10 @@ water is no longer drawn over a tornado out at sea.
 | `/storms blizzard [x y z]` | Starts a blizzard just upwind, heading your way. |
 | `/storms sandstorm [x y z]` | Starts a sand storm whose wall rolls toward you from 400 blocks away. |
 | `/storms hurricane [1..5\|random] [x y z]` | Starts a hurricane of that category, already at full strength, 520 blocks away out to sea (or to the south-east, if there's no sea nearby) and heading your way. Over land it weakens. |
+| `/storms supercell <x y z> pinned <radius> [EF0..EF5\|random]` | Starts a supercell that stays within `radius` blocks (0 to 1000) of where it was placed until it's unpinned. Given a lowest rating, it makes tornadoes of at least that rating one after another. |
+| `/storms hurricane <1..5\|random> <x y z> pinned <radius>` | A pinned hurricane. It keeps its strength over land. |
+| `/storms rainstorm\|blizzard\|sandstorm <x y z> pinned <radius>` | A pinned rain storm, blizzard or sand storm. |
+| `/storms unpin <id>` | Releases a pinned storm, which carries on from where it is in its life. |
 | `/storms earthquake <magnitude> [x y z]` | An earthquake of magnitude 1.0 to 10.0. By default its epicentre is just in front of you, with the fault running across your view, so you can watch the ground split open without falling in. |
 | `/storms tsunami [height] [x y z]` | Sends a tsunami ashore from 400 blocks out to sea: 8 blocks high by default, up to 30. |
 | `/storms list` | Lists the storms, earthquakes and tsunamis in this dimension, and any flood water still to drain. |
@@ -374,7 +378,20 @@ water is no longer drawn over a tornado out at sea.
 | `/storms dissipate` | Makes every tornado rope out. |
 | `/storms clear` | Removes all storms, earthquakes and tsunamis immediately. Flood water drains away. |
 
-The spawning, `dissipate` and `clear` subcommands need operator permission.
+The spawning, `unpin`, `dissipate` and `clear` subcommands need operator permission. Every command
+that starts a storm returns the new storm's ID, so `execute store result` can keep it for a later
+`/storms unpin`.
+
+**Pinned storms** stay where they were put. Once one strays past its radius it turns smoothly back
+toward the spot where it was placed, overshooting by no more than about 30 blocks; with a radius
+of 0 it stands still. It never dies away, and it stays when a night is slept through or when no
+one is near. A pinned supercell given a lowest rating makes tornadoes of at least that rating
+(but never above `maxEF`) one after another, each as soon as the last has had its usual rest, and
+none at all if `tornadoChance` is 0. Without a lowest rating it makes tornadoes as any supercell
+does. Pinned storms put out no tornado watch, though their tornadoes still bring warnings. Natural
+storms form as if the pinned ones weren't there. `/storms list` shows where each pinned storm is
+held and how far it may wander, `/storms unpin` lets it go, and `/storms clear` removes pinned
+storms with the rest. `/storms dissipate` only makes their tornadoes rope out.
 
 ## Configuration
 
@@ -387,6 +404,14 @@ Server settings live in `serverconfig/storms-server.toml` (per world). Client se
   every dimension, but only those with an open sky, so not the Nether or the End. A dimension
   named in full always counts. With an empty list there's no weather from this mod anywhere.
   A weather controller in a dimension left out can't call up storms or earthquakes.
+- `dimensionFrequencies` says how often natural weather comes to particular dimensions, as
+  `"pattern multiplier"` entries such as `["somemod:skylands 0", "othermod:* 3"]`. The patterns take
+  the same forms as in `dimensions`, wildcards again only taking in dimensions with an open sky.
+  The first entry that matches a dimension decides, and a dimension that matches none gets 1. The
+  multiplier, from 0 to 100, scales the chances of natural supercells, blizzards, sand storms,
+  rain storms, hurricanes and earthquakes there. 0 means no natural weather at all, though
+  commands and weather controllers still work. Empty by default. A dimension must also be on
+  `dimensions` to have any weather.
 
 **Storms**
 - `naturalStorms` turns natural storm formation on or off.
@@ -490,6 +515,35 @@ washed away. Tearing away a block in
 logs, and those in `storms:twists_into_timber` become twisted timber. Entities in
 `storms:wind_immune` are never moved by the wind; this covers bosses, ghasts and armor stands by
 default.
+
+## For other mods
+
+Other mods, datapacks and commands can work with Storms without depending on it.
+
+**Attributes.** Every living entity has three, from 0 (the default) to 1. They can be set with
+`/attribute`, or changed by equipment, effects or another mod's attribute modifiers. Players' values
+reach their game, so they work on servers as well as in single player.
+
+| Attribute | Effect |
+|---|---|
+| `storms:wind_resistance` | How much of the wind's push the entity shrugs off. At 0.5 the wind pushes it about half as hard; at 1 the wind never moves it (or lifts it into a tornado). |
+| `storms:quake_resistance` | How much less earthquakes jostle the entity. For a player it also steadies the camera shake: at 1 the view doesn't shake. |
+| `storms:storm_sight` | How well a player sees through storms. The fog of rain, snow and dust closes in that much less (at 1 it's as it would be without the storm), and they see that much less blowing sand and snow around them. |
+
+**Storm lightning.** Every lightning bolt a storm sends down has the entity tag
+`storms.storm_lightning` from the moment it's added to the world, so
+`@e[type=minecraft:lightning_bolt,tag=storms.storm_lightning]` finds them. A weather controller's
+own strikes, and lightning from anything else, don't have it.
+
+**Damage types.**
+- `storms:tornado`: slammed into a wall by the wind.
+- `storms:flying_debris`: hit by a block a tornado has thrown.
+- `storms:hail`: hailstones.
+- `storms:tsunami`: struck by a tsunami's wave.
+
+**Tags.** `storms:wind_immune` (entity types the wind never moves), `storms:tornado_proof` (blocks
+storms never damage) and `storms:quake_proof` (blocks earthquakes and floods never touch), as
+described above.
 
 ## The physics, briefly
 
@@ -621,11 +675,26 @@ That runs an automated in-game check:
     player fall asleep, then forms a storm that will make a tornado. It checks that the watch wakes
     the player and stops them sleeping again, and that a tornado touching down brings a warning
     that ends when the tornado is gone.
-13. It logs the simulation state and the frame rate, then quits.
+13. It checks the storm shelter attributes: on a bare floor in a pinned hurricane's eyewall, a
+    player and zombies with a wind resistance of 1, 0.5 and 0, and in an EF3's core at 1; the
+    view's shake and a zombie's jostle in an earthquake with a quake resistance of 0 and 1; and how
+    far off the fog closes in inside a sand storm with a storm sight of 0 and 1. It checks that a
+    storm's lightning carries the `storms.storm_lightning` tag, and a weather controller's or a
+    summoned bolt doesn't. It pins a hurricane, a supercell with a lowest rating of EF4 and a rain
+    storm, runs `/tick sprint 2d`, restarts the world, and checks that they're still there and
+    where they should be, and which tornadoes formed. Then it unpins the hurricane and watches it
+    weaken, checks `/storms clear`, sleeping and natural spawning around pinned storms, and that
+    `dimensionFrequencies` set to 0 keeps natural weather away through three days of thunder.
+14. It logs the simulation state and the frame rate, then quits.
 
 Set `STORMS_AUTOTEST_QUICK=1` to skip the tornado photo shoot and test only the controller and the
 creatures. Set `STORMS_AUTOTEST_ONLY` to a comma-separated list of step name prefixes (such as
 `storms_19p,storms_19w`) to run just those steps and the ones that set them up.
+
+To check the player's side on a dedicated server, start `./gradlew runServer` (with
+`online-mode=false` and the player `Dev` an operator), then run `./gradlew runAutotestRemote`. The
+client joins the server and checks wind resistance, quake resistance and storm sight through
+commands, as a player would, and logs its findings with `[remote]`.
 
 The harness lives in `src/devtest` and is never packaged into the mod jar.
 

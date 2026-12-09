@@ -12,6 +12,8 @@ import dev.storms.client.particle.StormParticle;
 import dev.storms.client.particle.StormSprites;
 import dev.storms.client.render.ShaderCompat;
 import dev.storms.physics.Noise;
+import dev.storms.registry.ModAttributes;
+import dev.storms.server.StormShelter;
 import dev.storms.sim.StormPhase;
 import dev.storms.sim.StormState;
 import dev.storms.sim.TornadoState;
@@ -72,6 +74,11 @@ public final class StormEffects {
         spawnBlowingSand(mc, level, cam);
     }
 
+    /** 1 − the local player's storm sight: how much of the snow and sand around them still blinds them. */
+    private static double clearView(Minecraft mc) {
+        return mc.player == null ? 1.0 : 1.0 - StormShelter.of(mc.player, ModAttributes.STORM_SIGHT);
+    }
+
     /** Sand and grit streaming past on a sand storm's wind, in the brownout. */
     private static void spawnBlowingSand(Minecraft mc, ClientLevel level, Vec3 cam) {
         double sand = LocalWeather.sandDust();
@@ -88,7 +95,7 @@ public final class StormEffects {
         // m/s to blocks per tick.
         double wx = wind[0] * 0.05;
         double wz = wind[2] * 0.05;
-        int n = (int) (sand * 70.0 * amount + random.nextDouble());
+        int n = (int) (sand * 70.0 * amount * clearView(mc) + random.nextDouble());
         for (int i = 0; i < n; i++) {
             double x = cam.x + (random.nextDouble() - 0.5) * 24.0 - wx * 16.0;
             double z = cam.z + (random.nextDouble() - 0.5) * 24.0 - wz * 16.0;
@@ -133,7 +140,7 @@ public final class StormEffects {
         // m/s to blocks per tick.
         wx *= 0.05;
         wz *= 0.05;
-        int n = (int) (snow * 40.0 * amount + random.nextDouble());
+        int n = (int) (snow * 40.0 * amount * clearView(mc) + random.nextDouble());
         for (int i = 0; i < n; i++) {
             // Start upwind, so the flakes stream across the view instead of popping in beside it.
             double x = cam.x + (random.nextDouble() - 0.5) * 28.0 - wx * 20.0;

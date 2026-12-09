@@ -3,6 +3,7 @@ package dev.storms.server;
 import dev.storms.StormsConfig;
 import dev.storms.network.QuakeSyncPayload;
 import dev.storms.physics.Noise;
+import dev.storms.registry.ModAttributes;
 import dev.storms.registry.ModBlocks;
 import dev.storms.registry.ModDamageTypes;
 import dev.storms.registry.ModTags;
@@ -772,8 +773,14 @@ public final class QuakeManager {
                     continue;
                 }
                 double kick = 0.06 * shaking;
-                e.push((random.nextDouble() - 0.5) * kick, random.nextDouble() < 0.3 * shaking ? 0.12 * shaking : 0.0,
-                    (random.nextDouble() - 0.5) * kick);
+                double kx = (random.nextDouble() - 0.5) * kick;
+                double hop = random.nextDouble() < 0.3 * shaking ? 0.12 * shaking : 0.0;
+                double kz = (random.nextDouble() - 0.5) * kick;
+                // Its quake resistance steadies it.
+                double keep = 1.0 - StormShelter.of(e, ModAttributes.QUAKE_RESISTANCE);
+                if (keep > 0.0) {
+                    e.push(kx * keep, hop * keep, kz * keep);
+                }
             }
         }
     }

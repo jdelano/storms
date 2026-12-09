@@ -6,7 +6,9 @@ import dev.storms.client.particle.StormSprites;
 import dev.storms.client.render.ShaderCompat;
 import dev.storms.network.QuakeSyncPayload;
 import dev.storms.physics.Noise;
+import dev.storms.registry.ModAttributes;
 import dev.storms.registry.ModSounds;
+import dev.storms.server.StormShelter;
 import dev.storms.sim.Earthquake;
 import dev.storms.sim.Tsunami;
 import java.util.List;
@@ -65,7 +67,9 @@ public final class ClientQuakes {
 
     /** How hard the camera shakes from earthquakes now, 0..1. */
     public static double cameraShake() {
-        return shake;
+        Minecraft mc = Minecraft.getInstance();
+        // The local player's quake resistance steadies the view.
+        return mc.player == null ? shake : shake * (1.0 - StormShelter.of(mc.player, ModAttributes.QUAKE_RESISTANCE));
     }
 
     public static void tick(Minecraft mc) {

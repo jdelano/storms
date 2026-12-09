@@ -5,6 +5,7 @@ import dev.storms.entity.DebrisBlockEntity;
 import dev.storms.physics.Aerodynamics;
 import dev.storms.physics.FunnelRide;
 import dev.storms.physics.Noise;
+import dev.storms.registry.ModAttributes;
 import dev.storms.registry.ModTags;
 import dev.storms.weather.ChunkWeather;
 import dev.storms.sim.StormState;
@@ -93,7 +94,16 @@ public final class EntityWindPhysics {
         return null;
     }
 
+    /**
+     * Whether the wind can move this entity at all: not when it is out of the wind's reach by
+     * its kind, the config or its game mode, nor when its wind resistance is 1.
+     */
     public static boolean canBeAffected(Entity e) {
+        return exposedToWind(e) && StormShelter.of(e, ModAttributes.WIND_RESISTANCE) < 1.0;
+    }
+
+    /** {@link #canBeAffected} without the wind resistance, so that {@link #apply} looks it up only once. */
+    private static boolean exposedToWind(Entity e) {
         if (e.isRemoved() || e.isSpectator() || e.noPhysics || e.isPassenger() || e instanceof DebrisBlockEntity) {
             return false;
         }
@@ -134,7 +144,12 @@ public final class EntityWindPhysics {
      * @return the influence applied (0 = none)
      */
     public static Applied apply(Entity e, Collection<StormState> storms, long gameTime) {
-        if (storms.isEmpty() || !canBeAffected(e) || ChunkWeather.isShielded(e.level(), e.blockPosition())) {
+        if (storms.isEmpty() || !exposedToWind(e) || ChunkWeather.isShielded(e.level(), e.blockPosition())) {
+            return null;
+        }
+        // How much of the wind's push gets through the entity's wind resistance.
+        double hold = 1.0 - StormShelter.of(e, ModAttributes.WIND_RESISTANCE);
+        if (hold <= 0.0) {
             return null;
         }
         Aerodynamics.Integrator integrator = integratorFor(e);
@@ -157,7 +172,7 @@ public final class EntityWindPhysics {
         double open = -1.0;
         if (core != null) {
             open = SkyExposure.of(e);
-            s.grip *= open;
+            s.grip *= open * hold;
             if (s.grip <= 0.0) {
                 core = null;
             }
@@ -186,7 +201,7 @@ public final class EntityWindPhysics {
         if (speed < MIN_WIND && core == null) {
             return null;
         }
-        double influence = Noise.smoothstep(MIN_WIND, FULL_WIND, speed);
+        double influence = Noise.smoothstep(MIN_WIND, FULL_WIND, speed) * hold;
 
         Vec3 v = e.getDeltaMovement();
         s.vel[0] = v.x;

@@ -4,6 +4,7 @@ import com.mojang.logging.LogUtils;
 import dev.storms.entity.ChargedEnderMan;
 import dev.storms.network.StormNetwork;
 import dev.storms.registry.ModAttachments;
+import dev.storms.registry.ModAttributes;
 import dev.storms.registry.ModBlocks;
 import dev.storms.registry.ModCreativeTabs;
 import dev.storms.registry.ModEntities;
@@ -43,8 +44,10 @@ public final class Storms {
         ModEntities.ENTITIES.register(modBus);
         ModSounds.SOUNDS.register(modBus);
         ModParticles.PARTICLES.register(modBus);
+        ModAttributes.ATTRIBUTES.register(modBus);
         modBus.addListener(StormNetwork::register);
         modBus.addListener(Storms::onEntityAttributes);
+        modBus.addListener(ModAttributes::onModifyAttributes);
         modBus.addListener(Storms::onSpawnPlacements);
         container.registerConfig(ModConfig.Type.SERVER, StormsConfig.SERVER_SPEC);
         container.registerConfig(ModConfig.Type.CLIENT, StormsConfig.CLIENT_SPEC);

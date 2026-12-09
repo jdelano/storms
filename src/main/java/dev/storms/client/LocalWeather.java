@@ -2,7 +2,9 @@ package dev.storms.client;
 
 import dev.storms.StormsConfig;
 import dev.storms.physics.Noise;
+import dev.storms.registry.ModAttributes;
 import dev.storms.server.SkyExposure;
+import dev.storms.server.StormShelter;
 import dev.storms.sim.StormState;
 import dev.storms.sim.TornadoState;
 import dev.storms.sim.WindField;
@@ -417,6 +419,30 @@ public final class LocalWeather {
         if (event.getType() != FogType.ATMOSPHERIC) {
             return;
         }
+        FogData fog = event.getFogData();
+        float far = event.getFarPlaneDistance();
+        float near = event.getNearPlaneDistance();
+        float skyEnd = fog.skyEnd;
+        float cloudEnd = fog.cloudEnd;
+        closeInFog(event);
+        // Storm sight clears the view back toward what it was without the storm.
+        float sight = (float) stormSight();
+        if (sight > 0.0F) {
+            event.setFarPlaneDistance(Noise.lerpF(event.getFarPlaneDistance(), far, sight));
+            event.setNearPlaneDistance(Noise.lerpF(event.getNearPlaneDistance(), near, sight));
+            fog.skyEnd = Noise.lerpF(fog.skyEnd, skyEnd, sight);
+            fog.cloudEnd = Noise.lerpF(fog.cloudEnd, cloudEnd, sight);
+        }
+    }
+
+    /** The local player's storm sight, 0..1. */
+    private static double stormSight() {
+        Minecraft mc = Minecraft.getInstance();
+        return mc.player == null ? 0.0 : StormShelter.of(mc.player, ModAttributes.STORM_SIGHT);
+    }
+
+    /** Closes the fog in for blowing snow, dust, a hurricane's rain or a tornado's debris cloud. */
+    private static void closeInFog(ViewportEvent.RenderFog event) {
         if (whiteout >= 0.01) {
             // Snow hides the land and the sky alike, and the storm's clouds above it.
             float w = (float) whiteout;
@@ -464,6 +490,20 @@ public final class LocalWeather {
     }
 
     public static void onFogColor(ViewportEvent.ComputeFogColor event) {
+        float red = event.getRed();
+        float green = event.getGreen();
+        float blue = event.getBlue();
+        tintFog(event);
+        float sight = (float) stormSight();
+        if (sight > 0.0F) {
+            event.setRed(Noise.lerpF(event.getRed(), red, sight));
+            event.setGreen(Noise.lerpF(event.getGreen(), green, sight));
+            event.setBlue(Noise.lerpF(event.getBlue(), blue, sight));
+        }
+    }
+
+    /** Tints the fog for blowing snow, dust, a hurricane's rain or a tornado's debris cloud. */
+    private static void tintFog(ViewportEvent.ComputeFogColor event) {
         if (whiteout >= 0.01) {
             // Blowing snow scatters the light into a flat, bluish white, as bright as the day allows.
             float brightest = Math.max(event.getRed(), Math.max(event.getGreen(), event.getBlue()));

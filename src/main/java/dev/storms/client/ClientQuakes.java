@@ -3,6 +3,7 @@ package dev.storms.client;
 import dev.storms.StormsConfig;
 import dev.storms.client.particle.PuffParticle;
 import dev.storms.client.particle.StormSprites;
+import dev.storms.client.render.ShaderCompat;
 import dev.storms.network.QuakeSyncPayload;
 import dev.storms.physics.Noise;
 import dev.storms.registry.ModSounds;
@@ -122,16 +123,18 @@ public final class ClientQuakes {
         };
         amount *= StormsConfig.CLIENT.cloudDetail.get();
         RandomSource random = level.getRandom();
+        // Fewer, more opaque puffs with a shader pack on (see ShaderCompat).
+        double puffs = amount * ShaderCompat.detailScale();
         for (Earthquake q : quakes) {
             if (q.ruptures() && q.age < q.durationTicks() + 200) {
-                spawnRiftDust(mc, level, q, cam, amount, random);
+                spawnRiftDust(mc, level, q, cam, puffs, random);
             }
         }
         if (shake > 0.15) {
             spawnShakenDust(mc, level, cam, amount, random);
         }
         for (Tsunami t : tsunamis) {
-            spawnCrest(mc, level, t, cam, amount, random);
+            spawnCrest(mc, level, t, cam, puffs, random);
         }
     }
 

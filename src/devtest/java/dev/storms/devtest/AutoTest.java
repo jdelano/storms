@@ -8,6 +8,8 @@ import net.minecraft.world.level.block.RedstoneLampBlock;
 import dev.storms.client.screen.WeatherRadarScreen;
 import dev.storms.block.WeatherRadarBlock;
 import dev.storms.client.ClientStormManager;
+import dev.storms.client.StormEffects;
+import dev.storms.client.render.ShaderCompat;
 import dev.storms.client.screen.WeatherControllerScreen;
 import dev.storms.weather.CalledStorm;
 import dev.storms.entity.ChargedEnderMan;
@@ -1350,6 +1352,16 @@ public final class AutoTest {
         // Raised high enough to see the whole funnel over the hills, near and far.
         STEPS.add(new Step("storms_04b_funnel_view", 60, null, side(140, 30, 0.45)));
         STEPS.add(new Step("storms_04c_funnel_far", 60, null, side(320, 50, 0.4)));
+        // Fewer, more opaque sprites, as drawn with a shader pack on, then the full number again, each
+        // built up afresh from the same view so the two can be compared.
+        STEPS.add(new Step("storms_04d_shader_detail", 220, m -> {
+            ShaderCompat.previewShaderPackDetail(true);
+            freshStormParticles(m);
+        }, side(140, 30, 0.45)));
+        STEPS.add(new Step("storms_04e_full_detail", 220, m -> {
+            ShaderCompat.previewShaderPackDetail(false);
+            freshStormParticles(m);
+        }, side(140, 30, 0.45)));
         STEPS.add(new Step("storms_05_debris_cloud", 90, null, m -> {
             TornadoState t = tornado();
             if (t == null) {
@@ -2659,6 +2671,12 @@ public final class AutoTest {
         }
         stepIndex = 0;
         stepTick = 0;
+    }
+
+    /** Clears every particle and lets the storm emitters build them up again from nothing. */
+    private static void freshStormParticles(Minecraft mc) {
+        mc.particleEngine.clearParticles();
+        StormEffects.reset();
     }
 
     private static void report(Minecraft mc, String name) {

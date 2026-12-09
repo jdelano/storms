@@ -294,6 +294,7 @@ public final class StormsConfig {
     public static final class Client {
         public final ModConfigSpec.DoubleValue funnelDetail;
         public final ModConfigSpec.DoubleValue cloudDetail;
+        public final ModConfigSpec.DoubleValue shaderPackDetail;
         public final ModConfigSpec.BooleanValue debrisParticles;
         public final ModConfigSpec.BooleanValue localWeather;
         public final ModConfigSpec.BooleanValue cameraShake;
@@ -305,6 +306,9 @@ public final class StormsConfig {
                 .defineInRange("funnelDetail", 1.0, 0.1, 3.0);
             cloudDetail = b.comment("Particle density of wall clouds, storm bases and rain shafts.")
                 .defineInRange("cloudDetail", 1.0, 0.0, 3.0);
+            shaderPackDetail = b.comment("With a shader pack on (through Iris), storms are drawn with this share of their particles, each",
+                    "made more opaque so they look about as dense. Shader packs make every particle much costlier to draw.")
+                .defineInRange("shaderPackDetail", 0.5, 0.1, 1.0);
             debrisParticles = b.comment("Show small debris chunks orbiting tornadoes.")
                 .define("debrisParticles", true);
             localWeather = b.comment("Darken the sky and bring rain, thunder and hail only near storms (otherwise vanilla weather is untouched).")

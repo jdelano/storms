@@ -10,6 +10,7 @@ import dev.storms.client.particle.HailParticle;
 import dev.storms.client.particle.RainShaftParticle;
 import dev.storms.client.particle.StormParticle;
 import dev.storms.client.particle.StormSprites;
+import dev.storms.client.render.ShaderCompat;
 import dev.storms.physics.Noise;
 import dev.storms.sim.StormPhase;
 import dev.storms.sim.StormState;
@@ -199,7 +200,8 @@ public final class StormEffects {
                 return;
             }
             RandomSource random = level.getRandom();
-            double cloudDetail = StormsConfig.CLIENT.cloudDetail.get();
+            double shaderScale = ShaderCompat.detailScale();
+            double cloudDetail = StormsConfig.CLIENT.cloudDetail.get() * shaderScale;
             if (cloudDetail > 0.0 && s.isSandstorm()) {
                 spawnDustWall(mc, level, s, cam, range, cloudDetail, random);
             } else if (cloudDetail > 0.0 && s.isHurricane()) {
@@ -225,8 +227,8 @@ public final class StormEffects {
                     colorTimer = 20;
                     sampleDebrisColor(level, t);
                 }
-                spawnFunnel(mc, level, s, t, detail, random);
-                spawnDust(mc, level, s, t, detail, random);
+                spawnFunnel(mc, level, s, t, detail * shaderScale, random);
+                spawnDust(mc, level, s, t, detail * shaderScale, random);
                 if (StormsConfig.CLIENT.debrisParticles.get()) {
                     spawnChunks(mc, level, s, t, detail, random);
                 }

@@ -30,6 +30,12 @@ public abstract class StormParticle extends SingleQuadParticle {
     protected int dyingTicks = -1;
     private int light = FULL_BRIGHT_SKY;
     private int lightAge = 1000;
+    /**
+     * Opacity is raised to make up for drawing fewer sprites (see {@code ShaderCompat.detailScale}):
+     * with a share s of the sprites, each one's transparency is raised to the power 1/s, so a stack
+     * of them lets through about as much light as the full number would.
+     */
+    static float opacityExponent = 1.0F;
     /** Population this particle is counted in, so emitters can keep a steady number alive. */
     Population population;
 
@@ -177,6 +183,9 @@ public abstract class StormParticle extends SingleQuadParticle {
         float near = (float) Mth.clamp((dist - quadSize * 0.35) / (quadSize * 0.9), 0.0, 1.0);
         float saved = alpha;
         alpha = baseAlpha * life * (0.15F + 0.85F * near);
+        if (opacityExponent != 1.0F) {
+            alpha = 1.0F - (float) Math.pow(1.0F - Math.min(alpha, 1.0F), opacityExponent);
+        }
         super.extract(state, camera, partialTick);
         alpha = saved;
     }

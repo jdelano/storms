@@ -339,6 +339,13 @@ All textures, sounds and the logo are generated procedurally by `tools/generate_
 
 The mod has to be installed on both the client and the server.
 
+**Shader packs.** Storms show with shader packs loaded through Iris, which draws clouds, funnels
+and dust with the pack's program for translucent particles. A shader pack makes each of those
+sprites far costlier to draw, so while one is on, storms are drawn with half as many sprites, each
+more opaque so they look about as dense (`shaderPackDetail` in the client settings). Storms also
+look right with **Video Settings → Improved Transparency**: water is no longer drawn over a
+tornado out at sea.
+
 ## Commands
 
 | Command | What it does |
@@ -456,6 +463,8 @@ Server settings live in `serverconfig/storms-server.toml` (per world). Client se
 
 **Client**
 - `funnelDetail` and `cloudDetail` set particle density. Lower them on slower computers.
+- `shaderPackDetail` is the share of storm particles drawn while a shader pack is on (half by
+  default). Each is drawn more opaque to make up for it.
 - `debrisParticles` shows or hides small debris chunks.
 - `localWeather` controls the rain, snow, dust and darkening near storms.
 - `cameraShake` turns camera shake on or off, for storms and earthquakes alike.
@@ -550,7 +559,8 @@ That starts a development client.
 That runs an automated in-game check:
 1. It creates a fresh world and spawns an EF4 tornado.
 2. It flies the camera around the tornado and saves screenshots to
-   `run-autotest/screenshots/`.
+   `run-autotest/screenshots/`. It photographs the tornado once drawn as with a shader pack on
+   (fewer, more opaque sprites) and once as usual, to compare the two.
 3. It builds a wooden barn in the tornado's path, then counts the twisted wood left of it and
    photographs the ruins. It lets the tornado catch the player, and a player in survival flying
    beside it, once with `affectFlyingPlayers` on and once off.
@@ -575,7 +585,8 @@ That runs an automated in-game check:
 9. It brings a Category 4 hurricane in from the west and photographs its deck coming in, its
    eyewall, its eye and the radar, logging the rain, fog and wind in each and the plants its wind
    flattened. Then it finds the nearest coast, lets storms form there, and logs whether a
-   hurricane formed out at sea and is heading for the shore.
+   hurricane formed out at sea and is heading for the shore. It holds an EF4 tornado out at sea
+   and photographs it with Fancy graphics and with Improved Transparency.
 10. At the coast it holds a Category 5 hurricane offshore and sends a 10-block tsunami in. Before
     the tsunami it builds a wooden house, a yard walled with stone brick taller than the wave, two
     oak trees and some cows and sheep. It photographs the storm surge, the tsunami's front and the

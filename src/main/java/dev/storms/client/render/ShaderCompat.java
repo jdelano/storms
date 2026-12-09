@@ -2,6 +2,7 @@ package dev.storms.client.render;
 
 import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.logging.LogUtils;
+import dev.storms.StormsConfig;
 import java.lang.reflect.Method;
 import net.neoforged.fml.ModList;
 import org.jspecify.annotations.Nullable;
@@ -15,11 +16,16 @@ import org.slf4j.Logger;
  * wrongly, so clouds and funnels all but vanish. This tells Iris to draw it the way it draws
  * translucent particles, which is what storm sprites are. Iris is reached by reflection, so it
  * stays an optional dependency.
+ *
+ * <p>A shader pack's particle program does far more work for each pixel than the game's own, and
+ * storms are hundreds of large overlapping sprites, so with a pack on they are drawn with fewer,
+ * more opaque sprites ({@link #detailScale()}).
  */
 public final class ShaderCompat {
     private static final Logger LOG = LogUtils.getLogger();
     private static @Nullable Object iris;
     private static @Nullable Method shaderPackInUse;
+    private static boolean preview;
 
     private ShaderCompat() {
     }
@@ -42,6 +48,16 @@ public final class ShaderCompat {
         } catch (ReflectiveOperationException | LinkageError | IllegalArgumentException e) {
             LOG.warn("Couldn't hook storm rendering into Iris: storms may not show with a shader pack", e);
         }
+    }
+
+    /** Share of the usual number of storm sprites to draw: less than 1 with a shader pack on. */
+    public static double detailScale() {
+        return preview || shaderPackInUse() ? StormsConfig.CLIENT.shaderPackDetail.get() : 1.0;
+    }
+
+    /** For tests: draws storms with the detail used for shader packs, without one. */
+    public static void previewShaderPackDetail(boolean on) {
+        preview = on;
     }
 
     /** Whether a shader pack is drawing the world now. */

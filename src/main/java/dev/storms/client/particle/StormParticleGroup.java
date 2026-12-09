@@ -75,6 +75,7 @@ public final class StormParticleGroup extends ParticleGroup<StormParticle> {
         }
         Arrays.sort(keys, 0, n);
         boolean depth = Minecraft.useShaderTransparency() && !ShaderCompat.shaderPackInUse();
+        StormParticle.opacityExponent = (float) (1.0 / ShaderCompat.detailScale());
         for (int i = n - 1; i >= 0; i--) {
             StormParticle p = visible[(int) keys[i]];
             p.extract(renderState, camera, partialTick);

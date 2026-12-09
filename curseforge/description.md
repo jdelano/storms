@@ -10,7 +10,8 @@ what you see matches what it does: ropes stay thin, wedges are huge, and a weak 
 funnel that never quite reaches the ground.
 
 **Requirements:** NeoForge for Minecraft 26.1.2. Install the mod on the client **and** on the
-server. It needs no other mods.
+server. It needs no other mods. Storms show with shader packs (through Iris), drawn with fewer
+particles there to keep the frame rate up, and with Improved Transparency.
 
 ## Tornadoes
 

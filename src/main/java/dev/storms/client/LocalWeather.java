@@ -474,6 +474,14 @@ public final class LocalWeather {
             fog.skyEnd = closeIn(fog.skyEnd, DELUGE_VIEW * 2.0F, d);
             fog.cloudEnd = closeIn(fog.cloudEnd, DELUGE_VIEW * 3.0F, d);
         }
+        double hazardDust = ClientHazards.dust();
+        if (hazardDust >= 0.01) {
+            // The dust thrown up by an impact or a slide.
+            float s = (float) hazardDust;
+            FogData fog = event.getFogData();
+            event.setFarPlaneDistance(closeIn(event.getFarPlaneDistance(), 30.0F, s));
+            fog.skyEnd = closeIn(fog.skyEnd, 60.0F, s);
+        }
         double ashAir = ClientVolcanoes.haze();
         if (ashAir >= 0.01) {
             // Under a volcano's ash cloud: a gloom you can see only a few dozen blocks into.
@@ -570,6 +578,15 @@ public final class LocalWeather {
             event.setRed(Noise.lerpF(event.getRed(), 0.58F * light, d));
             event.setGreen(Noise.lerpF(event.getGreen(), 0.62F * light, d));
             event.setBlue(Noise.lerpF(event.getBlue(), 0.68F * light, d));
+        }
+        double hazardDust = ClientHazards.dust();
+        if (hazardDust >= 0.01) {
+            float brightest = Math.max(event.getRed(), Math.max(event.getGreen(), event.getBlue()));
+            float light = Math.min(0.8F, brightest * 0.9F + 0.04F);
+            float g = (float) Math.min(1.0, hazardDust * 1.2);
+            event.setRed(Noise.lerpF(event.getRed(), 0.62F * light, g));
+            event.setGreen(Noise.lerpF(event.getGreen(), 0.56F * light, g));
+            event.setBlue(Noise.lerpF(event.getBlue(), 0.5F * light, g));
         }
         double gloom = Math.max(ClientVolcanoes.gloom(), ClientVolcanoes.haze());
         if (gloom >= 0.01) {

@@ -5,6 +5,8 @@ whatever is in their way. Hurricanes come ashore from the open sea, blizzards bu
 and sand storms sweep the desert. The ground isn't safe either: earthquakes up to magnitude 10
 split it open, and tsunamis flood the coast. Wildfires race through the grass and the woods, and
 volcanoes heave up whole mountains out of flat land and bury the country in lava and ash.
+Meteors streak in and blast out craters, mountainsides come down in landslides and avalanches,
+and the ground opens up in sinkholes.
 
 A tornado's funnel, its winds and the damage it does all come from the same physical model, so
 what you see matches what it does: ropes stay thin, wedges are huge, and a weak tornado is a
@@ -111,6 +113,21 @@ particles there to keep the frame rate up, and with Improved Transparency.
 - **Pyroclastic flows,** boiling avalanches of searing ash, pour down the mountain's sides faster
   than you can run.
 
+## Meteors, landslides, avalanches and sinkholes
+
+- **Meteors** from half a block to sixteen across streak in as blinding fireballs with glowing
+  trails, breaking up as they come, and strike in a flash, a fireball and a column of dust, a ring
+  of dust racing out over the ground. They blast out craters with the meteorite at the bottom,
+  still glowing hot (smelt it into iron), set the land around alight and set off earthquakes: the
+  bigger the meteor, the louder the boom, the further it's heard and the stronger the quake. A big
+  one into the sea sends a tsunami ashore.
+- **Landslides** bring down steep slopes in heavy rain, earthquakes and near big impacts: soil and
+  rock racing down under a cloud of dust, piling up at the bottom.
+- **Avalanches** come down snowy mountains under towering white powder clouds, snapping trees, and
+  run out far across the flat in deep snow.
+- **Sinkholes** crack and rumble, then swallow the ground in a deep, sheer shaft, trees tumbling
+  in; low-lying ones flood.
+
 ## Blocks and items
 
 - **Weather radar.** Shows the storms around it the way a weather service does: rain and hail,
@@ -168,6 +185,9 @@ Operators can start anything on demand. `list`, `info` and `wind` are for everyo
 | `/storms earthquake <magnitude>` | An earthquake just in front of you, its fault across your view. |
 | `/storms tsunami [height]` | Sends a tsunami ashore. |
 | `/storms firestorm` | Sets the land alight 40 blocks in front of you. |
+| `/storms meteor [diameter]` | Sends a meteor 0.5 to 16 blocks across down in front of you. |
+| `/storms landslide`, `avalanche` | Brings down the steepest slope near you, or the snow on a snowy one. |
+| `/storms sinkhole [radius]` | Opens a sinkhole in front of you. |
 | `/storms volcano` | Wakes a volcano 180 blocks in front of you, raising a mountain if there's none. |
 | `/storms supercell <x y z> pinned <radius> [EF0..EF5]` (and `hurricane`, `rainstorm`, `blizzard`, `sandstorm`) | A pinned storm: it stays within that many blocks of where it was placed and never dies away. A pinned hurricane keeps its strength over land, and a pinned supercell given a lowest rating makes tornadoes of at least that rating one after another. |
 | `/storms unpin <id>` | Lets a pinned storm go on its way. |

@@ -86,6 +86,14 @@ public final class ModBlocks {
             .isViewBlocking((state, level, pos) -> state.getValue(net.minecraft.world.level.block.SnowLayerBlock.LAYERS) >= 8)
             .pushReaction(net.minecraft.world.level.material.PushReaction.DESTROY));
 
+    public static final DeferredBlock<dev.storms.block.MeteoriteBlock> METEORITE = BLOCKS.registerBlock("meteorite",
+        dev.storms.block.MeteoriteBlock::new,
+        p -> p.mapColor(MapColor.COLOR_BLACK).instrument(NoteBlockInstrument.BASEDRUM).requiresCorrectToolForDrops().strength(5.0F, 9.0F)
+            .sound(SoundType.NETHERITE_BLOCK)
+            .lightLevel(state -> dev.storms.block.MeteoriteBlock.hot(state) ? 10 : 0)
+            .emissiveRendering((state, level, pos) -> dev.storms.block.MeteoriteBlock.hot(state))
+            .isValidSpawn((state, level, pos, type) -> !dev.storms.block.MeteoriteBlock.hot(state) || type.fireImmune()));
+
     private ModBlocks() {
     }
 }

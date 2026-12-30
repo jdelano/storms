@@ -1522,6 +1522,45 @@ def volcanic_ash():
                {"model": {"type": "minecraft:model", "model": "storms:block/volcanic_ash_height2"}})
 
 
+def meteorite():
+    """A meteorite: a dark, pitted fusion crust over iron, flecked with bright metal, with
+    thumbprint hollows (regmaglypts). Hot, its cracks glow and pulse like a forge's coals."""
+    size = CHAR_SIZE
+    d1, crack, idx = char_cells(size, 14, 1.0, seed=9301)
+    r = np.random.default_rng(9302)
+    n = idx.max() + 1
+    grain = fbm(size, octaves=4, base=4, seed=9303)
+    pits = np.clip(1.0 - d1 / (d1.max() + 1e-6) * 1.4, 0, 1)
+    tone = 0.11 + 0.06 * grain + 0.05 * (r.random(n))[idx] - 0.04 * pits
+    tone = np.where(crack < 0.025, tone * 0.5, tone)
+    flecks = r.random((size, size)) < 0.06
+    rgb = np.dstack([tone, tone * 0.97, tone * 0.95])
+    metal = np.array([0.62, 0.6, 0.58]) * (0.8 + 0.4 * r.random((size, size)))[..., None]
+    rgb = np.where(flecks[..., None], metal, rgb)
+    # A rusty tinge in places.
+    rust = np.clip(fbm(size, octaves=3, base=3, seed=9304) - 0.55, 0, 1) * 1.5
+    rgb = rgb + np.array([0.08, 0.03, 0.0]) * rust[..., None]
+    save_rgba(os.path.join(BLOCK_TEX, "meteorite.png"), np.clip(rgb, 0, 1), np.ones((size, size)))
+    frames = []
+    for f in range(CHAR_FRAMES):
+        g = char_glow(d1, crack, idx, f / CHAR_FRAMES, 9305)
+        bleed = blur(g, 1.3)
+        hot = np.clip(g * 1.3, 0, 1)
+        k = np.clip(g * 1.7, 0, 1)[..., None]
+        frame = rgb * (1 - k) + ember_ramp(hot) * k + np.array([0.45, 0.08, 0.0]) * bleed[..., None] * 0.7
+        frames.append(np.clip(frame, 0, 1))
+    strip = np.concatenate(frames, axis=0)
+    save_rgba(os.path.join(BLOCK_TEX, "meteorite_hot.png"), strip, np.ones(strip.shape[:2]))
+    animation_mcmeta(os.path.join(BLOCK_TEX, "meteorite_hot.png"))
+    for name in ("meteorite", "meteorite_hot"):
+        write_json(os.path.join(ASSETS, "models", "block", f"{name}.json"),
+                   {"parent": "minecraft:block/cube_all", "textures": {"all": f"storms:block/{name}"}})
+    write_json(os.path.join(ASSETS, "blockstates", "meteorite.json"), {"variants": {
+        "hot=false": {"model": "storms:block/meteorite"}, "hot=true": {"model": "storms:block/meteorite_hot"}}})
+    write_json(os.path.join(ASSETS, "items", "meteorite.json"),
+               {"model": {"type": "minecraft:model", "model": "storms:block/meteorite"}})
+
+
 def animation_mcmeta(path):
     with open(path + ".mcmeta", "w") as f:
         f.write('{\n  "animation": {\n    "frametime": 3,\n    "interpolate": true\n  }\n}\n')
@@ -1614,6 +1653,7 @@ def main():
     charred_log()
     fire_particles()
     volcanic_ash()
+    meteorite()
     print("assets generated")
 
 

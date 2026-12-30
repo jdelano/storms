@@ -39,7 +39,24 @@ void main() {
     float alpha = vertexColor.a;
     vec3 glow = vec3(0.0);
 
-    if (part == 3) {
+    if (part == 4) {
+        // Cracks opening in the ground over a sinkhole: dark, jagged and branching, spreading out
+        // from the middle. UV: blocks from the middle. Colour r: how far they reach, in 32nds.
+        vec2 p = uv;
+        float reach = vertexColor.r * 32.0;
+        float r = length(p);
+        vec2 big = storms_cells((p + (vec2(storms_noise(vec3(p * 0.3, seed)), storms_noise(vec3(p * 0.3, seed + 7.0))) - 0.5) * 2.0) * 0.42 + seed);
+        vec2 small = storms_cells(p * 1.25 - seed);
+        float line = 1.0 - smoothstep(0.0, 0.05, big.y - big.x);
+        float fine = (1.0 - smoothstep(0.0, 0.04, small.y - small.x)) * smoothstep(reach * 0.95, reach * 0.2, r);
+        float inside = 1.0 - smoothstep(reach * 0.7, reach, r + (storms_noise(vec3(p * 0.5, seed)) - 0.5) * 3.0);
+        float crack = max(line, fine * 0.7) * inside;
+        if (crack < 0.05) {
+            discard;
+        }
+        rgb = vec3(0.035, 0.03, 0.025);
+        alpha *= crack * 0.92;
+    } else if (part == 3) {
         // The flow's banks and front: a slope of rubbly, cooling crust, glowing through its
         // cracks where it's freshest and near the top, darker down toward the ground. UV: along
         // the flow in blocks, and down the bank in blocks.

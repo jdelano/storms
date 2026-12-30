@@ -22,6 +22,7 @@ public final class ModCreativeTabs {
             output.accept(ModItems.SHAKEN_RED_SAND.get());
             output.accept(ModItems.CHARRED_LOG.get());
             output.accept(ModItems.VOLCANIC_ASH.get());
+            output.accept(ModItems.METEORITE.get());
             output.accept(ModItems.HAILSTONE.get());
             output.accept(ModItems.BOTTLED_RAIN.get());
             output.accept(ModItems.LIGHTNING_IN_A_BOTTLE.get());

@@ -1,0 +1,10 @@
+{
+  "variants": {
+    "hot=false": {
+      "model": "storms:block/meteorite"
+    },
+    "hot=true": {
+      "model": "storms:block/meteorite_hot"
+    }
+  }
+}

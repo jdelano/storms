@@ -14,5 +14,6 @@ public final class StormNetwork {
         registrar.playToClient(QuakeSyncPayload.TYPE, QuakeSyncPayload.CODEC);
         registrar.playToClient(FireSyncPayload.TYPE, FireSyncPayload.CODEC);
         registrar.playToClient(VolcanoSyncPayload.TYPE, VolcanoSyncPayload.CODEC);
+        registrar.playToClient(HazardSyncPayload.TYPE, HazardSyncPayload.CODEC);
     }
 }

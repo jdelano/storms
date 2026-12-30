@@ -55,6 +55,15 @@ public final class StormsClient {
         modBus.addListener((net.neoforged.neoforge.client.event.RegisterGuiLayersEvent event) -> event.registerAbove(
             net.neoforged.neoforge.client.gui.VanillaGuiLayers.CAMERA_OVERLAYS,
             net.minecraft.resources.Identifier.fromNamespaceAndPath(Storms.MODID, "raindrops"), ScreenRain::render));
+        modBus.addListener((net.neoforged.neoforge.client.event.RegisterGuiLayersEvent event) -> event.registerAbove(
+            net.neoforged.neoforge.client.gui.VanillaGuiLayers.CAMERA_OVERLAYS,
+            net.minecraft.resources.Identifier.fromNamespaceAndPath(Storms.MODID, "impact_flash"), (graphics, delta) -> {
+                double f = ClientHazards.flash();
+                if (f > 0.01) {
+                    int a = (int) Math.round(Math.min(1.0, f) * 235.0);
+                    graphics.fill(0, 0, graphics.guiWidth(), graphics.guiHeight(), (a << 24) | 0xFFF6E8);
+                }
+            }));
         container.registerExtensionPoint(IConfigScreenFactory.class, ConfigurationScreen::new);
 
         IEventBus game = NeoForge.EVENT_BUS;
@@ -80,6 +89,8 @@ public final class StormsClient {
             key = "charred_log";
         } else if (stack.is(ModItems.VOLCANIC_ASH.get())) {
             key = "volcanic_ash";
+        } else if (stack.is(ModItems.METEORITE.get())) {
+            key = "meteorite";
         } else if (stack.is(ModItems.TWISTED_TIMBER.get())) {
             key = "twisted_timber";
         } else if (stack.is(ModItems.TWISTED_PLANKS.get())) {
@@ -118,6 +129,7 @@ public final class StormsClient {
         event.register(QuakeSyncPayload.TYPE, (payload, context) -> ClientQuakes.onSync(payload));
         event.register(dev.storms.network.FireSyncPayload.TYPE, (payload, context) -> ClientFires.apply(payload));
         event.register(dev.storms.network.VolcanoSyncPayload.TYPE, (payload, context) -> ClientVolcanoes.apply(payload));
+        event.register(dev.storms.network.HazardSyncPayload.TYPE, (payload, context) -> ClientHazards.apply(payload));
     }
 
     private static void onRegisterParticleGroups(RegisterParticleGroupsEvent event) {
@@ -152,6 +164,7 @@ public final class StormsClient {
         ClientQuakes.tick(mc);
         ClientFires.tick(mc);
         ClientVolcanoes.tick(mc);
+        ClientHazards.tick(mc);
         dev.storms.client.render.LightningFlashes.tick(mc);
         dev.storms.client.render.StormMeshes.tick(mc);
         ScreenRain.tick(mc);
@@ -174,6 +187,7 @@ public final class StormsClient {
         ClientQuakes.clear();
         ClientFires.clear();
         ClientVolcanoes.clear();
+        ClientHazards.clear();
         StormEffects.reset();
         StormSounds.stopAll();
         dev.storms.client.render.LightningFlashes.clear();

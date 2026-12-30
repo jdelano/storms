@@ -86,6 +86,15 @@ public final class StormsConfig {
         public final ModConfigSpec.BooleanValue firestormDamage;
         public final ModConfigSpec.BooleanValue lightningFires;
         public final ModConfigSpec.BooleanValue volcanoDamage;
+        public final ModConfigSpec.BooleanValue naturalMeteors;
+        public final ModConfigSpec.DoubleValue meteorFrequency;
+        public final ModConfigSpec.DoubleValue maxNaturalMeteorSize;
+        public final ModConfigSpec.BooleanValue meteorDamage;
+        public final ModConfigSpec.BooleanValue naturalLandslides;
+        public final ModConfigSpec.BooleanValue naturalAvalanches;
+        public final ModConfigSpec.BooleanValue slideDamage;
+        public final ModConfigSpec.BooleanValue naturalSinkholes;
+        public final ModConfigSpec.BooleanValue sinkholeDamage;
         public final ModConfigSpec.BooleanValue naturalEarthquakes;
         public final ModConfigSpec.DoubleValue earthquakeFrequency;
         public final ModConfigSpec.DoubleValue maxNaturalMagnitude;
@@ -277,6 +286,33 @@ public final class StormsConfig {
                     "lava rock down its flanks, drops lava bombs and covers the land in ash. Off, its eruption is only for show (the lava",
                     "still burns, and the flows and bombs still set the woods alight).")
                 .define("volcanoDamage", true);
+            b.pop();
+
+            b.comment("Meteors").push("meteors");
+            naturalMeteors = b.comment("Whether meteors fall naturally, landing a safe way off from players. Most are small.")
+                .define("naturalMeteors", true);
+            meteorFrequency = b.comment("How many meteors fall near each player in an average Minecraft day (0.3 by default).")
+                .defineInRange("meteorFrequency", 0.3, 0.0, 20.0);
+            maxNaturalMeteorSize = b.comment("The biggest meteor that falls naturally, as its diameter in blocks. /storms meteor can send",
+                    "one up to 16 across.")
+                .defineInRange("maxNaturalMeteorSize", 3.0, 0.5, 16.0);
+            meteorDamage = b.comment("Whether a meteor blasts out a crater and leaves its meteorite. Its blast, fire and earthquake come either way.")
+                .define("meteorDamage", true);
+            b.pop();
+
+            b.comment("Landslides, avalanches and sinkholes").push("ground");
+            naturalLandslides = b.comment("Whether steep slopes come down in landslides: in heavy rain, in strong earthquakes and near big",
+                    "meteor strikes.")
+                .define("naturalLandslides", true);
+            naturalAvalanches = b.comment("Whether snow comes down snowy slopes in avalanches: in blizzards, in earthquakes and near big",
+                    "meteor strikes.")
+                .define("naturalAvalanches", true);
+            slideDamage = b.comment("Whether landslides and avalanches move the ground: tear it from the slope and pile it at the bottom.")
+                .define("slideDamage", true);
+            naturalSinkholes = b.comment("Whether sinkholes open now and then away from mountains and the sea.")
+                .define("naturalSinkholes", true);
+            sinkholeDamage = b.comment("Whether a sinkhole swallows the ground. Off, it only cracks and rumbles.")
+                .define("sinkholeDamage", true);
             b.pop();
 
             b.comment("Earthquakes").push("earthquakes");

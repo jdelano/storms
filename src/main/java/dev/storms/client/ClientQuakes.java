@@ -67,7 +67,7 @@ public final class ClientQuakes {
         Minecraft mc = Minecraft.getInstance();
         // The local player's quake resistance steadies the view.
         // A volcano heaving up its mountain, or erupting, shakes the ground too.
-        double s = Math.max(shake, ClientVolcanoes.tremor() * 0.6);
+        double s = Math.max(Math.max(shake, ClientVolcanoes.tremor() * 0.6), ClientHazards.shake());
         return mc.player == null ? s : s * (1.0 - StormShelter.of(mc.player, ModAttributes.QUAKE_RESISTANCE));
     }
 

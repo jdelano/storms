@@ -47,6 +47,9 @@ import net.minecraft.world.phys.Vec3;
  *                                                 a storm that stays within radius blocks of location until unpinned
  * /storms unpin &lt;id&gt;                              release a pinned storm
  * /storms firestorm [location]                  sets the land alight (default: 40 blocks in front of you)
+ * /storms meteor [diameter] [location]          a meteor 0.5 to 16 blocks across (default 3), in front of you
+ * /storms landslide|avalanche [location]        brings down the steepest slope near you (under snow, for an avalanche)
+ * /storms sinkhole [radius] [location]          opens a sinkhole 2 to 20 blocks in radius (default 6) in front of you
  * /storms volcano [location]                    wakes a volcano (default: 180 blocks in front of you), raising a mountain if there's none
  * /storms earthquake &lt;magnitude&gt; [location]      an earthquake, 1.0 to 10.0 (default: just in front of you, its fault across your view)
  * /storms tsunami [height] [location]             send a tsunami ashore (default: 8 blocks high, from out to sea)
@@ -64,6 +67,12 @@ public final class StormsCommand {
     private static final SimpleCommandExceptionType BAD_RATING = new SimpleCommandExceptionType(Component.translatable("storms.command.bad_rating"));
     private static final SimpleCommandExceptionType BAD_CATEGORY = new SimpleCommandExceptionType(Component.translatable("storms.command.bad_category"));
     private static final SimpleCommandExceptionType NO_SEA = new SimpleCommandExceptionType(Component.translatable("storms.command.no_sea"));
+    private static final SimpleCommandExceptionType NO_SLOPE = new SimpleCommandExceptionType(
+        Component.translatable("storms.command.no_slope"));
+    private static final SimpleCommandExceptionType NO_SNOW_SLOPE = new SimpleCommandExceptionType(
+        Component.translatable("storms.command.no_snow_slope"));
+    private static final SimpleCommandExceptionType NO_SINKHOLE = new SimpleCommandExceptionType(
+        Component.translatable("storms.command.no_sinkhole"));
     private static final SimpleCommandExceptionType NO_VOLCANO = new SimpleCommandExceptionType(
         Component.translatable("storms.command.no_volcano"));
     private static final SimpleCommandExceptionType NOTHING_TO_BURN = new SimpleCommandExceptionType(
@@ -163,6 +172,30 @@ public final class StormsCommand {
                 .executes(c -> volcano(c, null))
                 .then(Commands.argument("location", Vec3Argument.vec3())
                     .executes(c -> volcano(c, Vec3Argument.getVec3(c, "location")))))
+            .then(Commands.literal("meteor")
+                .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+                .executes(c -> meteor(c, 3.0, null))
+                .then(Commands.argument("diameter", DoubleArgumentType.doubleArg(dev.storms.sim.Meteor.MIN_SIZE, dev.storms.sim.Meteor.MAX_SIZE))
+                    .executes(c -> meteor(c, DoubleArgumentType.getDouble(c, "diameter"), null))
+                    .then(Commands.argument("location", Vec3Argument.vec3())
+                        .executes(c -> meteor(c, DoubleArgumentType.getDouble(c, "diameter"), Vec3Argument.getVec3(c, "location"))))))
+            .then(Commands.literal("landslide")
+                .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+                .executes(c -> slide(c, dev.storms.sim.Slide.Kind.LANDSLIDE, null))
+                .then(Commands.argument("location", Vec3Argument.vec3())
+                    .executes(c -> slide(c, dev.storms.sim.Slide.Kind.LANDSLIDE, Vec3Argument.getVec3(c, "location")))))
+            .then(Commands.literal("avalanche")
+                .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+                .executes(c -> slide(c, dev.storms.sim.Slide.Kind.AVALANCHE, null))
+                .then(Commands.argument("location", Vec3Argument.vec3())
+                    .executes(c -> slide(c, dev.storms.sim.Slide.Kind.AVALANCHE, Vec3Argument.getVec3(c, "location")))))
+            .then(Commands.literal("sinkhole")
+                .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+                .executes(c -> sinkhole(c, 6.0, null))
+                .then(Commands.argument("radius", DoubleArgumentType.doubleArg(dev.storms.sim.Sinkhole.MIN_RADIUS, dev.storms.sim.Sinkhole.MAX_RADIUS))
+                    .executes(c -> sinkhole(c, DoubleArgumentType.getDouble(c, "radius"), null))
+                    .then(Commands.argument("location", Vec3Argument.vec3())
+                        .executes(c -> sinkhole(c, DoubleArgumentType.getDouble(c, "radius"), Vec3Argument.getVec3(c, "location"))))))
             .then(Commands.literal("dissipate")
                 .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
                 .executes(StormsCommand::dissipate))
@@ -450,6 +483,61 @@ public final class StormsCommand {
         return v.id;
     }
 
+    /**
+     * Sends a meteor down: by default in front, far enough to watch it come in and strike from
+     * outside its blast (or as far as can be seen, for the biggest). Returns its ID.
+     */
+    private static int meteor(CommandContext<CommandSourceStack> c, double diameter, Vec3 location) throws CommandSyntaxException {
+        CommandSourceStack source = c.getSource();
+        manager(source);
+        Vec3 at = location;
+        if (at == null) {
+            double blast = new dev.storms.sim.Meteor(0, 0, diameter, 0, 0, 0, 0, 0.5).blastRadius();
+            Vec3 look = Vec3.directionFromRotation(0, source.getRotation().y);
+            double away = Math.min(150.0, Math.max(70.0, blast * 1.2));
+            at = source.getPosition().add(look.x * away, 0, look.z * away);
+        }
+        dev.storms.sim.Meteor m = dev.storms.server.HazardManager.get(source.getLevel()).meteor(at.x, at.z, diameter);
+        final Vec3 where = at;
+        source.sendSuccess(() -> Component.translatable("storms.command.meteor", m.id, String.format(Locale.ROOT, "%.1f", m.size),
+            (int) where.x, (int) where.z, (int) Math.round(m.craterRadius() * 2.0), String.format(Locale.ROOT, "%.1f", m.magnitude())), true);
+        return m.id;
+    }
+
+    /** Brings down the steepest slope near a spot (under snow, for an avalanche). Returns its ID. */
+    private static int slide(CommandContext<CommandSourceStack> c, dev.storms.sim.Slide.Kind kind, Vec3 location) throws CommandSyntaxException {
+        CommandSourceStack source = c.getSource();
+        manager(source);
+        Vec3 at = location != null ? location : source.getPosition();
+        dev.storms.sim.Slide s = dev.storms.server.HazardManager.get(source.getLevel()).slide(kind, at.x, at.z);
+        boolean snow = kind == dev.storms.sim.Slide.Kind.AVALANCHE;
+        if (s == null) {
+            throw (snow ? NO_SNOW_SLOPE : NO_SLOPE).create();
+        }
+        source.sendSuccess(() -> Component.translatable(snow ? "storms.command.avalanche" : "storms.command.landslide", s.id, (int) s.xs[0],
+            (int) s.zs[0], s.count), true);
+        return s.id;
+    }
+
+    /** Opens a sinkhole: by default 30 blocks in front. Returns its ID. */
+    private static int sinkhole(CommandContext<CommandSourceStack> c, double radius, Vec3 location) throws CommandSyntaxException {
+        CommandSourceStack source = c.getSource();
+        manager(source);
+        Vec3 at = location;
+        if (at == null) {
+            Vec3 look = Vec3.directionFromRotation(0, source.getRotation().y);
+            double away = 12.0 + radius * 2.0;
+            at = source.getPosition().add(look.x * away, 0, look.z * away);
+        }
+        dev.storms.sim.Sinkhole h = dev.storms.server.HazardManager.get(source.getLevel()).sinkhole(at.x, at.z, radius);
+        if (h == null) {
+            throw NO_SINKHOLE.create();
+        }
+        source.sendSuccess(() -> Component.translatable("storms.command.sinkhole", h.id, (int) h.x, (int) h.z,
+            (int) Math.round(h.radius * 2.0), (int) Math.round(h.depth)), true);
+        return h.id;
+    }
+
     private static int tsunami(CommandContext<CommandSourceStack> c, double height, Vec3 location) throws CommandSyntaxException {
         CommandSourceStack source = c.getSource();
         StormManager manager = manager(source);
@@ -477,11 +565,33 @@ public final class StormsCommand {
         int flooded = FloodManager.get(source.getLevel()).floodedBlocks();
         java.util.List<dev.storms.sim.Wildfire> fires = dev.storms.server.FireManager.get(source.getLevel()).fires();
         java.util.List<dev.storms.sim.Volcano> volcanoes = dev.storms.server.VolcanoManager.get(source.getLevel()).volcanoes();
+        dev.storms.server.HazardManager hazards = dev.storms.server.HazardManager.get(source.getLevel());
         if (manager.storms().isEmpty() && quakes.quakes().isEmpty() && quakes.tsunamis().isEmpty() && flooded == 0 && fires.isEmpty()
-            && volcanoes.isEmpty()) {
+            && volcanoes.isEmpty() && hazards.count() == 0) {
             throw NO_STORMS.create();
         }
         Vec3 p = source.getPosition();
+        for (dev.storms.sim.Meteor m : hazards.meteors()) {
+            if (m.fragment) {
+                continue;
+            }
+            int dist = (int) Math.hypot(m.x - p.x, m.z - p.z);
+            String dir = StormManager.compass(m.x - p.x, m.z - p.z);
+            source.sendSuccess(() -> Component.translatable(m.impacted() ? "storms.command.list.meteor_struck" : "storms.command.list.meteor",
+                m.id, String.format(Locale.ROOT, "%.1f", m.size), dist, Component.translatable("storms.compass." + dir)), false);
+        }
+        for (dev.storms.sim.Slide s : hazards.slides()) {
+            int dist = (int) Math.hypot(s.xs[0] - p.x, s.zs[0] - p.z);
+            String dir = StormManager.compass(s.xs[0] - p.x, s.zs[0] - p.z);
+            source.sendSuccess(() -> Component.translatable("storms.command.list." + s.kind.name().toLowerCase(Locale.ROOT), s.id, dist,
+                Component.translatable("storms.compass." + dir)), false);
+        }
+        for (dev.storms.sim.Sinkhole h : hazards.sinkholes()) {
+            int dist = (int) Math.hypot(h.x - p.x, h.z - p.z);
+            String dir = StormManager.compass(h.x - p.x, h.z - p.z);
+            source.sendSuccess(() -> Component.translatable("storms.command.list.sinkhole", h.id, dist,
+                Component.translatable("storms.compass." + dir), (int) Math.round(h.radius * 2.0)), false);
+        }
         for (dev.storms.sim.Volcano v : volcanoes) {
             int dist = (int) Math.hypot(v.x - p.x, v.z - p.z);
             String dir = StormManager.compass(v.x - p.x, v.z - p.z);
@@ -617,7 +727,10 @@ public final class StormsCommand {
         QuakeManager quakes = QuakeManager.get(c.getSource().getLevel());
         dev.storms.server.FireManager fires = dev.storms.server.FireManager.get(c.getSource().getLevel());
         dev.storms.server.VolcanoManager volcanoes = dev.storms.server.VolcanoManager.get(c.getSource().getLevel());
-        int n = manager.storms().size() + quakes.quakes().size() + quakes.tsunamis().size() + fires.fires().size() + volcanoes.volcanoes().size();
+        dev.storms.server.HazardManager hazards = dev.storms.server.HazardManager.get(c.getSource().getLevel());
+        int n = manager.storms().size() + quakes.quakes().size() + quakes.tsunamis().size() + fires.fires().size() + volcanoes.volcanoes().size()
+            + hazards.count();
+        hazards.clear();
         manager.clear();
         quakes.clear();
         fires.clear();

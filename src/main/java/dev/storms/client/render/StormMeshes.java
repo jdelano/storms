@@ -41,6 +41,8 @@ public final class StormMeshes {
     private static final MeshBuffer LAVA = new MeshBuffer();
     private static final VolcanoMesh VOLCANO = new VolcanoMesh();
     private static int lastLavaQuads;
+    private static final HazardMesh HAZARD = new HazardMesh();
+    private static int lastHazardQuads;
 
     private StormMeshes() {
     }
@@ -97,6 +99,9 @@ public final class StormMeshes {
         draw(mc, WAVES, StormRenderPipelines.WAVE_DEPTH_TYPE, StormRenderPipelines.WAVE_TYPE, TsunamiMesh.BODY);
 
         LAVA.clear();
+        if (!dev.storms.client.ClientHazards.sinkholes().isEmpty()) {
+            HAZARD.buildCracks(LAVA, mc.level, cam.x, cam.y, cam.z);
+        }
         if (!dev.storms.client.ClientVolcanoes.volcanoes().isEmpty()) {
             VOLCANO.buildLava(LAVA, mc.level, cam.x, cam.y, cam.z, partial, Math.max(200.0, range));
             MultiBufferSource.BufferSource buffers = mc.renderBuffers().bufferSource();
@@ -105,6 +110,11 @@ public final class StormMeshes {
             LAVA.emit(lava, -1, 0.0F);
             buffers.endBatch(StormRenderPipelines.LAVA_TYPE);
             lastLavaQuads = LAVA.quads() + VOLCANO.flowQuads();
+        } else if (!LAVA.isEmpty()) {
+            MultiBufferSource.BufferSource buffers = mc.renderBuffers().bufferSource();
+            LAVA.emit(buffers.getBuffer(StormRenderPipelines.LAVA_TYPE), -1, 0.0F);
+            buffers.endBatch(StormRenderPipelines.LAVA_TYPE);
+            lastLavaQuads = LAVA.quads();
         } else {
             lastLavaQuads = 0;
         }
@@ -116,12 +126,20 @@ public final class StormMeshes {
         if (!dev.storms.client.ClientVolcanoes.volcanoes().isEmpty()) {
             VOLCANO.buildAsh(FIRES, mc.level, cam.x, cam.y, cam.z, partial);
         }
+        int before = FIRES.quads();
+        HAZARD.build(FIRES, mc.level, cam.x, cam.y, cam.z, partial);
+        lastHazardQuads = FIRES.quads() - before;
         lastFireQuads = FIRES.quads();
         if (!FIRES.isEmpty()) {
             MultiBufferSource.BufferSource buffers = mc.renderBuffers().bufferSource();
             FIRES.emit(buffers.getBuffer(StormRenderPipelines.FIRE_TYPE), -1, 0.003F);
             buffers.endBatch(StormRenderPipelines.FIRE_TYPE);
         }
+    }
+
+    /** How many quads of meteors, slides and sinkholes were drawn in the last frame. */
+    public static int hazardQuads() {
+        return lastHazardQuads;
     }
 
     /** How many quads of lava were drawn in the last frame. */

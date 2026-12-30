@@ -165,6 +165,37 @@ swirling dust cloud.
     and leaves ash behind it as its cloud lifts off the land.
   - The eruption wanes, the flows stop and cool, and the ash cloud thins away. The mountain, its
     caldera and the rock the lava laid stay.
+- **Meteors.** `/storms meteor [diameter]` sends one down, from half a block across to sixteen, and
+  small ones fall naturally now and then, a safe way off.
+  - It lights up high in the sky and streaks in over eight seconds: a blinding fireball shedding
+    sparks, a glowing train of plasma behind it and a long smoke trail that lingers and spreads.
+    A big one breaks up as it comes in, and the fragments strike around it on their own trails.
+  - It strikes in a flash that whites out the view, a fireball that rises into a column of dust
+    and smoke with a billowing head, and a ring of dust racing out over the ground. Glowing debris
+    and rock fly out. The boom arrives as long after the flash as sound takes to travel, louder,
+    deeper and heard further the bigger it was: from a sharp crack for a pebble to a rolling
+    thunder heard two thousand blocks away.
+  - It blasts out a crater nine to fifteen times its size: a bowl with a raised rim, its floor
+    scorched to basalt and blackstone, ejecta thrown out over the land around, and the meteorite
+    at the bottom, still glowing hot. The blast knocks down and burns whatever's near, the land
+    around it goes up in a wildfire, and it sets off an earthquake: magnitude 3 for a meteor a
+    block across, 6.2 for one ten across, and enough to split the ground for the biggest. Its
+    shock can bring down slopes and snow nearby.
+  - Into the sea, it throws up a great plume of steam and spray instead, and a big one sends a
+    tsunami ashore.
+- **Landslides.** A steep slope gives way: a slab of soil and rock breaks off and races down it
+  under a rolling cloud of brown dust, tumbling rocks, snapping trees, sweeping along anything
+  caught in it, and piles up in a heap at the bottom. Slopes come down in strong earthquakes,
+  near big meteor strikes and now and then in heavy rain. `/storms landslide` brings down the
+  steepest slope near you.
+- **Avalanches.** On a snowy mountain, a slab of snow breaks away and races down far faster than a
+  landslide, under a towering white powder cloud, snapping the trees in its path, and ends in a
+  deep pile of snow far out across the flat. They come in blizzards, in earthquakes and near big
+  meteor strikes. `/storms avalanche` sets one off on the nearest snowy slope steep enough.
+- **Sinkholes.** The ground cracks and rumbles over a hollow for a few seconds, then gives way all
+  at once into a deep, sheer shaft, trees and ground tumbling in and dust boiling up, its ragged
+  edges crumbling away for a while after. Where it goes below the water table it floods. They
+  open now and then away from mountains and the sea. `/storms sinkhole [radius]` opens one.
 - **Effects.**
   - A tornado's funnel and debris cloud are 3D shapes drawn with Storms' own shaders, which need
     no shader pack. The funnel's cloud turns with the vortex and creeps up it in billows, bands
@@ -255,6 +286,11 @@ orange and yellow and pulsing with the heat, giving off smoke, sparks and ash, a
 to stand on: like magma, they burn whatever walks on them unless it sneaks. They cool in a few
 minutes, at once beside water and sooner in the rain, and are then safe. Charred logs drop
 themselves when broken with an axe, and craft into two charcoal. They don't burn again.
+
+A **meteorite** lies at the bottom of every meteor's crater: iron and nickel from space, dark and
+pitted, flecked with bright metal. Fresh from its fall it glows hot in its cracks and burns
+whatever stands on it, cooling in a few minutes (at once with water against it). Mine it with a
+stone pickaxe or better and smelt it into two iron ingots.
 
 **Volcanic ash** settles out of an eruption's cloud in layers, deepest near the volcano, like snow
 that never melts. Dig it with a shovel; each layer drops one ash, and ash places in layers as snow
@@ -458,12 +494,16 @@ water is no longer drawn over a tornado out at sea.
 | `/storms earthquake <magnitude> [x y z]` | An earthquake of magnitude 1.0 to 10.0. By default its epicentre is just in front of you, with the fault running across your view, so you can watch the ground split open without falling in. |
 | `/storms tsunami [height] [x y z]` | Sends a tsunami ashore from 400 blocks out to sea: 8 blocks high by default, up to 30. |
 | `/storms firestorm [x y z]` | Sets the land alight, 40 blocks in front of you by default. It fails where there's nothing to burn. |
+| `/storms meteor [diameter] [x y z]` | Sends a meteor down, 0.5 to 16 blocks across (3 by default), in front of you: far enough to watch from outside its blast, up to 150 blocks. |
+| `/storms landslide [x y z]` | Brings down the steepest slope near you, or near a spot. It fails where there's none steep enough. |
+| `/storms avalanche [x y z]` | Sets off an avalanche on the nearest snowy slope steep enough. |
+| `/storms sinkhole [radius] [x y z]` | Opens a sinkhole, 2 to 20 blocks in radius (6 by default), in front of you. |
 | `/storms volcano [x y z]` | Wakes a volcano, 180 blocks in front of you by default. With no mountain near, it raises its own first. |
-| `/storms list` | Lists the storms, earthquakes, tsunamis, fires and volcanoes in this dimension, and any flood water still to drain. |
+| `/storms list` | Lists the storms, earthquakes, tsunamis, fires, volcanoes, meteors, landslides, avalanches and sinkholes in this dimension, and any flood water still to drain. |
 | `/storms info` | Reports the nearest tornado's rating, peak wind, width, distance, motion, life stage, central pressure drop and number of suction vortices. |
 | `/storms wind` | Reports the wind speed where you stand, and which way storms are moving today. |
 | `/storms dissipate` | Makes every tornado rope out. |
-| `/storms clear` | Removes all storms, earthquakes, tsunamis, fires and volcanoes immediately. Flood water drains away; what was burned, built or laid stays. |
+| `/storms clear` | Removes all storms, earthquakes, tsunamis, fires, volcanoes, meteors, slides and sinkholes immediately. Flood water drains away; what was burned, built or laid stays. |
 
 The spawning, `unpin`, `dissipate` and `clear` subcommands need operator permission. Every command
 that starts a storm returns the new storm's ID, so `execute store result` can keep it for a later
@@ -592,6 +632,21 @@ Server settings live in `serverconfig/storms-server.toml` (per world). Client se
 - `volcanoDamage` lets a volcano reshape the land: raise its mountain, blow out its caldera, lay
   lava rock, drop lava bombs and cover the land in ash. Off, its eruption is only for show, though
   the lava still burns and still sets the woods alight.
+
+**Meteors**
+- `naturalMeteors` turns natural meteors on or off.
+- `meteorFrequency` is how many fall near each player in an average Minecraft day (0.3 by
+  default). Small ones are common and big ones rare.
+- `maxNaturalMeteorSize` is the biggest that falls naturally, as its diameter (3 blocks by
+  default).
+- `meteorDamage` lets a meteor blast out its crater and leave its meteorite. Its blast, fire and
+  earthquake come either way.
+
+**Landslides, avalanches and sinkholes**
+- `naturalLandslides` and `naturalAvalanches` let slopes and snow come down on their own.
+- `slideDamage` lets landslides and avalanches move the ground.
+- `naturalSinkholes` lets sinkholes open on their own, and `sinkholeDamage` lets them swallow the
+  ground (off, they only crack and rumble).
 
 **Tsunamis and storm surge**
 - `tsunamis` and `tsunamiMinMagnitude` (6.5 by default) control which earthquakes make tsunamis.
@@ -807,7 +862,14 @@ That runs an automated in-game check:
 16. On flat land it wakes a volcano and photographs the mountain rising, the eruption, a lava flow
     close up by day and by night, a pyroclastic flow and the gloom under the ash cloud, logging
     how far the mountain has risen, the lava flows, the fires they set and what was left behind.
-17. It logs the simulation state and the frame rate, then quits.
+17. It sends down meteors on open land, a small one and an 8-block one with a cow 60 blocks off,
+    photographing the big one coming in, its impact and fragments, and the dust column after, then
+    one at night and the crater, logging how deep the crater is, the meteorite in it and what
+    became of the cow. It sends a 6-block meteor into the sea and checks a tsunami follows. It
+    brings down a hillside in a landslide and the snow on a mountainside in an avalanche, and opens
+    a sinkhole on the plains, photographing each as it goes and logging how far they ran and how
+    deep the hole went.
+18. It logs the simulation state and the frame rate, then quits.
 
 Set `STORMS_AUTOTEST_QUICK=1` to skip the tornado photo shoot and test only the controller and the
 creatures. Set `STORMS_AUTOTEST_ONLY` to a comma-separated list of step name prefixes (such as

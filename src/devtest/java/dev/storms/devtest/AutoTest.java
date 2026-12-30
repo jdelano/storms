@@ -3061,6 +3061,165 @@ public final class AutoTest {
             command(m, "storms clear");
             command(m, "time set 6000");
         }, null));
+        // ---- Meteors: a small one and a big one on open land, one at night, the crater, and one
+        // into the sea.
+        STEPS.add(new Step("storms_30a_meteor_site", 260, m -> {
+            command(m, "storms clear");
+            command(m, "weather clear");
+            command(m, "time set 6000");
+            command(m, "gamerule advance_time false");
+            command(m, "gamemode spectator @a");
+            onServer(m, level -> hazardSite = findHazardSite(level, b -> b.is(net.minecraft.world.level.biome.Biomes.PLAINS)
+                || b.is(net.minecraft.world.level.biome.Biomes.SAVANNA), -500, 7, 120.0));
+        }, m -> siteView(m, 0.0, 30.0)));
+        STEPS.add(new Step("storms_30b_meteor_small", 240, m -> onServer(m, level -> {
+            if (hazardSite != null) {
+                run(level, String.format(java.util.Locale.ROOT, "storms meteor 1 %d %d %d", hazardSite.getX() - 40, hazardSite.getY(), hazardSite.getZ()));
+            }
+        }), m -> {
+            if (stepTick == 170) {
+                Screenshot.grab(m.gameDirectory, "storms_30b_meteor_small_impact.png", m.getMainRenderTarget(), 1,
+                    msg -> LOG.info("[autotest] {}", msg.getString()));
+            }
+            return siteView(m, -40.0, 20.0);
+        }));
+        STEPS.add(new Step("storms_30c_meteor_big", 640, m -> onServer(m, level -> {
+            meteorCow(level);
+            if (hazardSite != null) {
+                run(level, String.format(java.util.Locale.ROOT, "storms meteor 8 %d %d %d", hazardSite.getX(), hazardSite.getY(), hazardSite.getZ()));
+            }
+        }), m -> {
+            if (stepTick == 110 || stepTick == 168 || stepTick == 260) {
+                Screenshot.grab(m.gameDirectory, "storms_30c_meteor_big_" + stepTick + ".png", m.getMainRenderTarget(), 1,
+                    msg -> LOG.info("[autotest] {}", msg.getString()));
+                logHazards(m, "big meteor at " + stepTick);
+            }
+            if (stepTick == 639) {
+                logHazards(m, "big meteor after");
+                onServer(m, AutoTest::meteorReport);
+            }
+            return siteView(m, 0.0, 40.0);
+        }));
+        STEPS.add(new Step("storms_30d_meteor_night", 220, m -> {
+            command(m, "time set 18000");
+            onServer(m, level -> {
+                if (hazardSite != null) {
+                    run(level, String.format(java.util.Locale.ROOT, "storms meteor 3 %d %d %d", hazardSite.getX() + 60, hazardSite.getY(),
+                        hazardSite.getZ() + 30));
+                }
+            });
+        }, m -> {
+            if (stepTick == 120 || stepTick == 165) {
+                Screenshot.grab(m.gameDirectory, "storms_30d_meteor_night_" + stepTick + ".png", m.getMainRenderTarget(), 1,
+                    msg -> LOG.info("[autotest] {}", msg.getString()));
+            }
+            return siteView(m, 30.0, 60.0);
+        }));
+        STEPS.add(new Step("storms_30e_crater", 80, m -> command(m, "time set 6000"), m -> {
+            if (hazardSite == null) {
+                return null;
+            }
+            double y = Math.max(ground(m, hazardSite.getX() - 45, hazardSite.getZ() - 45), hazardSite.getY()) + 32.0;
+            return new double[]{hazardSite.getX() - 45.5, y, hazardSite.getZ() - 45.5, hazardSite.getX() + 0.5, hazardSite.getY() - 10.0,
+                hazardSite.getZ() + 0.5};
+        }));
+        STEPS.add(new Step("storms_30f_meteor_sea", 300, m -> {
+            command(m, "storms clear");
+            onServer(m, level -> {
+                visualCoast = findCoast(level, hazardSite != null ? hazardSite : level.getServer().getPlayerList().getPlayers().get(0).blockPosition());
+                if (visualCoast != null) {
+                    int x = (int) (visualCoast.getX() + Math.cos(coastSeaward) * 160.0);
+                    int z = (int) (visualCoast.getZ() + Math.sin(coastSeaward) * 160.0);
+                    run(level, String.format(java.util.Locale.ROOT, "storms meteor 6 %d %d %d", x, level.getSeaLevel(), z));
+                    for (var met : dev.storms.server.HazardManager.get(level).meteors()) {
+                        if (!met.fragment) {
+                            BlockPos at = BlockPos.containing(met.x, level.getHeight(Heightmap.Types.MOTION_BLOCKING, (int) met.x, (int) met.z) - 1, met.z);
+                            LOG.info("[autotest] the sea meteor: at sea {}, strikes at y {}, the block there {}, biome {}", met.ocean, (int) met.y,
+                                level.getBlockState(at), level.getBiome(at).unwrapKey().map(k -> k.identifier().toString()).orElse("?"));
+                        }
+                    }
+                }
+            });
+        }, m -> {
+            if (stepTick == 299) {
+                onServer(m, level -> LOG.info("[autotest] meteor into the sea: tsunamis now {}, earthquakes {}",
+                    dev.storms.server.QuakeManager.get(level).tsunamis().size(), dev.storms.server.QuakeManager.get(level).quakes().size()));
+            }
+            return seaView(m, -3.0, 10.0, 160.0, 25.0);
+        }));
+        // ---- A landslide on a steep slope, an avalanche on a snowy one.
+        STEPS.add(new Step("storms_31a_landslide_site", 200, m -> {
+            command(m, "storms clear");
+            onServer(m, level -> {
+                hazardSite = findHazardSite(level, b -> b.is(net.minecraft.world.level.biome.Biomes.PLAINS), 700, 6, 40.0);
+                buildSteepHill(level);
+            });
+        }, null));
+        STEPS.add(new Step("storms_31b_landslide", 320, m -> onServer(m, level -> startSlide(level, dev.storms.sim.Slide.Kind.LANDSLIDE)), m -> {
+            if (stepTick == 60) {
+                Screenshot.grab(m.gameDirectory, "storms_31b_landslide_60.png", m.getMainRenderTarget(), 1,
+                    msg -> LOG.info("[autotest] {}", msg.getString()));
+            }
+            if (stepTick == 319) {
+                logHazards(m, "landslide");
+            }
+            return slideView(m);
+        }));
+        STEPS.add(new Step("storms_31c_avalanche_site", 200, m -> {
+            command(m, "storms clear");
+            onServer(m, level -> hazardSite = findHazardSite(level, b -> b.is(net.minecraft.world.level.biome.Biomes.SNOWY_SLOPES)
+                || b.is(net.minecraft.world.level.biome.Biomes.JAGGED_PEAKS) || b.is(net.minecraft.world.level.biome.Biomes.FROZEN_PEAKS)
+                || b.is(net.minecraft.world.level.biome.Biomes.GROVE), 0, 6, 40.0));
+        }, null));
+        STEPS.add(new Step("storms_31d_avalanche", 300, m -> onServer(m, level -> startSlide(level, dev.storms.sim.Slide.Kind.AVALANCHE)), m -> {
+            if (stepTick == 40 || stepTick == 90) {
+                Screenshot.grab(m.gameDirectory, "storms_31d_avalanche_" + stepTick + ".png", m.getMainRenderTarget(), 1,
+                    msg -> LOG.info("[autotest] {}", msg.getString()));
+            }
+            if (stepTick == 299) {
+                logHazards(m, "avalanche");
+            }
+            return slideView(m);
+        }));
+        // ---- A sinkhole opening in the woods.
+        STEPS.add(new Step("storms_32a_sinkhole_site", 200, m -> {
+            command(m, "storms clear");
+            onServer(m, level -> hazardSite = findHazardSite(level, b -> b.is(net.minecraft.world.level.biome.Biomes.PLAINS)
+                || b.is(net.minecraft.world.level.biome.Biomes.SUNFLOWER_PLAINS), 300, 5, 30.0));
+        }, m -> siteView(m, 0.0, 0.0)));
+        STEPS.add(new Step("storms_32b_sinkhole", 760, m -> onServer(m, level -> {
+            if (hazardSite != null) {
+                run(level, String.format(java.util.Locale.ROOT, "storms sinkhole 8 %d %d %d", hazardSite.getX(), hazardSite.getY(), hazardSite.getZ()));
+            }
+        }), m -> {
+            if (stepTick == 90 || stepTick == 150 || stepTick == 330) {
+                Screenshot.grab(m.gameDirectory, "storms_32b_sinkhole_" + stepTick + ".png", m.getMainRenderTarget(), 1,
+                    msg -> LOG.info("[autotest] {}", msg.getString()));
+            }
+            if (stepTick == 759) {
+                onServer(m, AutoTest::sinkholeReport);
+            }
+            if (hazardSite == null) {
+                return null;
+            }
+            if (stepTick > 400) {
+                // Looking down into it from the edge.
+                return new double[]{hazardSite.getX() - 13.5, hazardSite.getY() + 9.0, hazardSite.getZ() + 0.5, hazardSite.getX() + 2.0,
+                    hazardSite.getY() - 14.0, hazardSite.getZ() + 0.5};
+            }
+            return new double[]{hazardSite.getX() - 22.5, hazardSite.getY() + 14.0, hazardSite.getZ() + 0.5, hazardSite.getX() + 0.5,
+                hazardSite.getY() - 3.0, hazardSite.getZ() + 0.5};
+        }));
+        STEPS.add(new Step("storms_32c_done", 10, m -> {
+            command(m, "storms clear");
+            command(m, "time set 6000");
+            onServer(m, level -> {
+                for (var c : HAZARD_CHUNKS) {
+                    level.setChunkForced(c.x(), c.z(), false);
+                }
+                HAZARD_CHUNKS.clear();
+            });
+        }, null));
         if (System.getenv("STORMS_AUTOTEST_STORM_ONLY") != null) {
             STEPS.removeIf(st -> st.name().compareTo("storms_10") >= 0);
             LOG.info("[autotest] storm-only run: skipping the steps after the tornado");
@@ -4877,6 +5036,215 @@ public final class AutoTest {
             level.setChunkForced(c.x(), c.z(), false);
         }
         VOLCANO_CHUNKS.clear();
+    }
+
+    private static BlockPos hazardSite;
+    private static net.minecraft.world.entity.animal.cow.Cow meteorCow;
+    private static final List<net.minecraft.world.level.ChunkPos> HAZARD_CHUNKS = new ArrayList<>();
+
+    /** The nearest place of a kind, with the chunks around it held loaded, and the player taken there. */
+    private static BlockPos findHazardSite(ServerLevel level, java.util.function.Predicate<net.minecraft.core.Holder<net.minecraft.world.level.biome.Biome>> biome,
+                                           int offsetX, int chunks, double back) {
+        BlockPos from = level.getServer().getPlayerList().getPlayers().get(0).blockPosition().offset(offsetX, 0, 0);
+        var found = level.findClosestBiome3d(biome::test, from, 6400, 32, 64);
+        if (found == null) {
+            LOG.warn("[autotest] no such place within 6400 blocks");
+            return null;
+        }
+        BlockPos p = found.getFirst();
+        level.getChunk(p.getX() >> 4, p.getZ() >> 4);
+        for (var c : HAZARD_CHUNKS) {
+            level.setChunkForced(c.x(), c.z(), false);
+        }
+        HAZARD_CHUNKS.clear();
+        for (int dx = -chunks; dx <= chunks; dx++) {
+            for (int dz = -chunks; dz <= chunks; dz++) {
+                var c = new net.minecraft.world.level.ChunkPos((p.getX() >> 4) + dx, (p.getZ() >> 4) + dz);
+                level.setChunkForced(c.x(), c.z(), true);
+                HAZARD_CHUNKS.add(c);
+            }
+        }
+        BlockPos site = new BlockPos(p.getX(), level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, p.getX(), p.getZ()), p.getZ());
+        for (ServerPlayer sp : level.players()) {
+            sp.teleportTo(p.getX() + 0.5, site.getY() + 30, p.getZ() - back + 0.5);
+        }
+        LOG.info("[autotest] site found at {} ({} blocks away), biome {}", site, (int) Math.sqrt(from.distSqr(site)),
+            level.getBiome(site).unwrapKey().map(k -> k.identifier().toString()).orElse("?"));
+        return site;
+    }
+
+    /** From well back to the south of the site and up, looking toward it. */
+    private static double[] siteView(Minecraft m, double side, double lift) {
+        if (hazardSite == null) {
+            return null;
+        }
+        double x = hazardSite.getX() + side + 0.5;
+        double z = hazardSite.getZ() - 125.0;
+        double y = Math.max(ground(m, x, z), hazardSite.getY()) + 25.0;
+        return new double[]{x, y, z, hazardSite.getX() + side + 0.5, hazardSite.getY() + 10.0 + lift, hazardSite.getZ() + 0.5};
+    }
+
+    /** A cow out in the open 60 blocks from the big meteor, to see what its blast does. */
+    private static void meteorCow(ServerLevel level) {
+        if (hazardSite == null) {
+            return;
+        }
+        meteorCow = net.minecraft.world.entity.EntityType.COW.create(level, net.minecraft.world.entity.EntitySpawnReason.COMMAND);
+        if (meteorCow != null) {
+            int x = hazardSite.getX() + 60;
+            int z = hazardSite.getZ();
+            meteorCow.snapTo(x + 0.5, level.getHeight(Heightmap.Types.MOTION_BLOCKING, x, z), z + 0.5, 0, 0);
+            level.addFreshEntity(meteorCow);
+        }
+    }
+
+    private static void logHazards(Minecraft m, String when) {
+        IntegratedServer server = m.getSingleplayerServer();
+        server.execute(() -> {
+            ServerLevel level = server.overworld();
+            var h = dev.storms.server.HazardManager.get(level);
+            StringBuilder sb = new StringBuilder();
+            for (var met : h.meteors()) {
+                sb.append(String.format(java.util.Locale.ROOT, " [meteor %.1f age %d%s%s]", met.size, met.age, met.ocean ? " sea" : "",
+                    met.fragment ? " fragment" : ""));
+            }
+            for (var s : h.slides()) {
+                sb.append(String.format(java.util.Locale.ROOT, " [%s front %.1f of %d, from y %.0f to %.0f, stopped %d]", s.kind, s.front, s.count,
+                    s.ys[0], s.ys[s.count - 1], s.stoppedFor));
+            }
+            for (var hole : h.sinkholes()) {
+                sb.append(String.format(java.util.Locale.ROOT, " [sinkhole %s age %d]", hole.phase(), hole.age));
+            }
+            LOG.info("[autotest] hazards {}:{}; quakes {}, fires {}", when, sb, dev.storms.server.QuakeManager.get(level).quakes().size(),
+                dev.storms.server.FireManager.get(level).fires().size());
+        });
+        LOG.info("[autotest] hazards {} (client): {} quads, flash {}, shake {}, dust {}", when, dev.storms.client.render.StormMeshes.hazardQuads(),
+            String.format("%.2f", dev.storms.client.ClientHazards.flash()), String.format("%.2f", dev.storms.client.ClientHazards.shake()),
+            String.format("%.2f", dev.storms.client.ClientHazards.dust()));
+    }
+
+    /** How deep and wide the big meteor's crater is, what's at its bottom, and how the cow fared. */
+    private static void meteorReport(ServerLevel level) {
+        if (hazardSite == null) {
+            return;
+        }
+        int x0 = hazardSite.getX();
+        int z0 = hazardSite.getZ();
+        int bottom = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x0, z0);
+        int width = 0;
+        for (int r = 0; r < 120; r++) {
+            if (level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x0 + r, z0) < hazardSite.getY() - 2) {
+                width = r;
+            }
+        }
+        int meteorite = 0;
+        int hot = 0;
+        BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
+        for (int dx = -6; dx <= 6; dx++) {
+            for (int dz = -6; dz <= 6; dz++) {
+                for (int dy = -8; dy <= 2; dy++) {
+                    p.set(x0 + dx, bottom + dy, z0 + dz);
+                    var st = level.getBlockState(p);
+                    if (st.is(dev.storms.registry.ModBlocks.METEORITE.get())) {
+                        meteorite++;
+                        if (st.getValue(dev.storms.block.MeteoriteBlock.HOT)) {
+                            hot++;
+                        }
+                    }
+                }
+            }
+        }
+        LOG.info("[autotest] the big meteor's crater: floor at y {} ({} below the land at {}), {} blocks out to its rim along x; "
+                + "{} meteorite blocks, {} hot; the cow 60 blocks off: {}", bottom, hazardSite.getY() - bottom, hazardSite.getY(), width,
+            meteorite, hot, meteorCow == null ? "none" : String.format("health %.1f, alive %s, at %.0f blocks", meteorCow.getHealth(),
+                meteorCow.isAlive(), Math.hypot(meteorCow.getX() - x0, meteorCow.getZ() - z0)));
+    }
+
+    /**
+     * A steep earthen hill on the plains to bring down: a face falling 28 blocks over 22, grassed
+     * over, its top at the site, running east. Some trees on its slope.
+     */
+    private static void buildSteepHill(ServerLevel level) {
+        if (hazardSite == null) {
+            return;
+        }
+        int base = hazardSite.getY();
+        BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
+        for (int dx = -8; dx <= 26; dx++) {
+            for (int dz = -12; dz <= 12; dz++) {
+                double fall = dx < 0 ? 0.0 : dx / 22.0;
+                int h = (int) Math.round(28.0 * Math.max(0.0, 1.0 - fall) * (1.0 - Math.pow(Math.abs(dz) / 13.0, 4)));
+                int x = hazardSite.getX() + dx;
+                int z = hazardSite.getZ() + dz;
+                int ground = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
+                for (int y = ground; y < base + h; y++) {
+                    p.set(x, y, z);
+                    level.setBlock(p, y == base + h - 1 ? Blocks.GRASS_BLOCK.defaultBlockState()
+                        : y > base + h - 4 ? Blocks.DIRT.defaultBlockState() : Blocks.STONE.defaultBlockState(), 2);
+                }
+                if (dx > 2 && dx < 18 && (dx * 7 + dz * 13) % 23 == 0) {
+                    p.set(x, base + h, z);
+                    level.setBlock(p, Blocks.OAK_LOG.defaultBlockState(), 2);
+                    p.set(x, base + h + 1, z);
+                    level.setBlock(p, Blocks.OAK_LOG.defaultBlockState(), 2);
+                    p.set(x, base + h + 2, z);
+                    level.setBlock(p, Blocks.OAK_LEAVES.defaultBlockState(), 2);
+                }
+            }
+        }
+        hazardSite = new BlockPos(hazardSite.getX() + 2, base + 28, hazardSite.getZ());
+        LOG.info("[autotest] built a steep hill to bring down, its top at {}", hazardSite);
+    }
+
+    private static void startSlide(ServerLevel level, dev.storms.sim.Slide.Kind kind) {
+        if (hazardSite == null) {
+            return;
+        }
+        int id = run(level, String.format(java.util.Locale.ROOT, "storms %s %d %d %d", kind.name().toLowerCase(java.util.Locale.ROOT),
+            hazardSite.getX(), hazardSite.getY(), hazardSite.getZ()));
+        var slides = dev.storms.server.HazardManager.get(level).slides();
+        if (slides.isEmpty()) {
+            LOG.info("[autotest] {} returned {}: none started", kind, id);
+            return;
+        }
+        var s = slides.get(slides.size() - 1);
+        LOG.info("[autotest] {} started: {} blocks of path from ({}, {}, {}) down to y {}, width {}", kind, s.count, (int) s.xs[0], (int) s.ys[0],
+            (int) s.zs[0], (int) s.ys[s.count - 1], String.format("%.1f", s.width));
+    }
+
+    /** Off to the side of the slide's path, up high, looking across at the middle of it. */
+    private static double[] slideView(Minecraft m) {
+        var slides = dev.storms.client.ClientHazards.slides();
+        if (slides.isEmpty()) {
+            return siteView(m, 0.0, 20.0);
+        }
+        var s = slides.get(0);
+        int mid = s.count / 2;
+        int a = Math.max(0, mid - 10);
+        int b = Math.min(s.count - 1, mid + 10);
+        double tx = s.xs[b] - s.xs[a];
+        double tz = s.zs[b] - s.zs[a];
+        double len = Math.max(1e-3, Math.hypot(tx, tz));
+        double x = s.xs[mid] - tz / len * 55.0;
+        double z = s.zs[mid] + tx / len * 55.0;
+        double y = Math.max(m.level.getHeight(Heightmap.Types.MOTION_BLOCKING, (int) Math.floor(x), (int) Math.floor(z)), s.ys[mid]) + 18.0;
+        return new double[]{x, y, z, s.xs[mid], s.ys[mid], s.zs[mid]};
+    }
+
+    private static void sinkholeReport(ServerLevel level) {
+        if (hazardSite == null) {
+            return;
+        }
+        int bottom = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, hazardSite.getX(), hazardSite.getZ());
+        int across = 0;
+        for (int r = -30; r <= 30; r++) {
+            if (level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, hazardSite.getX() + r, hazardSite.getZ()) < hazardSite.getY() - 3) {
+                across++;
+            }
+        }
+        BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos(hazardSite.getX(), bottom, hazardSite.getZ());
+        LOG.info("[autotest] the sinkhole: {} deep at its middle, {} blocks across along x, water at its bottom {}",
+            hazardSite.getY() - bottom, across, level.getFluidState(p.below()).is(net.minecraft.tags.FluidTags.WATER));
     }
 
     private static double[] seaView(Minecraft m, double back, double up, double ahead, double lift) {

@@ -66,6 +66,44 @@ void main() {
         float shown = mix(temp, 0.3 + 0.7 * temp, day * 0.6);
         rgb = flameColor(shown) * (0.35 + 0.75 * temp) * mask;
         alpha = mask * mix(0.65 * pow(temp, 1.3), 0.2 + 0.65 * temp, day);
+    } else if (part == 7) {
+        // A fireball. Colour g 0: a meteor's head, a blinding white core in an orange glow,
+        // seething. g 1: the fireball of an impact, a turbulent ball of flame darkening to smoke
+        // as it cools (r: how hot it still is).
+        vec2 p = uv - 0.5;
+        float r = length(p) * 2.0;
+        if (vertexColor.g < 0.5) {
+            float n = storms_fbm(vec3(p * 6.0 + seed, t * 4.0), 4);
+            float rr = r * (0.85 + 0.3 * n);
+            float core = exp(-rr * rr * 22.0);
+            float glow = exp(-rr * rr * 4.5);
+            vec3 c = mix(vec3(1.0, 0.45, 0.12), vec3(1.0, 0.97, 0.88), clamp(core * 1.6, 0.0, 1.0));
+            rgb = c * (core * 2.2 + glow * 0.75) * opacity;
+            alpha = clamp(core * 0.6, 0.0, 1.0) * opacity;
+        } else {
+            float n = storms_fbm(vec3(p * 3.2 + seed, t * 0.7), 5);
+            float lumps = storms_fbm(vec3(p * 7.0 - seed, t * 1.3), 3);
+            float edge = r + (n - 0.5) * 0.6 + (lumps - 0.5) * 0.2;
+            float shape = 1.0 - smoothstep(0.55, 1.0, edge);
+            if (shape < 0.01) {
+                discard;
+            }
+            float temp = clamp(burn * (1.15 - 0.6 * r) * (0.55 + 0.7 * n), 0.0, 1.0);
+            vec3 smokeCol = vec3(0.12, 0.1, 0.09) * (0.7 + 0.5 * n) * light;
+            vec3 c = mix(smokeCol, flameColor(temp) * (0.6 + 0.9 * temp), smoothstep(0.08, 0.35, temp));
+            alpha = shape * opacity * (0.55 + 0.4 * (1.0 - burn));
+            rgb = c * shape * opacity;
+        }
+    } else if (part == 8) {
+        // A meteor's train: glowing ionised air, white behind the head, orange, fading to red.
+        // UV y runs from the head (0) to the tail (1).
+        float across = abs(uv.x - 0.5) * 2.0;
+        float n = storms_fbm(vec3(uv.x * 3.0, uv.y * 9.0 - t * 5.0, seed), 4);
+        float core = exp(-across * across * 7.0) * pow(1.0 - uv.y, 1.6);
+        float glow = exp(-across * across * 1.6) * pow(1.0 - uv.y, 2.6);
+        vec3 c = mix(vec3(1.0, 0.38, 0.08), vec3(1.0, 0.92, 0.75), clamp(core * 1.4, 0.0, 1.0));
+        rgb = c * (core * 1.5 + glow * 0.6) * (0.65 + 0.6 * n) * opacity;
+        alpha = 0.0;
     } else if (part == 5) {
         // A billow of a pyroclastic flow: a boiling, cauliflower-headed puff of ash, lit from
         // above, glowing red-hot low down where it's fresh.
@@ -79,6 +117,10 @@ void main() {
         }
         float lit = 0.55 + 0.6 * clamp(0.5 - p.y + (n - 0.5) * 0.6, 0.0, 1.0);
         vec3 ash = mix(vec3(0.24, 0.21, 0.19), vec3(0.5, 0.47, 0.44), vertexColor.g) * lit * light;
+        if (vertexColor.b > 0.5) {
+            // Snow: an avalanche's powder cloud, white with blue-grey shadows.
+            ash = mix(vec3(0.62, 0.67, 0.76), vec3(0.97, 0.98, 1.0), clamp(lit - 0.3, 0.0, 1.0)) * light;
+        }
         ash += vec3(0.9, 0.25, 0.03) * burn * smoothstep(0.1, 0.5, p.y + 0.3) * (0.5 + 0.5 * lumps);
         alpha = shape * opacity;
         rgb = ash * alpha;

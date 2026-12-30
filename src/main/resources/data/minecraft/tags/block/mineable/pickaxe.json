@@ -2,6 +2,7 @@
   "values": [
     "storms:weather_controller",
     "storms:weather_radar",
-    "storms:tornado_siren"
+    "storms:tornado_siren",
+    "storms:meteorite"
   ]
 }

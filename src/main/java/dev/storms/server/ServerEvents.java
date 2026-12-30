@@ -55,6 +55,7 @@ public final class ServerEvents {
             FloodManager.get(level).tick();
             FireManager.get(level).tick();
             VolcanoManager.get(level).tick();
+            HazardManager.get(level).tick();
         }
     }
 
@@ -159,6 +160,7 @@ public final class ServerEvents {
             QuakeManager.get(level).syncTo(p);
             FireManager.get(level).syncTo(p);
             VolcanoManager.get(level).syncTo(p);
+            HazardManager.get(level).syncTo(p);
         }
     }
 
@@ -169,10 +171,14 @@ public final class ServerEvents {
                 QuakeManager.get(level).syncTo(p);
                 FireManager.get(level).syncTo(p);
                 VolcanoManager.get(level).syncTo(p);
+                HazardManager.get(level).syncTo(p);
+            HazardManager.get(level).syncTo(p);
             VolcanoManager.get(level).syncTo(p);
+            HazardManager.get(level).syncTo(p);
             } else {
                 net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(p, new dev.storms.network.FireSyncPayload(java.util.List.of()));
                 net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(p, dev.storms.network.VolcanoSyncPayload.empty());
+                net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(p, dev.storms.network.HazardSyncPayload.empty());
                 net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(p, new dev.storms.network.StormSyncPayload(java.util.List.of()));
                 net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(p,
                     new dev.storms.network.QuakeSyncPayload(java.util.List.of(), java.util.List.of()));
@@ -186,6 +192,7 @@ public final class ServerEvents {
             QuakeManager.get(level).syncTo(p);
             FireManager.get(level).syncTo(p);
             VolcanoManager.get(level).syncTo(p);
+            HazardManager.get(level).syncTo(p);
         }
     }
 
@@ -196,6 +203,7 @@ public final class ServerEvents {
             FloodManager.forget(level);
             FireManager.forget(level);
             VolcanoManager.forget(level);
+            HazardManager.forget(level);
         }
     }
 

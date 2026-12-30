@@ -270,7 +270,8 @@ public final class LocalWeather {
         dust += (nearestDust - dust) * 0.15;
         rumble += (nearestRumble - rumble) * 0.1;
         // Minecraft's own clouds are hidden above a volcano's ash cloud, and a wildfire's smoke.
-        targetCloudFade = Math.max(targetCloudFade, Math.min(1.0, Math.max(ClientVolcanoes.gloom() * 1.5, ClientFires.haze())));
+        targetCloudFade = Math.max(targetCloudFade, Math.min(1.0, Math.max(Math.max(ClientVolcanoes.gloom() * 1.5, ClientVolcanoes.cloudFade()),
+            ClientFires.haze())));
         cloudFade += (targetCloudFade - cloudFade) * 0.02;
 
         if (!ClientStormManager.storms().isEmpty()) {

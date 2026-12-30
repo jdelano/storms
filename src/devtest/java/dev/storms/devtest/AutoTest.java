@@ -4737,7 +4737,7 @@ public final class AutoTest {
         // Off to one side and ahead of the front, looking back up the flow.
         double x = best.xs[i] + tx / len * 9.0 - tz / len * 10.0;
         double z = best.zs[i] + tz / len * 9.0 + tx / len * 10.0;
-        double y = Math.max(ground(m, x, z), best.ys[i]) + 6.0;
+        double y = Math.max(m.level.getHeight(Heightmap.Types.MOTION_BLOCKING, (int) Math.floor(x), (int) Math.floor(z)), best.ys[i]) + 7.0;
         return new double[]{x, y, z, best.xs[j], best.ys[j], best.zs[j]};
     }
 

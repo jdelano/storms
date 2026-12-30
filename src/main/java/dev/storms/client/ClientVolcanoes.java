@@ -39,6 +39,7 @@ public final class ClientVolcanoes {
     private static double haze;
     private static double ash;
     private static double gloom;
+    private static double clouds;
     private static int lastSync;
 
     private ClientVolcanoes() {
@@ -83,6 +84,7 @@ public final class ClientVolcanoes {
         haze = 0.0;
         ash = 0.0;
         gloom = 0.0;
+        clouds = 0.0;
     }
 
     public static List<Volcano> volcanoes() {
@@ -113,6 +115,11 @@ public final class ClientVolcanoes {
         return ash;
     }
 
+    /** 0..1 how far Minecraft's own clouds give way to an eruption's ash near the camera. */
+    public static double cloudFade() {
+        return clouds;
+    }
+
     public static void tick(Minecraft mc) {
         ClientLevel level = mc.level;
         Player player = mc.player;
@@ -120,6 +127,7 @@ public final class ClientVolcanoes {
             return;
         }
         if (VOLCANOES.isEmpty()) {
+            clouds *= 0.98;
             tremor *= 0.9;
             haze *= 0.97;
             ash *= 0.97;
@@ -130,6 +138,7 @@ public final class ClientVolcanoes {
         double air = 0.0;
         double dark = 0.0;
         double fall = 0.0;
+        double sky = 0.0;
         for (int i = 0; i < VOLCANOES.size(); i++) {
             Volcano v = VOLCANOES.get(i);
             runOn(v);
@@ -149,12 +158,14 @@ public final class ClientVolcanoes {
             double near = Math.exp(-Math.max(0.0, d - v.baseRadius) / 150.0);
             air = Math.max(air, under * density * (0.45 + 0.4 * near) + v.eruption() * near * 0.2);
             fall = Math.max(fall, under * density * (0.5 + 0.5 * near));
+            sky = Math.max(sky, Math.min(1.0, v.eruption() * 3.0 + density) * (1.0 - smooth(radius + 300.0, radius + 700.0, d)));
             effects(mc, level, v, i, d);
         }
         tremor += (shake - tremor) * 0.2;
         haze += (Math.min(0.72, air) - haze) * 0.03;
         gloom += (Math.min(0.9, dark) - gloom) * 0.03;
         ash += (Math.min(1.0, fall) - ash) * 0.05;
+        clouds += (sky - clouds) * 0.02;
         spawnAsh(mc, level, player);
     }
 

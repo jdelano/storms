@@ -46,6 +46,7 @@ import net.minecraft.world.phys.Vec3;
  * /storms blizzard|rainstorm|sandstorm &lt;location&gt; pinned &lt;radius&gt;
  *                                                 a storm that stays within radius blocks of location until unpinned
  * /storms unpin &lt;id&gt;                              release a pinned storm
+ * /storms firestorm [location]                  sets the land alight (default: 40 blocks in front of you)
  * /storms earthquake &lt;magnitude&gt; [location]      an earthquake, 1.0 to 10.0 (default: just in front of you, its fault across your view)
  * /storms tsunami [height] [location]             send a tsunami ashore (default: 8 blocks high, from out to sea)
  * /storms wind                                    the wind where you stand, and which way storms are moving today
@@ -62,6 +63,8 @@ public final class StormsCommand {
     private static final SimpleCommandExceptionType BAD_RATING = new SimpleCommandExceptionType(Component.translatable("storms.command.bad_rating"));
     private static final SimpleCommandExceptionType BAD_CATEGORY = new SimpleCommandExceptionType(Component.translatable("storms.command.bad_category"));
     private static final SimpleCommandExceptionType NO_SEA = new SimpleCommandExceptionType(Component.translatable("storms.command.no_sea"));
+    private static final SimpleCommandExceptionType NOTHING_TO_BURN = new SimpleCommandExceptionType(
+        Component.translatable("storms.command.nothing_to_burn"));
     private static final DynamicCommandExceptionType NO_SUCH_STORM = new DynamicCommandExceptionType(
         id -> Component.translatable("storms.command.no_such_storm", id));
     private static final DynamicCommandExceptionType NOT_PINNED = new DynamicCommandExceptionType(
@@ -147,6 +150,11 @@ public final class StormsCommand {
                     .executes(c -> tsunami(c, DoubleArgumentType.getDouble(c, "height"), null))
                     .then(Commands.argument("location", Vec3Argument.vec3())
                         .executes(c -> tsunami(c, DoubleArgumentType.getDouble(c, "height"), Vec3Argument.getVec3(c, "location"))))))
+            .then(Commands.literal("firestorm")
+                .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+                .executes(c -> firestorm(c, null))
+                .then(Commands.argument("location", Vec3Argument.vec3())
+                    .executes(c -> firestorm(c, Vec3Argument.getVec3(c, "location")))))
             .then(Commands.literal("dissipate")
                 .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
                 .executes(StormsCommand::dissipate))
@@ -392,6 +400,27 @@ public final class StormsCommand {
         return 1;
     }
 
+    /**
+     * Sets the land alight: by default a little way off in front, so the fire can be watched as
+     * it takes hold and runs before the wind. Returns the fire's ID.
+     */
+    private static int firestorm(CommandContext<CommandSourceStack> c, Vec3 location) throws CommandSyntaxException {
+        CommandSourceStack source = c.getSource();
+        manager(source);
+        Vec3 at = location;
+        if (at == null) {
+            Vec3 look = Vec3.directionFromRotation(0, source.getRotation().y);
+            at = source.getPosition().add(look.x * 40.0, 0, look.z * 40.0);
+        }
+        dev.storms.sim.Wildfire fire = dev.storms.server.FireManager.get(source.getLevel()).ignite(at.x, at.z);
+        if (fire == null) {
+            throw NOTHING_TO_BURN.create();
+        }
+        final Vec3 where = at;
+        source.sendSuccess(() -> Component.translatable("storms.command.firestorm", fire.id, (int) where.x, (int) where.z), true);
+        return fire.id;
+    }
+
     private static int tsunami(CommandContext<CommandSourceStack> c, double height, Vec3 location) throws CommandSyntaxException {
         CommandSourceStack source = c.getSource();
         StormManager manager = manager(source);
@@ -417,10 +446,18 @@ public final class StormsCommand {
         StormManager manager = manager(source);
         QuakeManager quakes = QuakeManager.get(source.getLevel());
         int flooded = FloodManager.get(source.getLevel()).floodedBlocks();
-        if (manager.storms().isEmpty() && quakes.quakes().isEmpty() && quakes.tsunamis().isEmpty() && flooded == 0) {
+        java.util.List<dev.storms.sim.Wildfire> fires = dev.storms.server.FireManager.get(source.getLevel()).fires();
+        if (manager.storms().isEmpty() && quakes.quakes().isEmpty() && quakes.tsunamis().isEmpty() && flooded == 0 && fires.isEmpty()) {
             throw NO_STORMS.create();
         }
         Vec3 p = source.getPosition();
+        for (dev.storms.sim.Wildfire f : fires) {
+            int dist = (int) Math.hypot(f.originX - p.x, f.originZ - p.z);
+            String dir = StormManager.compass(f.originX - p.x, f.originZ - p.z);
+            source.sendSuccess(() -> Component.translatable("storms.command.list.firestorm", f.id, dist, Component.translatable("storms.compass." + dir),
+                f.burning().size() * dev.storms.sim.Wildfire.CELL * dev.storms.sim.Wildfire.CELL,
+                f.burnedCount() * dev.storms.sim.Wildfire.CELL * dev.storms.sim.Wildfire.CELL), false);
+        }
         for (Earthquake q : quakes.quakes()) {
             int dist = (int) Math.hypot(q.x - p.x, q.z - p.z);
             String dir = StormManager.compass(q.x - p.x, q.z - p.z);
@@ -541,9 +578,11 @@ public final class StormsCommand {
     private static int clear(CommandContext<CommandSourceStack> c) throws CommandSyntaxException {
         StormManager manager = manager(c.getSource());
         QuakeManager quakes = QuakeManager.get(c.getSource().getLevel());
-        int n = manager.storms().size() + quakes.quakes().size() + quakes.tsunamis().size();
+        dev.storms.server.FireManager fires = dev.storms.server.FireManager.get(c.getSource().getLevel());
+        int n = manager.storms().size() + quakes.quakes().size() + quakes.tsunamis().size() + fires.fires().size();
         manager.clear();
         quakes.clear();
+        fires.clear();
         c.getSource().sendSuccess(() -> Component.translatable("storms.command.clear", n), true);
         return n;
     }

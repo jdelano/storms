@@ -2945,6 +2945,57 @@ public final class AutoTest {
             command(m, "storms clear");
             command(m, "weather clear");
         }, null));
+        // ---- Firestorms: a fire set in a forest runs through it, by day and by night; ash falls
+        // in its smoke downwind; the trunks it leaves smoulder, hot enough to hurt; rain puts it
+        // out in great plumes of steam and smoke.
+        STEPS.add(new Step("storms_28a_fire_site", 80, m -> {
+            command(m, "storms clear");
+            command(m, "weather clear");
+            command(m, "time set 6000");
+            command(m, "gamerule advance_time false");
+            command(m, "gamemode spectator @a");
+            onServer(m, AutoTest::findFireSite);
+        }, null));
+        STEPS.add(new Step("storms_28b_fire_front", 500, m -> onServer(m, AutoTest::startFire), m -> {
+            if (stepTick == 250 || stepTick == 499) {
+                logFire(m, "fire front");
+            }
+            if (stepTick == 250) {
+                Screenshot.grab(m.gameDirectory, "storms_28b_fire_front_early.png", m.getMainRenderTarget(), 1,
+                    msg -> LOG.info("[autotest] {}", msg.getString()));
+            }
+            return fireView(m, 16.0, 0.0);
+        }));
+        STEPS.add(new Step("storms_28c_fire_night", 140, m -> command(m, "time set 18000"), m -> fireView(m, 16.0, 0.0)));
+        STEPS.add(new Step("storms_28d_in_the_smoke", 240, m -> command(m, "time set 6000"), m -> {
+            if (stepTick == 239) {
+                LOG.info("[autotest] in the smoke: haze {}, ash falling {}, {} particles",
+                    String.format("%.2f", dev.storms.client.ClientFires.haze()), String.format("%.2f", dev.storms.client.ClientFires.ashfall()),
+                    m.particleEngine.countParticles());
+            }
+            return smokeView(m);
+        }));
+        STEPS.add(new Step("storms_28e_charred_logs", 120, m -> onServer(m, AutoTest::charredLogs), m -> {
+            if (charredPile == null) {
+                return null;
+            }
+            return new double[]{charredPile.getX() + 0.5 - 3.5, charredPile.getY() + 2.0, charredPile.getZ() + 0.5 - 2.5,
+                charredPile.getX() + 1.0, charredPile.getY() + 0.3, charredPile.getZ() + 0.5};
+        }));
+        STEPS.add(new Step("storms_28f_douse", 500, m -> {
+            onServer(m, AutoTest::checkHotFloor);
+            command(m, "weather rain");
+        }, m -> {
+            if (stepTick == 499) {
+                logFire(m, "after the rain");
+            }
+            return douseView(m);
+        }));
+        STEPS.add(new Step("storms_28g_done", 10, m -> {
+            command(m, "storms clear");
+            command(m, "weather clear");
+            StormsConfig.SERVER.firestormSpread.set(1.0);
+        }, null));
         if (System.getenv("STORMS_AUTOTEST_STORM_ONLY") != null) {
             STEPS.removeIf(st -> st.name().compareTo("storms_10") >= 0);
             LOG.info("[autotest] storm-only run: skipping the steps after the tornado");
@@ -4340,6 +4391,186 @@ public final class AutoTest {
      * On the shore, looking out to sea: from {@code back} blocks inland of the coast and
      * {@code up} above the sea, at a point {@code ahead} blocks out, {@code lift} blocks up.
      */
+    private static BlockPos fireCam;
+    private static BlockPos fireSite;
+    private static BlockPos charredPile;
+    private static net.minecraft.world.entity.animal.cow.Cow hotCow;
+
+    /** A forest, with a clearing to watch it burn from 60 blocks off. */
+    private static void findFireSite(ServerLevel level) {
+        BlockPos from = level.getServer().getPlayerList().getPlayers().get(0).blockPosition();
+        var found = level.findClosestBiome3d(b -> b.is(net.minecraft.world.level.biome.Biomes.FOREST)
+            || b.is(net.minecraft.world.level.biome.Biomes.BIRCH_FOREST), from, 6400, 32, 64);
+        if (found == null) {
+            LOG.warn("[autotest] no forest within 6400 blocks");
+            return;
+        }
+        BlockPos f = found.getFirst();
+        int camX = f.getX() - 60;
+        int camZ = f.getZ();
+        level.getChunk(camX >> 4, camZ >> 4);
+        level.getChunk(f.getX() >> 4, f.getZ() >> 4);
+        fireCam = new BlockPos(camX, level.getHeight(Heightmap.Types.MOTION_BLOCKING, camX, camZ), camZ);
+        fireSite = new BlockPos(f.getX(), level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, f.getX(), f.getZ()), f.getZ());
+        for (ServerPlayer sp : level.players()) {
+            sp.teleportTo(camX + 0.5, fireCam.getY() + 16, camZ + 0.5);
+        }
+        LOG.info("[autotest] forest found at {} ({} blocks away), biome {}", fireSite, (int) Math.sqrt(from.distSqr(fireSite)),
+            level.getBiome(fireSite).unwrapKey().map(k -> k.identifier().toString()).orElse("?"));
+    }
+
+    /** Sets the forest alight along a line across the view, and lets it spread fast. */
+    private static void startFire(ServerLevel level) {
+        if (fireSite == null) {
+            return;
+        }
+        StormsConfig.SERVER.firestormSpread.set(2.5);
+        int id = run(level, String.format(java.util.Locale.ROOT, "storms firestorm %d %d %d", fireSite.getX(), fireSite.getY(), fireSite.getZ()));
+        int lit = 0;
+        for (int i = -4; i <= 4; i++) {
+            if (dev.storms.server.FireManager.get(level).ignite(fireSite.getX() - 10, fireSite.getZ() + i * 8) != null) {
+                lit++;
+            }
+        }
+        var fires = dev.storms.server.FireManager.get(level).fires();
+        LOG.info("[autotest] /storms firestorm returned {}; {} more patches lit; fires {}, burning cells {}", id, lit, fires.size(),
+            fires.isEmpty() ? 0 : fires.get(0).burning().size());
+    }
+
+    private static void logFire(Minecraft m, String when) {
+        IntegratedServer server = m.getSingleplayerServer();
+        server.execute(() -> {
+            ServerLevel level = server.overworld();
+            var fires = dev.storms.server.FireManager.get(level).fires();
+            int burning = 0;
+            int smoking = 0;
+            int burned = 0;
+            for (var f : fires) {
+                burning += f.burning().size();
+                smoking += f.smoking().size();
+                burned += f.burnedCount();
+            }
+            LOG.info("[autotest] {}: {} fires, {} cells burning, {} smoking, {} burned out", when, fires.size(), burning, smoking, burned);
+        });
+        LOG.info("[autotest] {} (client): {} quads of fire and smoke, {} burning cells within 100 blocks, haze {}", when,
+            dev.storms.client.render.StormMeshes.fireQuads(),
+            fireSite == null ? 0 : dev.storms.client.ClientFires.burningNear(fireSite.getX(), fireSite.getZ(), 100.0),
+            String.format("%.2f", dev.storms.client.ClientFires.haze()));
+    }
+
+    /** From above the clearing, looking at the fire (raised by {@code lift} to take in the smoke above it). */
+    private static double[] fireView(Minecraft m, double up, double lift) {
+        if (fireCam == null || fireSite == null) {
+            return null;
+        }
+        return new double[]{fireCam.getX() + 0.5, fireCam.getY() + up, fireCam.getZ() + 0.5, fireSite.getX() + 0.5, fireSite.getY() + 4.0 + lift,
+            fireSite.getZ() + 0.5};
+    }
+
+    /** Well back from the fire and up, to see the plumes rise from it in the rain. */
+    private static double[] douseView(Minecraft m) {
+        if (fireCam == null || fireSite == null) {
+            return null;
+        }
+        double dx = fireCam.getX() - fireSite.getX();
+        double dz = fireCam.getZ() - fireSite.getZ();
+        double len = Math.max(1.0, Math.hypot(dx, dz));
+        double x = fireSite.getX() + dx / len * 140.0;
+        double z = fireSite.getZ() + dz / len * 140.0;
+        return new double[]{x, fireSite.getY() + 40.0, z, fireSite.getX() + 0.5, fireSite.getY() + 45.0, fireSite.getZ() + 0.5};
+    }
+
+    /** Down in the smoke, downwind of the fire, looking back at it. */
+    private static double[] smokeView(Minecraft m) {
+        var fires = dev.storms.client.ClientFires.fires();
+        if (fireSite == null || fires.isEmpty()) {
+            return fireView(m, 16.0, 0.0);
+        }
+        var f = fires.get(0);
+        double ws = Math.max(0.1, Math.hypot(f.windX(), f.windZ()));
+        double x = fireSite.getX() + f.windX() / ws * 70.0;
+        double z = fireSite.getZ() + f.windZ() / ws * 70.0;
+        double y = ground(m, x, z) + 2.5;
+        return new double[]{x, y, z, fireSite.getX() + 0.5, fireSite.getY() + 12.0, fireSite.getZ() + 0.5};
+    }
+
+    /**
+     * Counts the trunks the fire left charred and smouldering, and builds a pile of smouldering
+     * logs to photograph, with a cow standing on one to see that it hurts.
+     */
+    private static void charredLogs(ServerLevel level) {
+        if (fireSite == null || fireCam == null) {
+            return;
+        }
+        int charred = 0;
+        int hot = 0;
+        BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
+        for (int x = -60; x <= 60; x++) {
+            for (int z = -60; z <= 60; z++) {
+                for (int y = -6; y <= 24; y++) {
+                    p.set(fireSite.getX() + x, fireSite.getY() + y, fireSite.getZ() + z);
+                    var st = level.getBlockState(p);
+                    if (st.is(dev.storms.registry.ModBlocks.CHARRED_LOG.get())) {
+                        charred++;
+                        if (st.getValue(dev.storms.block.CharredLogBlock.SMOULDERING)) {
+                            hot++;
+                        }
+                    }
+                }
+            }
+        }
+        LOG.info("[autotest] the fire left {} charred logs, {} still smouldering", charred, hot);
+        // In the burn, where the trees are gone.
+        int x0 = fireSite.getX() - 6;
+        int z0 = fireSite.getZ() + 2;
+        int y0 = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x0, z0);
+        charredPile = new BlockPos(x0, y0, z0);
+        var hotLog = dev.storms.registry.ModBlocks.CHARRED_LOG.get().defaultBlockState().setValue(dev.storms.block.CharredLogBlock.SMOULDERING, true);
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                for (int dy = 0; dy < 3; dy++) {
+                    level.setBlock(new BlockPos(x0 + dx, y0 + dy, z0 + dz), Blocks.AIR.defaultBlockState(), 3);
+                }
+                level.setBlock(new BlockPos(x0 + dx, y0 - 1, z0 + dz), hotLog.setValue(net.minecraft.world.level.block.RotatedPillarBlock.AXIS,
+                    dz == 0 ? net.minecraft.core.Direction.Axis.Y : net.minecraft.core.Direction.Axis.X), 3);
+            }
+        }
+        level.setBlock(new BlockPos(x0, y0, z0 + 1), hotLog.setValue(net.minecraft.world.level.block.RotatedPillarBlock.AXIS,
+            net.minecraft.core.Direction.Axis.Z), 3);
+        level.setBlock(new BlockPos(x0 + 1, y0, z0 - 1), hotLog, 3);
+        level.setBlock(new BlockPos(x0 + 1, y0 + 1, z0 - 1), hotLog, 3);
+        // A cow penned on a smouldering log (with its wits about it: a mob without AI feels nothing
+        // underfoot, as on magma).
+        int cx = x0 + 4;
+        int cz = z0;
+        int cy = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, cx, cz);
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                for (int dy = 0; dy < 3; dy++) {
+                    level.setBlock(new BlockPos(cx + dx, cy + dy, cz + dz), dx == 0 && dz == 0 ? Blocks.AIR.defaultBlockState()
+                        : Blocks.BARRIER.defaultBlockState(), 3);
+                }
+            }
+        }
+        level.setBlock(new BlockPos(cx, cy - 1, cz), hotLog, 3);
+        hotCow = net.minecraft.world.entity.EntityType.COW.create(level, net.minecraft.world.entity.EntitySpawnReason.COMMAND);
+        if (hotCow != null) {
+            hotCow.snapTo(cx + 0.5, cy, cz + 0.5, 0, 0);
+            level.addFreshEntity(hotCow);
+        }
+    }
+
+    private static void checkHotFloor(ServerLevel level) {
+        if (hotCow == null) {
+            return;
+        }
+        LOG.info("[autotest] a cow standing on a smouldering log for 6 seconds: health {} of {}, on fire {}, last hurt by {}",
+            String.format("%.1f", hotCow.getHealth()), String.format("%.1f", hotCow.getMaxHealth()), hotCow.isOnFire(),
+            hotCow.getLastDamageSource() == null ? "nothing" : hotCow.getLastDamageSource().getMsgId());
+        hotCow.discard();
+        hotCow = null;
+    }
+
     private static double[] seaView(Minecraft m, double back, double up, double ahead, double lift) {
         BlockPos c = visualCoast;
         if (c == null) {

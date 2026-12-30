@@ -20,6 +20,10 @@ public final class ModParticles {
     public static final DeferredHolder<ParticleType<?>, SimpleParticleType> RAIN_SHAFT = PARTICLES.register("rain_shaft", () -> new SimpleParticleType(true));
     public static final DeferredHolder<ParticleType<?>, SimpleParticleType> HAIL = PARTICLES.register("hailstone", () -> new SimpleParticleType(false));
     public static final DeferredHolder<ParticleType<?>, SimpleParticleType> SNOW = PARTICLES.register("snow", () -> new SimpleParticleType(false));
+    /** A glowing spark rising from a fire, flickering out as it cools. */
+    public static final DeferredHolder<ParticleType<?>, SimpleParticleType> EMBER = PARTICLES.register("ember", () -> new SimpleParticleType(false));
+    /** A flake of ash, tumbling down on the wind. */
+    public static final DeferredHolder<ParticleType<?>, SimpleParticleType> ASH = PARTICLES.register("ash", () -> new SimpleParticleType(false));
 
     private ModParticles() {
     }

@@ -25,6 +25,8 @@ public final class StormSprites {
     private static SpriteSet snow;
     private static final int SNOW_VEILS = 2;
     private static final int SNOWFLAKES = 3;
+    private static SpriteSet ember;
+    private static SpriteSet ash;
 
     private StormSprites() {
     }
@@ -72,7 +74,25 @@ public final class StormSprites {
         return snow.get(SNOW_VEILS + random.nextInt(SNOWFLAKES), SNOW_VEILS + SNOWFLAKES - 1);
     }
 
+    /** A spark from a fire, or null before the sprites are loaded. */
+    public static TextureAtlasSprite ember(RandomSource random) {
+        return ember == null ? null : ember.get(random);
+    }
+
+    /** A flake of ash, or null before the sprites are loaded. */
+    public static TextureAtlasSprite ash(RandomSource random) {
+        return ash == null ? null : ash.get(random);
+    }
+
     public static void registerProviders(RegisterParticleProvidersEvent event) {
+        event.registerSpriteSet(ModParticles.EMBER.get(), sprites -> {
+            ember = sprites;
+            return (type, level, x, y, z, xa, ya, za, random) -> new EmberParticle(level, x, y, z, xa, za, Math.max(0.02, ya), sprites.get(random));
+        });
+        event.registerSpriteSet(ModParticles.ASH.get(), sprites -> {
+            ash = sprites;
+            return (type, level, x, y, z, xa, ya, za, random) -> new AshParticle(level, x, y, z, xa, za, ya, sprites.get(random));
+        });
         event.registerSpriteSet(ModParticles.CLOUD.get(), sprites -> {
             cloud = sprites;
             return (type, level, x, y, z, xa, ya, za, random) ->

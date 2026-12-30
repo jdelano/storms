@@ -115,6 +115,22 @@ public final class StormRenderPipelines {
     public static final RenderType WAVE_DEPTH_TYPE = meshType("storms_wave_depth", WAVE_DEPTH, false);
     public static final RenderType WAVE_TYPE = meshType("storms_wave", WAVE, true);
 
+    /**
+     * A wildfire's flames, smoke and steam. Premultiplied alpha: flames mostly add light, while
+     * smoke hides what's behind it.
+     */
+    public static final RenderPipeline FIRE = RenderPipeline.builder(RenderPipelines.MATRICES_FOG_SNIPPET)
+        .withLocation(Identifier.fromNamespaceAndPath(Storms.MODID, "pipeline/fire"))
+        .withVertexShader(Identifier.fromNamespaceAndPath(Storms.MODID, "core/fire"))
+        .withFragmentShader(Identifier.fromNamespaceAndPath(Storms.MODID, "core/fire"))
+        .withSampler("Sampler2")
+        .withVertexFormat(DefaultVertexFormat.ENTITY, VertexFormat.Mode.QUADS)
+        .withColorTargetState(new ColorTargetState(BlendFunction.TRANSLUCENT_PREMULTIPLIED_ALPHA))
+        .withDepthStencilState(new DepthStencilState(CompareOp.LESS_THAN_OR_EQUAL, false))
+        .withCull(false)
+        .build();
+    public static final RenderType FIRE_TYPE = meshType("storms_fire", FIRE, true);
+
     private StormRenderPipelines() {
     }
 
@@ -160,5 +176,6 @@ public final class StormRenderPipelines {
         event.registerPipeline(BOLT);
         event.registerPipeline(SEA);
         event.registerPipeline(WAVE_DEPTH);
+        event.registerPipeline(FIRE);
     }
 }

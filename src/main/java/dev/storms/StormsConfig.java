@@ -80,6 +80,11 @@ public final class StormsConfig {
         public final ModConfigSpec.IntValue radarWarningRange;
         public final ModConfigSpec.IntValue sirenRange;
 
+        public final ModConfigSpec.BooleanValue naturalFirestorms;
+        public final ModConfigSpec.DoubleValue firestormFrequency;
+        public final ModConfigSpec.DoubleValue firestormSpread;
+        public final ModConfigSpec.BooleanValue firestormDamage;
+        public final ModConfigSpec.BooleanValue lightningFires;
         public final ModConfigSpec.BooleanValue naturalEarthquakes;
         public final ModConfigSpec.DoubleValue earthquakeFrequency;
         public final ModConfigSpec.DoubleValue maxNaturalMagnitude;
@@ -249,6 +254,21 @@ public final class StormsConfig {
                 .defineInRange("radarWarningRange", 320, 16, 2048);
             sirenRange = b.comment("A tornado siren wails while a tornado is within this many blocks. It is heard about 190 blocks away.")
                 .defineInRange("sirenRange", 320, 16, 2048);
+            b.pop();
+
+            b.comment("Firestorms").push("firestorms");
+            naturalFirestorms = b.comment("Whether wildfires break out naturally near players: mostly in hot, rainless country such as",
+                    "savanna, now and then elsewhere that's warm, never in the rain.")
+                .define("naturalFirestorms", true);
+            firestormFrequency = b.comment("How often wildfires break out naturally: 1 is about once every hour or so of play in a savanna, 0 never.")
+                .defineInRange("firestormFrequency", 1.0, 0.0, 10.0);
+            firestormSpread = b.comment("How fast fire spreads: 1 normally, more to race through the grass, less to creep.")
+                .defineInRange("firestormSpread", 1.0, 0.1, 3.0);
+            firestormDamage = b.comment("Whether a firestorm burns the land: grass to bare dirt, plants and leaves away, trunks to smouldering",
+                    "charred logs. Off, its flames and smoke are only for show (they still set people alight).")
+                .define("firestormDamage", true);
+            lightningFires = b.comment("Whether a storm's lightning striking dry ground, out of the rain, can start a wildfire.")
+                .define("lightningFires", true);
             b.pop();
 
             b.comment("Earthquakes").push("earthquakes");

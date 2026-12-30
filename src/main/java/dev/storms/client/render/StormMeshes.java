@@ -2,6 +2,7 @@ package dev.storms.client.render;
 
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.storms.StormsConfig;
+import dev.storms.client.ClientFires;
 import dev.storms.client.ClientQuakes;
 import dev.storms.client.ClientStormManager;
 import dev.storms.client.StormEffects;
@@ -34,6 +35,9 @@ public final class StormMeshes {
     private static final List<Integer> TSUNAMI_IDS = new ArrayList<>();
     private static final MeshBuffer SEA_MESH = new MeshBuffer();
     private static final StormSea SEA = new StormSea();
+    private static final MeshBuffer FIRES = new MeshBuffer();
+    private static final FireMesh FIRE = new FireMesh();
+    private static int lastFireQuads;
 
     private StormMeshes() {
     }
@@ -88,6 +92,22 @@ public final class StormMeshes {
         WAVE.retain(TSUNAMI_IDS);
         lastWaveQuads = WAVES.quads();
         draw(mc, WAVES, StormRenderPipelines.WAVE_DEPTH_TYPE, StormRenderPipelines.WAVE_TYPE, TsunamiMesh.BODY);
+
+        FIRES.clear();
+        if (ClientFires.any()) {
+            FIRE.build(FIRES, cam.x, cam.y, cam.z, partial, Math.max(160.0, range));
+        }
+        lastFireQuads = FIRES.quads();
+        if (!FIRES.isEmpty()) {
+            MultiBufferSource.BufferSource buffers = mc.renderBuffers().bufferSource();
+            FIRES.emit(buffers.getBuffer(StormRenderPipelines.FIRE_TYPE), -1, 0.003F);
+            buffers.endBatch(StormRenderPipelines.FIRE_TYPE);
+        }
+    }
+
+    /** How many quads of flame, smoke and steam were drawn in the last frame. */
+    public static int fireQuads() {
+        return lastFireQuads;
     }
 
     /** Crawlers: lightning running along the underside of the cloud, drawn over the cloud's sprites. */

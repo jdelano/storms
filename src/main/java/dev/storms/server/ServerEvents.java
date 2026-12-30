@@ -53,6 +53,7 @@ public final class ServerEvents {
             StormManager.get(level).tick();
             QuakeManager.get(level).tick();
             FloodManager.get(level).tick();
+            FireManager.get(level).tick();
         }
     }
 
@@ -155,6 +156,7 @@ public final class ServerEvents {
         if (event.getEntity() instanceof ServerPlayer p && p.level() instanceof ServerLevel level && StormManager.supportsStorms(level)) {
             StormManager.get(level).syncTo(p);
             QuakeManager.get(level).syncTo(p);
+            FireManager.get(level).syncTo(p);
         }
     }
 
@@ -163,7 +165,9 @@ public final class ServerEvents {
             if (StormManager.supportsStorms(level)) {
                 StormManager.get(level).syncTo(p);
                 QuakeManager.get(level).syncTo(p);
+                FireManager.get(level).syncTo(p);
             } else {
+                net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(p, new dev.storms.network.FireSyncPayload(java.util.List.of()));
                 net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(p, new dev.storms.network.StormSyncPayload(java.util.List.of()));
                 net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(p,
                     new dev.storms.network.QuakeSyncPayload(java.util.List.of(), java.util.List.of()));
@@ -175,6 +179,7 @@ public final class ServerEvents {
         if (event.getEntity() instanceof ServerPlayer p && p.level() instanceof ServerLevel level && StormManager.supportsStorms(level)) {
             StormManager.get(level).syncTo(p);
             QuakeManager.get(level).syncTo(p);
+            FireManager.get(level).syncTo(p);
         }
     }
 
@@ -183,6 +188,7 @@ public final class ServerEvents {
             StormManager.forget(level);
             QuakeManager.forget(level);
             FloodManager.forget(level);
+            FireManager.forget(level);
         }
     }
 

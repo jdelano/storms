@@ -76,6 +76,8 @@ public final class StormsClient {
         String key;
         if (stack.is(ModItems.TWISTED_LOG.get())) {
             key = "twisted_log";
+        } else if (stack.is(ModItems.CHARRED_LOG.get())) {
+            key = "charred_log";
         } else if (stack.is(ModItems.TWISTED_TIMBER.get())) {
             key = "twisted_timber";
         } else if (stack.is(ModItems.TWISTED_PLANKS.get())) {
@@ -112,6 +114,7 @@ public final class StormsClient {
     private static void onRegisterPayloadHandlers(RegisterClientPayloadHandlersEvent event) {
         event.register(StormSyncPayload.TYPE, (payload, context) -> ClientStormManager.onSync(payload));
         event.register(QuakeSyncPayload.TYPE, (payload, context) -> ClientQuakes.onSync(payload));
+        event.register(dev.storms.network.FireSyncPayload.TYPE, (payload, context) -> ClientFires.apply(payload));
     }
 
     private static void onRegisterParticleGroups(RegisterParticleGroupsEvent event) {
@@ -144,6 +147,7 @@ public final class StormsClient {
         StormEffects.tick(mc);
         StormSounds.tick(mc);
         ClientQuakes.tick(mc);
+        ClientFires.tick(mc);
         dev.storms.client.render.LightningFlashes.tick(mc);
         dev.storms.client.render.StormMeshes.tick(mc);
         ScreenRain.tick(mc);
@@ -164,6 +168,7 @@ public final class StormsClient {
     private static void onLoggingOut(ClientPlayerNetworkEvent.LoggingOut event) {
         ClientStormManager.clear();
         ClientQuakes.clear();
+        ClientFires.clear();
         StormEffects.reset();
         StormSounds.stopAll();
         dev.storms.client.render.LightningFlashes.clear();

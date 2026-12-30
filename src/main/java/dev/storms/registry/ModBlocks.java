@@ -1,6 +1,7 @@
 package dev.storms.registry;
 
 import dev.storms.Storms;
+import dev.storms.block.CharredLogBlock;
 import dev.storms.block.TornadoSirenBlock;
 import dev.storms.block.TwistedLogBlock;
 import dev.storms.block.TwistedWoodBlock;
@@ -68,6 +69,16 @@ public final class ModBlocks {
     public static final DeferredBlock<SandBlock> SHAKEN_RED_SAND = BLOCKS.registerBlock("shaken_red_sand",
         p -> new SandBlock(new ColorRGBA(0xAD6129), p),
         p -> p.mapColor(MapColor.COLOR_ORANGE).instrument(NoteBlockInstrument.SNARE).strength(0.5F).sound(SoundType.SAND));
+
+    /**
+     * A tree trunk a firestorm burned. It smoulders at first, glowing, smoking and burning what
+     * stands on it, then cools to black charcoal.
+     */
+    public static final DeferredBlock<CharredLogBlock> CHARRED_LOG = BLOCKS.registerBlock("charred_log", CharredLogBlock::new,
+        p -> p.mapColor(MapColor.COLOR_BLACK).instrument(NoteBlockInstrument.BASS).strength(1.5F).sound(SoundType.WOOD)
+            .lightLevel(state -> CharredLogBlock.smouldering(state) ? 6 : 0)
+            .emissiveRendering((state, level, pos) -> CharredLogBlock.smouldering(state))
+            .isValidSpawn((state, level, pos, type) -> !CharredLogBlock.smouldering(state) || type.fireImmune()));
 
     private ModBlocks() {
     }

@@ -1,0 +1,28 @@
+{
+  "variants": {
+    "axis=x,smouldering=false": {
+      "model": "storms:block/charred_log_horizontal",
+      "x": 90,
+      "y": 90
+    },
+    "axis=y,smouldering=false": {
+      "model": "storms:block/charred_log"
+    },
+    "axis=z,smouldering=false": {
+      "model": "storms:block/charred_log_horizontal",
+      "x": 90
+    },
+    "axis=x,smouldering=true": {
+      "model": "storms:block/smouldering_log_horizontal",
+      "x": 90,
+      "y": 90
+    },
+    "axis=y,smouldering=true": {
+      "model": "storms:block/smouldering_log"
+    },
+    "axis=z,smouldering=true": {
+      "model": "storms:block/smouldering_log_horizontal",
+      "x": 90
+    }
+  }
+}

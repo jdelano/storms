@@ -105,6 +105,8 @@ public final class LocalWeather {
     private static double deluge;
     /** How far you can see in a hurricane's heaviest rain, in blocks. */
     private static final float DELUGE_VIEW = 40.0F;
+    /** How far you can see in the thickest of a fire's smoke, in blocks. */
+    private static final float SMOKE_VIEW = 28.0F;
     /** Brown-grey of a debris cloud seen from inside. */
     private static final float[] DUST_COLOR = {0.4F, 0.35F, 0.3F};
 
@@ -467,6 +469,16 @@ public final class LocalWeather {
             fog.skyEnd = closeIn(fog.skyEnd, DELUGE_VIEW * 2.0F, d);
             fog.cloudEnd = closeIn(fog.cloudEnd, DELUGE_VIEW * 3.0F, d);
         }
+        double smoke = ClientFires.haze();
+        if (smoke >= 0.01) {
+            // Smoke: the land fades into a brown haze a few dozen blocks off, and the sky with it.
+            float s = (float) smoke;
+            FogData fog = event.getFogData();
+            event.setFarPlaneDistance(closeIn(event.getFarPlaneDistance(), SMOKE_VIEW, s));
+            event.setNearPlaneDistance(Math.min(event.getNearPlaneDistance(), Noise.lerpF(event.getNearPlaneDistance(), 0.0F, s)));
+            fog.skyEnd = closeIn(fog.skyEnd, SMOKE_VIEW * 1.5F, s);
+            fog.cloudEnd = closeIn(fog.cloudEnd, SMOKE_VIEW * 2.0F, s);
+        }
         if (dust < 0.01) {
             return;
         }
@@ -535,6 +547,17 @@ public final class LocalWeather {
             event.setRed(Noise.lerpF(event.getRed(), 0.58F * light, d));
             event.setGreen(Noise.lerpF(event.getGreen(), 0.62F * light, d));
             event.setBlue(Noise.lerpF(event.getBlue(), 0.68F * light, d));
+        }
+        double smoke = ClientFires.haze();
+        if (smoke >= 0.01) {
+            // Smoke filters the daylight to a dim orange-brown, lit redder by flames nearby.
+            float brightest = Math.max(event.getRed(), Math.max(event.getGreen(), event.getBlue()));
+            float light = Math.min(0.85F, brightest * 0.9F + 0.04F);
+            float fire = (float) ClientFires.glow();
+            float s = (float) Math.min(1.0, smoke * 1.3);
+            event.setRed(Noise.lerpF(event.getRed(), Math.min(1.0F, 0.56F * light + 0.45F * fire), s));
+            event.setGreen(Noise.lerpF(event.getGreen(), 0.46F * light + 0.14F * fire, s));
+            event.setBlue(Noise.lerpF(event.getBlue(), 0.37F * light + 0.03F * fire, s));
         }
         if (dust < 0.01) {
             return;

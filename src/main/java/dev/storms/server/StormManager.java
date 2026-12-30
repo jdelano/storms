@@ -438,6 +438,8 @@ public final class StormManager {
             bolt.setVisualOnly(!cfg.lightningFire.get());
             bolt.addTag(STORM_LIGHTNING_TAG);
             level.addFreshEntity(bolt);
+            // Dry lightning: striking dry ground out of the rain, it can start a wildfire.
+            FireManager.get(level).lightningStruck(pos);
         }
     }
 

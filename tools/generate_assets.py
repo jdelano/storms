@@ -1334,6 +1334,173 @@ def tsunami_roar():
 
 
 # ----------------------------------------------------------------------------------------------
+# Charred logs: what a firestorm leaves of a tree trunk.
+
+CHAR_SIZE = 32
+CHAR_FRAMES = 16
+
+
+def char_cells(size, n, stretch, seed):
+    """Charred wood cracks into blocks (alligatoring), drawn out along the grain: cells of a
+    tiling Voronoi pattern. Returns the distance to each pixel's cell centre, how close it is to
+    a crack between cells (0 on the crack), and which cell it's in."""
+    r = np.random.default_rng(seed)
+    pts = r.random((n, 2))
+    y, x = (np.mgrid[0:size, 0:size] + 0.5) / size
+    d1 = np.full((size, size), 9.0)
+    d2 = np.full((size, size), 9.0)
+    idx = np.zeros((size, size), int)
+    for i, (px, py) in enumerate(pts):
+        for ox in (-1, 0, 1):
+            for oy in (-1, 0, 1):
+                d = np.sqrt((x - px - ox) ** 2 + ((y - py - oy) / stretch) ** 2)
+                closer = d < d1
+                d2 = np.where(closer, d1, np.minimum(d2, d))
+                idx = np.where(closer, i, idx)
+                d1 = np.where(closer, d, d1)
+    return d1, d2 - d1, idx
+
+
+def ember_ramp(g):
+    """Glowing charcoal from cool to hot: black, deep red, red, orange, yellow-white."""
+    stops = [(0.0, (0.0, 0.0, 0.0)), (0.22, (0.32, 0.02, 0.0)), (0.48, (0.74, 0.1, 0.0)),
+             (0.74, (1.0, 0.4, 0.04)), (1.0, (1.0, 0.82, 0.42))]
+    out = np.zeros(g.shape + (3,))
+    g = np.clip(g, 0, 1)
+    for (a, ca), (b, cb) in zip(stops, stops[1:]):
+        t = np.clip((g - a) / (b - a), 0, 1)[..., None]
+        sel = ((g >= a) & (g <= b))[..., None]
+        out = np.where(sel, np.array(ca) * (1 - t) + np.array(cb) * t, out)
+    return out
+
+
+def char_surface(d1, crack, idx, seed):
+    """Cold charcoal: raised blocks lit a little from above, with a dull sheen, and black cracks."""
+    r = np.random.default_rng(seed)
+    n = idx.max() + 1
+    tone = 0.11 + 0.05 * r.random(n)
+    shade = tone[idx] + 0.07 * np.clip(1.0 - d1 / (d1.max() + 1e-6) * 1.6, 0, 1)
+    shade = np.where(crack < 0.018, 0.025, shade)
+    shade = np.where((crack >= 0.018) & (crack < 0.03), shade * 0.55, shade)
+    speck = r.random(d1.shape) < 0.035
+    shade = np.where(speck, shade + 0.12, shade)
+    return shade[..., None] * np.array([1.0, 0.93, 0.86])
+
+
+def char_glow(d1, crack, idx, t, seed):
+    """How hot the embers glow at time t (0..1 round the loop): in the cracks, each crack
+    breathing on its own rhythm, with a few blocks smouldering all over under a skin of ash."""
+    r = np.random.default_rng(seed)
+    n = idx.max() + 1
+    phase = r.random(n)
+    heat = 0.55 + 0.45 * r.random(n)
+    pulse = 0.7 + 0.3 * np.sin(2 * np.pi * (t + phase))
+    flicker = 0.88 + 0.12 * np.sin(2 * np.pi * (2 * t + phase * 3.1))
+    in_crack = np.clip(1.0 - crack / 0.06, 0, 1) ** 1.2
+    glow = in_crack * (heat * pulse * flicker)[idx]
+    hot_cells = r.random(n) < 0.12
+    under_ash = np.where(hot_cells[idx], 0.32 * pulse[idx] * np.clip(1.0 - d1 * 6.0, 0, 1), 0.0)
+    return np.clip(np.maximum(glow, under_ash), 0, 1)
+
+
+def charred_log():
+    size = CHAR_SIZE
+    d1, crack, idx = char_cells(size, 22, 2.6, seed=7301)
+    cold = char_surface(d1, crack, idx, 7302)
+    save_rgba(os.path.join(BLOCK_TEX, "charred_log.png"), cold, np.ones((size, size)))
+    frames = []
+    for f in range(CHAR_FRAMES):
+        g = char_glow(d1, crack, idx, f / CHAR_FRAMES, 7303)
+        # The glow bleeds a dull red onto the charcoal around it.
+        bleed = blur(g, 1.2)
+        hot = np.clip(g * 1.25, 0, 1)
+        rgb = cold * (1 - np.clip(g * 1.6, 0, 1)[..., None]) + ember_ramp(hot) * np.clip(g * 1.6, 0, 1)[..., None]
+        rgb = rgb + np.array([0.42, 0.07, 0.0]) * bleed[..., None] * 0.6
+        frames.append(np.clip(rgb, 0, 1))
+    strip = np.concatenate(frames, axis=0)
+    save_rgba(os.path.join(BLOCK_TEX, "smouldering_log.png"), strip, np.ones(strip.shape[:2]))
+    animation_mcmeta(os.path.join(BLOCK_TEX, "smouldering_log.png"))
+
+    # The end grain: blackened rings with checks cracked out from the heart, a charred rind.
+    y, x = (np.mgrid[0:size, 0:size] + 0.5)
+    cx = cy = size / 2
+    rr = np.hypot(x - cx, y - cy) / (size / 2)
+    th = np.arctan2(y - cy, x - cx)
+    rng = np.random.default_rng(7304)
+    checks = np.zeros((size, size))
+    for a in rng.random(7) * 2 * np.pi:
+        da = np.abs((th - a + np.pi) % (2 * np.pi) - np.pi)
+        checks = np.maximum(checks, np.clip(1.0 - da * rr * size / 2.2, 0, 1) * (rr > 0.15))
+    rings = 0.5 + 0.5 * np.cos(rr * 2 * np.pi * 5.5)
+    shade = 0.1 + 0.05 * rings
+    shade = np.where(checks > 0.5, 0.025, shade)
+    shade = np.where(rr > 0.86, 0.07 + 0.04 * rng.random((size, size)), shade)
+    shade = np.where(rr > 1.0, 0.05, shade)
+    top_cold = shade[..., None] * np.array([1.0, 0.93, 0.86])
+    save_rgba(os.path.join(BLOCK_TEX, "charred_log_top.png"), top_cold, np.ones((size, size)))
+    frames = []
+    for f in range(CHAR_FRAMES):
+        t = f / CHAR_FRAMES
+        pulse = 0.6 + 0.4 * np.sin(2 * np.pi * (t + rr * 1.3))
+        g = np.clip(checks * 0.9 * pulse + (rings > 0.85) * (rr < 0.8) * 0.35 * (0.6 + 0.4 * np.sin(2 * np.pi * (t + 0.4))), 0, 1)
+        g = g * (rr < 0.95)
+        bleed = blur(g, 1.2)
+        rgb = top_cold * (1 - g[..., None]) + ember_ramp(g) * g[..., None] ** 0.6
+        rgb = rgb + np.array([0.28, 0.04, 0.0]) * bleed[..., None] * 0.5
+        frames.append(np.clip(rgb, 0, 1))
+    strip = np.concatenate(frames, axis=0)
+    save_rgba(os.path.join(BLOCK_TEX, "smouldering_log_top.png"), strip, np.ones(strip.shape[:2]))
+    animation_mcmeta(os.path.join(BLOCK_TEX, "smouldering_log_top.png"))
+
+    # Models and block states: a log along any axis, cold or smouldering.
+    for name in ("charred_log", "smouldering_log"):
+        for suffix, parent in (("", "cube_column"), ("_horizontal", "cube_column_horizontal")):
+            write_json(os.path.join(ASSETS, "models", "block", f"{name}{suffix}.json"), {
+                "parent": f"minecraft:block/{parent}",
+                "textures": {"end": f"storms:block/{name}_top", "side": f"storms:block/{name}"},
+            })
+    variants = {}
+    for hot in (False, True):
+        name = "smouldering_log" if hot else "charred_log"
+        key = "true" if hot else "false"
+        variants[f"axis=x,smouldering={key}"] = {"model": f"storms:block/{name}_horizontal", "x": 90, "y": 90}
+        variants[f"axis=y,smouldering={key}"] = {"model": f"storms:block/{name}"}
+        variants[f"axis=z,smouldering={key}"] = {"model": f"storms:block/{name}_horizontal", "x": 90}
+    write_json(os.path.join(ASSETS, "blockstates", "charred_log.json"), {"variants": variants})
+    write_json(os.path.join(ASSETS, "items", "charred_log.json"),
+               {"model": {"type": "minecraft:model", "model": "storms:block/charred_log"}})
+
+
+def fire_particles():
+    """An ember: a tiny white-hot spark with a soft glow (tinted as it cools). Ash: grey flakes,
+    ragged at the edges, some pale, some charred dark."""
+    size = 16
+    r = radial(size)
+    alpha = np.clip(1.0 - r / 0.5, 0, 1) ** 2.2
+    core = np.clip(1.0 - r / 0.18, 0, 1)
+    rgb = np.ones((size, size, 3)) * (0.75 + 0.25 * core)[..., None]
+    save_rgba(os.path.join(TEX, "ember.png"), rgb, np.clip(alpha + core, 0, 1))
+    for i in range(3):
+        rr = np.random.default_rng(8800 + i)
+        y, x = np.mgrid[0:size, 0:size] / (size - 1.0) - 0.5
+        ang = np.arctan2(y, x)
+        edge_r = 0.32 + 0.08 * np.sin(3 * ang + rr.random() * 6) + 0.05 * np.sin(7 * ang + rr.random() * 6)
+        shape = np.sqrt((x * (1.0 + 0.4 * i)) ** 2 + y ** 2) < edge_r
+        grain = fbm(size, octaves=3, base=4, seed=8810 + i)
+        tone = 0.55 + 0.35 * grain
+        rgb = np.dstack([tone, tone * 0.98, tone * 0.95])
+        alpha = shape * (0.75 + 0.25 * grain)
+        save_rgba(os.path.join(TEX, f"ash_{i}.png"), rgb, alpha)
+    particle_json("ember", ["ember"])
+    particle_json("ash", [f"ash_{i}" for i in range(3)])
+
+
+def animation_mcmeta(path):
+    with open(path + ".mcmeta", "w") as f:
+        f.write('{\n  "animation": {\n    "frametime": 3,\n    "interpolate": true\n  }\n}\n')
+
+
+# ----------------------------------------------------------------------------------------------
 # Raindrops on the screen (drawn by client.ScreenRain)
 
 GUI_TEX = os.path.join(ASSETS, "textures", "gui")
@@ -1417,6 +1584,8 @@ def main():
     earthquake_rumble()
     tsunami_roar()
     raindrops()
+    charred_log()
+    fire_particles()
     print("assets generated")
 
 

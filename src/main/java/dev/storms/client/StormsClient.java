@@ -52,6 +52,9 @@ public final class StormsClient {
         modBus.addListener(StormsClient::onRegisterRenderers);
         modBus.addListener(StormsClient::onRegisterLayers);
         modBus.addListener(StormsClient::onRegisterScreens);
+        modBus.addListener((net.neoforged.neoforge.client.event.RegisterGuiLayersEvent event) -> event.registerAbove(
+            net.neoforged.neoforge.client.gui.VanillaGuiLayers.CAMERA_OVERLAYS,
+            net.minecraft.resources.Identifier.fromNamespaceAndPath(Storms.MODID, "raindrops"), ScreenRain::render));
         container.registerExtensionPoint(IConfigScreenFactory.class, ConfigurationScreen::new);
 
         IEventBus game = NeoForge.EVENT_BUS;
@@ -62,6 +65,8 @@ public final class StormsClient {
         game.addListener(LocalWeather::onFogColor);
         game.addListener(LocalWeather::onCameraAngles);
         game.addListener(LocalWeather::onExtractLevel);
+        game.addListener(dev.storms.client.render.StormMeshes::onAfterTranslucentBlocks);
+        game.addListener(dev.storms.client.render.StormMeshes::onAfterWeather);
         game.addListener(StormsClient::onItemTooltip);
     }
 
@@ -116,6 +121,7 @@ public final class StormsClient {
     private static void onRegisterRenderers(EntityRenderersEvent.RegisterRenderers event) {
         event.registerEntityRenderer(ModEntities.DEBRIS.get(), DebrisBlockRenderer::new);
         event.registerEntityRenderer(ModEntities.CHARGED_ENDERMAN.get(), ChargedEndermanRenderer::new);
+        event.registerEntityRenderer(net.minecraft.world.entity.EntityType.LIGHTNING_BOLT, dev.storms.client.render.StormLightningRenderer::new);
     }
 
     private static void onRegisterLayers(EntityRenderersEvent.RegisterLayerDefinitions event) {
@@ -138,6 +144,9 @@ public final class StormsClient {
         StormEffects.tick(mc);
         StormSounds.tick(mc);
         ClientQuakes.tick(mc);
+        dev.storms.client.render.LightningFlashes.tick(mc);
+        dev.storms.client.render.StormMeshes.tick(mc);
+        ScreenRain.tick(mc);
     }
 
     /** The local player and items are moved by this client, so it applies the wind to them. */
@@ -157,5 +166,7 @@ public final class StormsClient {
         ClientQuakes.clear();
         StormEffects.reset();
         StormSounds.stopAll();
+        dev.storms.client.render.LightningFlashes.clear();
+        ScreenRain.clear();
     }
 }

@@ -115,8 +115,28 @@ swirling dust cloud.
   - Flood water is real water. It is all remembered and drains away afterwards, so it never leaves
     new lakes behind.
 - **Effects.**
-  - Volumetric clouds, funnel and debris cloud are drawn with depth-sorted, soft-edged sprites, so
-    a tornado stays visible on the horizon past your render distance.
+  - A tornado's funnel and debris cloud are 3D shapes drawn with Storms' own shaders, which need
+    no shader pack. The funnel's cloud turns with the vortex and creeps up it in billows, bands
+    and fine striations, thinning to a ragged edge. Its foot is stained by the dust it raises, and
+    the debris cloud churns around it in the colour of the ground it's tearing up. Both stay
+    visible on the horizon past your render distance.
+  - Lightning is a thin, jagged channel from the cloud base to the ground, with a blinding core,
+    a soft glow and branches that die out in mid-air. It flickers through its return strokes,
+    lights up the cloud above it, and can be seen from as far away as the bolt is sent to you,
+    not only within 64 blocks. Between strokes a thunderstorm flickers with lightning inside the
+    cloud, sometimes crawling along its underside, and each flash is followed by thunder as long
+    after it as the sound takes to arrive.
+  - In a storm's wind, the sea around you heaves in choppy waves running with the wind, dark under
+    the storm and grey where it mirrors the sky, with whitecaps, foam streaking out along the wind
+    and surf on the shore.
+  - A tsunami comes in as a wave: its crest curls over and pitches forward, white water pours off
+    the lip and boils at its foot, a sheet of foam races out ahead and spray is torn off the top.
+    Where it slams into a cliff it throws a curtain of spray up the face, and the water it floods
+    churns white.
+  - Out in the rain, drops land on the screen as on a windshield, more when you face into the wind
+    or look up. They gather and run together, and the heavy ones run down the glass, or sideways in
+    a strong wind, leaving a trail of little drops. Under cover they dry off, and under water
+    they're gone (`screenRaindrops` in the client settings turns them off).
   - A storm is a solid mass of cloud: a flat, dark base, a tower filled in from the inside, and a
     flat anvil spreading downwind from its top.
   - Inside the debris cloud the fog is thick and brown.
@@ -348,10 +368,11 @@ All textures, sounds and the logo are generated procedurally by `tools/generate_
 
 The mod has to be installed on both the client and the server.
 
-**Shader packs.** Storms show with shader packs loaded through Iris, which draws clouds, funnels
-and dust with the pack's program for translucent particles. A shader pack makes each of those
-sprites far costlier to draw, so while one is on, storms are drawn with half as many sprites, each
-more opaque so they look about as dense (`shaderPackDetail` in the client settings). The pack's
+**Shader packs.** Storm clouds, rain curtains and dust are particles, which Iris draws with the
+shader pack's program for translucent particles. A shader pack makes each of those sprites far
+costlier to draw, so while one is on, storms are drawn with half as many sprites, each more
+opaque so they look about as dense (`shaderPackDetail` in the client settings). Funnels, tsunami
+waves, the stormy sea and lightning are drawn with Storms' own shaders. The pack's
 own fog applies to storms too, so far-off storms fade at your render distance instead of staying
 visible on the horizon. Storms also look right with **Video Settings → Improved Transparency**:
 water is no longer drawn over a tornado out at sea.
@@ -501,10 +522,12 @@ Server settings live in `serverconfig/storms-server.toml` (per world). Client se
 - `floodBlocksPerTick` caps how many water blocks flooding places or drains each tick.
 
 **Client**
-- `funnelDetail` and `cloudDetail` set particle density. Lower them on slower computers.
+- `funnelDetail` sets how finely tornado funnels and debris clouds are drawn, and `cloudDetail` how
+  many sprites storm clouds are made of. Lower them on slower computers.
 - `shaderPackDetail` is the share of storm particles drawn while a shader pack is on (half by
   default). Each is drawn more opaque to make up for it.
 - `debrisParticles` shows or hides small debris chunks.
+- `screenRaindrops` shows or hides raindrops on the screen.
 - `localWeather` controls the rain, snow, dust and darkening near storms.
 - `cameraShake` turns camera shake on or off, for storms and earthquakes alike.
 - `renderDistance` sets how far away tornado effects are drawn.
@@ -686,7 +709,10 @@ That runs an automated in-game check:
     where they should be, and which tornadoes formed. Then it unpins the hurricane and watches it
     weaken, checks `/storms clear`, sleeping and natural spawning around pinned storms, and that
     `dimensionFrequencies` set to 0 keeps natural weather away through three days of thunder.
-14. It logs the simulation state and the frame rate, then quits.
+14. It photographs the storms' look at the coast: the sea in a hurricane's wind, lightning the
+    moment it strikes, lightning inside the cloud and crawling along its base, and raindrops on the
+    screen after a while out in the rain, logging how much of each it drew.
+15. It logs the simulation state and the frame rate, then quits.
 
 Set `STORMS_AUTOTEST_QUICK=1` to skip the tornado photo shoot and test only the controller and the
 creatures. Set `STORMS_AUTOTEST_ONLY` to a comma-separated list of step name prefixes (such as

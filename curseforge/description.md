@@ -9,6 +9,12 @@ A tornado's funnel, its winds and the damage it does all come from the same phys
 what you see matches what it does: ropes stay thin, wedges are huge, and a weak tornado is a
 funnel that never quite reaches the ground.
 
+Storms has its own graphics shaders, so it looks the part without a shader pack. Funnels are
+solid, turning columns of cloud with a churning debris cloud at their foot. Lightning is a thin,
+branching, blinding channel that lights up the clouds. Storm winds whip the sea into whitecaps,
+a tsunami comes in as a curling wave that breaks into foam, and out in the rain, drops land on
+your screen and run down it like rain on a windshield.
+
 **Requirements:** NeoForge for Minecraft 26.1.2. Install the mod on the client **and** on the
 server. It needs no other mods. Storms show with shader packs (through Iris), drawn with fewer
 particles there to keep the frame rate up, and with Improved Transparency.
@@ -19,7 +25,9 @@ particles there to keep the frame rate up, and with Improved Transparency.
   rotating wall cloud, mature, then rope out and fade.
 - **The funnel is condensed air.** It's drawn wherever the vortex's pressure drop cools the air
   enough, so it's wide at the cloud base, narrow toward the ground, and only reaches the ground in
-  strong tornadoes. It stays visible on the horizon past your render distance.
+  strong tornadoes. Its cloud turns with the vortex and creeps up it in billows and fine
+  striations, ragged at the edges, and the debris cloud churns at its foot in the colour of the
+  ground it's tearing up. It stays visible on the horizon past your render distance.
 - **Wind pushes everything** by its weight and size. Light things fly easily; a cow takes an EF3.
   Crouching helps. Get caught in a strong tornado's core and you're carried up the funnel, circling
   it, and thrown out of the top.
@@ -38,8 +46,10 @@ particles there to keep the frame rate up, and with Improved Transparency.
 ## Storms
 
 - **Supercells** have a flat dark base, a towering updraft and an anvil, a heavy rain core with a
-  band of hail along its edge, and lightning concentrated underneath. Rain, thunder and a dark sky
-  come only near a storm, so you can watch one approach from under a clear sky.
+  band of hail along its edge, and lightning concentrated underneath: jagged, branching bolts
+  that light up the cloud, seen from far off, with lightning flickering inside the cloud and
+  crawling along its base between strokes, and thunder arriving after it. Rain, thunder and a
+  dark sky come only near a storm, so you can watch one approach from under a clear sky.
 - **Rain storms** are the everyday kind: a wide grey deck, gusty wind, rain in heavier cells and
   often thunder.
 - **Blizzards** form where it snows. Wind-driven snow closes the view in to a few blocks and piles
@@ -48,8 +58,9 @@ particles there to keep the frame rate up, and with Improved Transparency.
   it the air turns brown and you can see only about 16 blocks.
 - **Hurricanes** form over the open ocean and come ashore on coasts and islands. They're Category 1
   to 5, 1400 to 1900 blocks across, with a calm, clear eye, a towering eyewall with the worst wind
-  and rain, and rain bands spiralling in. Over land they weaken and break up. Their **storm surge**
-  piles the sea up over low-lying coasts.
+  and rain, and rain bands spiralling in. Their wind whips the sea into heaving waves, whitecaps
+  and streaks of foam. Over land they weaken and break up. Their **storm surge** piles the sea up
+  over low-lying coasts.
 - **A prevailing wind** that changes every day. Supercells, rain storms and blizzards drift with
   it, most often from the south-west or the west, now and then from anywhere. `/storms wind` tells
   you which way storms are moving today.
@@ -65,8 +76,9 @@ particles there to keep the frame rate up, and with Improved Transparency.
 - **Shaken sand.** Every earthquake you feel settles some of the sand around you into shaken
   sand: the top block here and there in light shaking, more of it and deeper the harder it shakes.
 - **Tsunamis** follow big earthquakes at sea, with a warning of when the wave will arrive and how
-  high it will be. The front races in as a line of white water, then the sea rises and pours
-  inland, up to twenty blocks or more for a magnitude 9.
+  high it will be. The front races in as a curling wave, white water pouring off its crest and
+  boiling at its foot, then the sea rises and pours inland, churning white, up to twenty blocks or
+  more for a magnitude 9.
 - **Flood water knocks things down** harder the deeper it is: plants and glass first, then fences,
   doors and wooden walls, then whole trees, and stone only in deep water. It stops at higher
   ground and at walls too strong for it. People and animals caught in it are swept inland.

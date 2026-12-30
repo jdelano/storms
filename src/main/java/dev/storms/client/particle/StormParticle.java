@@ -186,8 +186,21 @@ public abstract class StormParticle extends SingleQuadParticle {
         if (opacityExponent != 1.0F) {
             alpha = 1.0F - (float) Math.pow(1.0F - Math.min(alpha, 1.0F), opacityExponent);
         }
+        // Lit up from inside by lightning: a cold blue-white light.
+        float glow = dev.storms.client.render.LightningFlashes.glowAt(dx + cam.x, dy + cam.y, dz + cam.z);
+        float r = rCol;
+        float g = gCol;
+        float b = bCol;
+        if (glow > 0.0F) {
+            rCol = Math.min(1.0F, r * (1.0F + 2.2F * glow) + 0.22F * glow);
+            gCol = Math.min(1.0F, g * (1.0F + 2.3F * glow) + 0.24F * glow);
+            bCol = Math.min(1.0F, b * (1.0F + 2.6F * glow) + 0.3F * glow);
+        }
         super.extract(state, camera, partialTick);
         alpha = saved;
+        rCol = r;
+        gCol = g;
+        bCol = b;
     }
 
     /** Live particle counter used by emitters. */

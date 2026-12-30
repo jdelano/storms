@@ -2886,6 +2886,61 @@ public final class AutoTest {
         // The weather controller leaves pinned storms out of maxStormsPerDimension too: with two
         // pinned storms and the default limit of 2, it still calls up two storms, then is busy.
         STEPS.add(new Step("storms_26y_controller_pinned", 20, m -> onServer(m, AutoTest::controllerWithPinned), null));
+        // ---- The storms' new look: the sea in a hurricane's wind, lightning striking, and
+        // lightning flickering inside the cloud, each photographed the moment it shows.
+        STEPS.add(new Step("storms_27a_sea_site", 80, m -> {
+            command(m, "storms clear");
+            command(m, "time set 6000");
+            command(m, "gamerule advance_time false");
+            command(m, "gamemode spectator @a");
+            onServer(m, level -> visualCoast = findCoast(level, controller != null ? controller
+                : level.getServer().getPlayerList().getPlayers().get(0).blockPosition()));
+        }, null));
+        STEPS.add(new Step("storms_27b_stormy_sea", 200, m -> onServer(m, AutoTest::startStormySea), m -> {
+            if (stepTick == 199) {
+                LOG.info("[autotest] stormy sea: roughness {}, {} quads of sea, {} of waves, {} of funnels",
+                    String.format("%.2f", dev.storms.client.render.StormMeshes.seaRoughness()), dev.storms.client.render.StormMeshes.seaQuads(),
+                    dev.storms.client.render.StormMeshes.waveQuads(), dev.storms.client.render.StormMeshes.funnelQuads());
+            }
+            return seaView(m, -3.0, 8.0, 60.0, 0.0);
+        }));
+        STEPS.add(new Step("storms_27c_lightning", 220, m -> {
+            boltShots = 0;
+            BOLTS_SHOT.clear();
+            onServer(m, AutoTest::startLightningPhoto);
+        }, m -> {
+            if (stepTick == 60 || stepTick == 120 || stepTick == 180) {
+                Vec3 at = boltTarget(m, stepTick / 60);
+                if (at != null) {
+                    command(m, String.format(java.util.Locale.ROOT, "summon minecraft:lightning_bolt %.1f %.1f %.1f", at.x, at.y, at.z));
+                }
+            }
+            grabOnBolt(m);
+            return seaView(m, 30.0, 4.0, 160.0, 0.0);
+        }));
+        STEPS.add(new Step("storms_27d_cloud_flash", 500, m -> flashShots = 0, m -> {
+            if (flashShots < 2 && dev.storms.client.render.LightningFlashes.brightestInCloud(flashShots == 0) > 0.6F) {
+                flashShots++;
+                Screenshot.grab(m.gameDirectory, "storms_27d_cloud_flash_" + flashShots + ".png", m.getMainRenderTarget(), 1,
+                    msg -> LOG.info("[autotest] {}", msg.getString()));
+                LOG.info("[autotest] photographed a flash inside the cloud ({})", flashShots == 1 ? "a crawler" : "any");
+            }
+            return seaView(m, 30.0, 4.0, 160.0, 60.0);
+        }));
+        // Out in the rain, drops land on the screen and run down it.
+        STEPS.add(new Step("storms_27e_raindrops", 300, m -> {
+            command(m, "weather rain");
+            LOG.info("[autotest] lightning photographed: {} strikes, {} flashes in the cloud", boltShots, flashShots);
+        }, m -> {
+            if (stepTick == 299) {
+                LOG.info("[autotest] raindrops on the screen after 15 seconds in the rain: {}", dev.storms.client.ScreenRain.count());
+            }
+            return seaView(m, 30.0, 4.0, 160.0, 25.0);
+        }));
+        STEPS.add(new Step("storms_27f_done", 10, m -> {
+            command(m, "storms clear");
+            command(m, "weather clear");
+        }, null));
         if (System.getenv("STORMS_AUTOTEST_STORM_ONLY") != null) {
             STEPS.removeIf(st -> st.name().compareTo("storms_10") >= 0);
             LOG.info("[autotest] storm-only run: skipping the steps after the tornado");
@@ -3514,35 +3569,14 @@ public final class AutoTest {
         return p == null ? "biome:" + mc.level.getBiome(pos).value().getPrecipitationAt(pos, mc.level.getSeaLevel()) : p.toString();
     }
 
-    /** How the funnel's patches are spread over its height, in fifths from the ground up. */
+    /** The funnel's radius in fifths from the ground up, and how many quads the storm meshes drew last frame. */
     private static void logFunnel(Minecraft mc, TornadoState t) {
-        try {
-            Field groups = net.minecraft.client.particle.ParticleEngine.class.getDeclaredField("particles");
-            groups.setAccessible(true);
-            Object group = ((java.util.Map<?, ?>) groups.get(mc.particleEngine)).get(dev.storms.client.particle.StormParticle.GROUP);
-            if (group == null) {
-                return;
-            }
-            Field list = net.minecraft.client.particle.ParticleGroup.class.getDeclaredField("particles");
-            list.setAccessible(true);
-            int[] bins = new int[5];
-            double[] size = new double[5];
-            for (Object o : (Iterable<?>) list.get(group)) {
-                if (o instanceof dev.storms.client.particle.FunnelParticle p) {
-                    int bin = (int) Math.max(0, Math.min(4, (p.py() - t.groundY) / t.height() * 5.0));
-                    bins[bin]++;
-                    size[bin] += p.size();
-                }
-            }
-            StringBuilder sb = new StringBuilder();
-            for (int i = 0; i < 5; i++) {
-                sb.append(String.format(" %d%%: %d (size %.1f, funnel r %.1f)", i * 20 + 10, bins[i], bins[i] == 0 ? 0.0 : size[i] / bins[i],
-                    t.funnelRadius(t.groundY + (i * 0.2 + 0.1) * t.height())));
-            }
-            LOG.info("[autotest]   funnel patches by height:{}", sb);
-        } catch (ReflectiveOperationException e) {
-            LOG.warn("[autotest] can't count funnel patches: {}", e.toString());
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < 5; i++) {
+            sb.append(String.format(" %d%%: r %.1f", i * 20 + 10, t.funnelRadius(t.groundY + (i * 0.2 + 0.1) * t.height())));
         }
+        LOG.info("[autotest]   funnel radius by height:{}; mesh quads last frame {}, funnel bottom {}", sb,
+            dev.storms.client.render.StormMeshes.funnelQuads(), String.format("%.1f", t.vortex.funnelBottom()));
     }
 
     // ---- Storm shelter attributes, storm lightning, pinned storms and dimensionFrequencies
@@ -3578,6 +3612,10 @@ public final class AutoTest {
     private static final double[] CORE_MOVED = new double[3];
     private static Vec3 coreClientStart;
     private static volatile boolean coreMature;
+    private static BlockPos visualCoast;
+    private static int boltShots;
+    private static int flashShots;
+    private static final java.util.Set<Integer> BOLTS_SHOT = new java.util.HashSet<>();
     private static boolean underArrived;
     private static int lightningStorm;
     private static BlockPos naturalCoast;
@@ -4258,6 +4296,94 @@ public final class AutoTest {
             manager.unpinnedCount());
         server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), "storms clear");
     }
+
+    /** A category 4 hurricane pinned out at sea off the coast, its eyewall's winds on the shore. */
+    private static void startStormySea(ServerLevel level) {
+        if (visualCoast == null) {
+            LOG.warn("[autotest] stormy sea: no coast");
+            return;
+        }
+        int x = (int) (visualCoast.getX() + Math.cos(coastSeaward) * 125.0);
+        int z = (int) (visualCoast.getZ() + Math.sin(coastSeaward) * 125.0);
+        int id = run(level, String.format(java.util.Locale.ROOT, "storms hurricane 4 %d %d %d pinned 0", x, level.getSeaLevel(), z));
+        StormState s = StormManager.get(level).byId(id);
+        LOG.info("[autotest] stormy sea: hurricane #{} pinned at ({}, {}), eyewall radius {}, wind on the shore {} m/s", id, x, z,
+            s == null ? "?" : Math.round(s.eyewallRadius()),
+            Math.round(StormManager.get(level).windSpeedAt(visualCoast.getX(), level.getSeaLevel() + 3, visualCoast.getZ())));
+    }
+
+    /**
+     * On the shore, looking out to sea: from {@code back} blocks inland of the coast and
+     * {@code up} above the sea, at a point {@code ahead} blocks out, {@code lift} blocks up.
+     */
+    private static double[] seaView(Minecraft m, double back, double up, double ahead, double lift) {
+        BlockPos c = visualCoast;
+        if (c == null) {
+            return null;
+        }
+        double sea = m.level.getSeaLevel();
+        double cx = c.getX() + 0.5 - Math.cos(coastSeaward) * back;
+        double cz = c.getZ() + 0.5 - Math.sin(coastSeaward) * back;
+        double cy = Math.max(ground(m, cx, cz), sea) + up;
+        return new double[]{cx, cy, cz, c.getX() + Math.cos(coastSeaward) * ahead, sea + lift, c.getZ() + Math.sin(coastSeaward) * ahead};
+    }
+
+    /** A supercell pinned out at sea, fully grown and full of lightning, for the lightning photos. */
+    private static void startLightningPhoto(ServerLevel level) {
+        level.getServer().getCommands().performPrefixedCommand(level.getServer().createCommandSourceStack(), "storms clear");
+        if (visualCoast == null) {
+            return;
+        }
+        int x = (int) (visualCoast.getX() + Math.cos(coastSeaward) * 190.0);
+        int z = (int) (visualCoast.getZ() + Math.sin(coastSeaward) * 190.0);
+        int id = run(level, String.format(java.util.Locale.ROOT, "storms supercell %d %d %d pinned 0", x, level.getSeaLevel(), z));
+        StormState s = StormManager.get(level).byId(id);
+        if (s != null) {
+            s.phase = StormPhase.MATURE;
+            s.phaseTicks = 0;
+            s.phaseDuration = 40000;
+            s.intensity = 1.0;
+            s.precipitation = 1.5;
+            s.tornadic = false;
+        }
+    }
+
+    /** Where to strike next: out to sea in front of the camera, a little to one side or the other. */
+    private static Vec3 boltTarget(Minecraft m, int n) {
+        BlockPos c = visualCoast;
+        if (c == null) {
+            return null;
+        }
+        // Within the client's entity range, or the bolt is never sent to it.
+        double along = 45.0 + 12.0 * n;
+        double side = (n - 2) * 30.0;
+        double x = c.getX() + Math.cos(coastSeaward) * along - Math.sin(coastSeaward) * side;
+        double z = c.getZ() + Math.sin(coastSeaward) * along + Math.cos(coastSeaward) * side;
+        return new Vec3(x, m.level.getSeaLevel(), z);
+    }
+
+    /**
+     * Photographs lightning as it strikes: right after a frame that drew a lit bolt (a stroke
+     * can come and go between two frames when the frame rate is low, as on the test machine).
+     */
+    private static void grabOnBolt(Minecraft m) {
+        int drawn = dev.storms.client.render.StormLightningRenderer.drawn();
+        if (drawn > boltsDrawnSeen && boltShots < 4) {
+            boltShots++;
+            Screenshot.grab(m.gameDirectory, "storms_27c_lightning_" + boltShots + ".png", m.getMainRenderTarget(), 1,
+                msg -> LOG.info("[autotest] {}", msg.getString()));
+            LOG.info("[autotest] photographed lightning striking; bolts {}", dev.storms.client.render.StormLightningRenderer.counts());
+        }
+        boltsDrawnSeen = drawn;
+        for (net.minecraft.world.entity.Entity e : m.level.entitiesForRendering()) {
+            if (e instanceof LightningBolt && BOLTS_SHOT.add(e.getId())) {
+                LOG.info("[autotest] lightning striking at ({}, {}), {} blocks from the camera", Math.round(e.getX()), Math.round(e.getZ()),
+                    Math.round(e.position().distanceTo(m.gameRenderer.getMainCamera().position())));
+            }
+        }
+    }
+
+    private static int boltsDrawnSeen;
 
     private static void startFrequencyZero(ServerLevel level) {
         savedMaxStorms = StormsConfig.SERVER.maxStormsPerDimension.get();

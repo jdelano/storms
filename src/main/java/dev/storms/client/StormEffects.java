@@ -4,8 +4,6 @@ import dev.storms.StormsConfig;
 import dev.storms.client.particle.BlowingSnowParticle;
 import dev.storms.client.particle.CloudParticle;
 import dev.storms.client.particle.DebrisChunkParticle;
-import dev.storms.client.particle.DustParticle;
-import dev.storms.client.particle.FunnelParticle;
 import dev.storms.client.particle.HailParticle;
 import dev.storms.client.particle.RainShaftParticle;
 import dev.storms.client.particle.StormParticle;
@@ -50,6 +48,14 @@ public final class StormEffects {
 
     public static void reset() {
         EMITTERS.clear();
+    }
+
+    private static final float[] PLAIN_DEBRIS = {0.42F, 0.36F, 0.3F, 0.0F};
+
+    /** The colour of what a storm's tornado is tearing up: {r, g, b, how much it shows}. */
+    public static float[] debrisColor(int stormId) {
+        Emitter e = EMITTERS.get(stormId);
+        return e == null ? PLAIN_DEBRIS : e.debrisColor;
     }
 
     public static void tick(Minecraft mc) {
@@ -195,7 +201,6 @@ public final class StormEffects {
         private final StormParticle.Population anvil = new StormParticle.Population();
         private final List<CloudParticle> baseLive = new ArrayList<>();
         private final StormParticle.Population rain = new StormParticle.Population();
-        private final StormParticle.Population dust = new StormParticle.Population();
         private final StormParticle.Population chunks = new StormParticle.Population();
         private final float[] debrisColor = {0.42F, 0.36F, 0.3F, 0.0F};
         private int colorTimer;
@@ -234,8 +239,8 @@ public final class StormEffects {
                     colorTimer = 20;
                     sampleDebrisColor(level, t);
                 }
-                spawnFunnel(mc, level, s, t, detail * shaderScale, random);
-                spawnDust(mc, level, s, t, detail * shaderScale, random);
+                // The funnel and the debris cloud are meshes (see StormMeshes); the flying
+                // fragments of what it tears up are particles.
                 if (StormsConfig.CLIENT.debrisParticles.get()) {
                     spawnChunks(mc, level, s, t, detail, random);
                 }
@@ -651,65 +656,6 @@ public final class StormEffects {
             debrisColor[0] = (0.42F * 0.5F + r * 0.5F) * 0.85F;
             debrisColor[1] = (0.36F * 0.5F + g * 0.5F) * 0.85F;
             debrisColor[2] = (0.30F * 0.5F + b * 0.5F) * 0.85F;
-        }
-
-        private void spawnFunnel(Minecraft mc, ClientLevel level, StormState s, TornadoState t, double detail, RandomSource random) {
-            double height = t.height();
-            double bottom = t.vortex.funnelBottom();
-            // Enough patches at each height that they overlap into a solid column.
-            double perRing = 22.0 * detail;
-            double z = bottom + random.nextDouble() * 1.5;
-            int spawned = 0;
-            while (z < height && spawned < 80) {
-                double radius = t.funnelRadius(t.groundY + z);
-                if (radius < 0.3) {
-                    z += 1.0;
-                    continue;
-                }
-                double spacing = Math.max(0.8, 0.7 * radius);
-                int life = 70 + random.nextInt(45);
-                // Patches drift upward as they turn, so the lowest part is topped up more often.
-                double boost = 1.0 + 0.8 * (1.0 - Noise.smoothstep(0.0, 0.3, z / height));
-                if (random.nextDouble() < perRing * boost / life) {
-                    double frac = z / height;
-                    boolean puffy = random.nextDouble() < 0.15 + 0.7 * Noise.smoothstep(0.7, 1.0, frac);
-                    TextureAtlasSprite sprite = puffy ? StormSprites.cloud(random) : StormSprites.funnel(random);
-                    // Funnels usually look dark against the brighter rain and cloud behind them.
-                    float shade = 0.26F + random.nextFloat() * 0.12F;
-                    FunnelParticle fp = new FunnelParticle(level, t, s.id, z + random.nextDouble() * spacing * 0.5,
-                        random.nextDouble() * Math.PI * 2, 0.12 + random.nextDouble() * 0.5,
-                        0.8F + random.nextFloat() * 0.25F, shade, debrisColor, life, sprite);
-                    mc.particleEngine.add(fp);
-                    spawned++;
-                }
-                z += spacing;
-            }
-        }
-
-        private void spawnDust(Minecraft mc, ClientLevel level, StormState s, TornadoState t, double detail, RandomSource random) {
-            double strength = Noise.smoothstep(18.0, 60.0, t.vMax);
-            if (strength <= 0.0) {
-                return;
-            }
-            // Dust is raised wherever the wind is strong enough, but most of it close to the core,
-            // where the inflow converges and the air rises.
-            double reach = Math.max(t.coreRadius * 0.8, t.vortex.radiusAboveThreshold(20.0, t.translationSpeed(), 2.0));
-            reach = Math.min(reach, 2.6 * t.coreRadius + 14.0);
-            int target = (int) (Math.min(520, 90 + 9 * t.coreRadius) * detail * strength);
-            float[] color = {debrisColor[0], debrisColor[1], debrisColor[2]};
-            for (int i = 0; i < 12 && dust.count < target; i++) {
-                double u = random.nextDouble();
-                double r = reach * (0.1 + 0.9 * u);
-                double a = random.nextDouble() * Math.PI * 2;
-                double x = t.x + Math.cos(a) * r;
-                double z = t.z + Math.sin(a) * r;
-                double y = t.groundY + 0.4 + random.nextDouble() * 2.5;
-                float size = (float) (1.2 + t.coreRadius * 0.06 + random.nextDouble());
-                float max = (float) (Math.min(16.0, 3.5 + t.coreRadius * 0.3 + random.nextDouble() * 3.0) * (1.0 - 0.45 * u));
-                DustParticle p = new DustParticle(level, t, s.id, x, y, z, color, size, max, 50 + random.nextInt(70),
-                    StormSprites.dust(random));
-                mc.particleEngine.add(p.countIn(dust));
-            }
         }
 
         private void spawnChunks(Minecraft mc, ClientLevel level, StormState s, TornadoState t, double detail, RandomSource random) {

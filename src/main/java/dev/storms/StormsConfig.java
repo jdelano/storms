@@ -313,13 +313,14 @@ public final class StormsConfig {
         public final ModConfigSpec.DoubleValue cloudDetail;
         public final ModConfigSpec.DoubleValue shaderPackDetail;
         public final ModConfigSpec.BooleanValue debrisParticles;
+        public final ModConfigSpec.BooleanValue screenRaindrops;
         public final ModConfigSpec.BooleanValue localWeather;
         public final ModConfigSpec.BooleanValue cameraShake;
         public final ModConfigSpec.IntValue renderDistance;
 
         Client(ModConfigSpec.Builder b) {
             b.comment("Visual quality").push("visuals");
-            funnelDetail = b.comment("Particle density of tornado funnels and debris clouds (lower for weaker computers).")
+            funnelDetail = b.comment("How finely tornado funnels and debris clouds are drawn (lower for weaker computers).")
                 .defineInRange("funnelDetail", 1.0, 0.1, 3.0);
             cloudDetail = b.comment("Particle density of wall clouds, storm bases and rain shafts.")
                 .defineInRange("cloudDetail", 1.0, 0.0, 3.0);
@@ -328,6 +329,9 @@ public final class StormsConfig {
                 .defineInRange("shaderPackDetail", 0.5, 0.1, 1.0);
             debrisParticles = b.comment("Show small debris chunks orbiting tornadoes.")
                 .define("debrisParticles", true);
+            screenRaindrops = b.comment("Out in the rain, drops land on the screen as on a windshield and run down it, or",
+                    "sideways in the wind (first person only).")
+                .define("screenRaindrops", true);
             localWeather = b.comment("Darken the sky and bring rain, thunder and hail only near storms (otherwise vanilla weather is untouched).")
                 .define("localWeather", true);
             cameraShake = b.comment("Shake the camera when close to a tornado.")

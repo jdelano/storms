@@ -1333,6 +1333,56 @@ def tsunami_roar():
     write_ogg("tsunami_roar", sig)
 
 
+# ----------------------------------------------------------------------------------------------
+# Raindrops on the screen (drawn by client.ScreenRain)
+
+GUI_TEX = os.path.join(ASSETS, "textures", "gui")
+
+
+def raindrop(i, size=64, stretch=1.0, name=None):
+    """A drop of rain on glass, seen against the sky: like a tiny lens it shows the world upside
+    down, the dark ground in its top half and the bright sky in its bottom half, with a darker rim
+    where it bends the light most and a sharp highlight near the top. Drawn faint over the view."""
+    r_ = np.random.default_rng(9100 + i)
+    h = int(size * stretch)
+    y, x = np.mgrid[0:h, 0:size]
+    xn = x / (size - 1.0) - 0.5
+    yn = (y / (h - 1.0) - 0.5) * stretch
+    ang = np.arctan2(yn, xn)
+    wobble = 1.0 + 0.025 * np.sin(3 * ang + r_.random() * 6) + 0.015 * np.sin(5 * ang + r_.random() * 6)
+    if stretch > 1.0:
+        # A running drop: round at its leading (lower) end, drawn out behind it.
+        yn = np.where(yn < 0, yn / stretch, yn)
+    r = np.sqrt(xn ** 2 + yn ** 2) / (0.46 * wobble)
+    inside = np.clip((1.0 - r) * 18.0, 0.0, 1.0)
+    v = np.clip(y / (h - 1.0), 0, 1)
+    ground = np.array([0.16, 0.18, 0.21])
+    sky = np.array([0.82, 0.86, 0.92])
+    t = np.clip((v - 0.25) / 0.6, 0, 1)[..., None]
+    rgb = ground * (1 - t) + sky * t
+    rim = np.clip((r - 0.72) / 0.28, 0, 1) ** 1.5
+    rgb = rgb * (1 - 0.55 * rim[..., None])
+    alpha = inside * (0.26 + 0.42 * rim + 0.12 * (1 - t[..., 0]))
+    # The highlight: a small sharp glint near the top, and a faint one low on the other side.
+    hl = np.exp(-(((x / (size - 1.0) - 0.36) / 0.09) ** 2 + ((y / (h - 1.0) - 0.28 / stretch) / (0.07 / stretch)) ** 2))
+    hl2 = np.exp(-(((x / (size - 1.0) - 0.62) / 0.12) ** 2 + ((y / (h - 1.0) - (1 - 0.26 / stretch)) / (0.06 / stretch)) ** 2)) * 0.35
+    glint = np.clip(hl + hl2, 0, 1) * inside
+    rgb = rgb * (1 - glint[..., None]) + glint[..., None]
+    alpha = np.maximum(alpha, glint * 0.95)
+    os.makedirs(GUI_TEX, exist_ok=True)
+    path = os.path.join(GUI_TEX, (name or f"raindrop_{i}") + ".png")
+    save_rgba(path, rgb, alpha)
+    # Drawn much smaller than this, so smoothly filtered rather than as pixels.
+    with open(path + ".mcmeta", "w") as f:
+        f.write('{\n  "texture": {\n    "blur": true,\n    "clamp": true\n  }\n}\n')
+
+
+def raindrops():
+    for i in range(3):
+        raindrop(i)
+    raindrop(3, size=32, stretch=2.0, name="raindrop_running")
+
+
 def main():
     for d in (TEX, PARTICLES, SOUNDS):
         os.makedirs(d, exist_ok=True)
@@ -1366,6 +1416,7 @@ def main():
     siren_wail()
     earthquake_rumble()
     tsunami_roar()
+    raindrops()
     print("assets generated")
 
 

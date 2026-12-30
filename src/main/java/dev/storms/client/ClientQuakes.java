@@ -25,13 +25,10 @@ import net.minecraft.world.phys.Vec3;
 /**
  * Earthquakes and tsunamis as the player experiences them: the camera shakes and the ground
  * rumbles while the seismic waves pass, dust pours up out of a splitting fault and sifts down from
- * ceilings, and a tsunami shows as a line of white water racing in across the sea with a roar.
+ * ceilings, and a tsunami roars as it comes in (its wave is drawn by TsunamiMesh).
  */
 public final class ClientQuakes {
     private static final float[] DUST = {0.55F, 0.5F, 0.44F};
-    private static final float[] FOAM = {0.93F, 0.96F, 1.0F};
-    /** The face of the wave: churned-up sea water. */
-    private static final float[] FACE = {0.2F, 0.38F, 0.45F};
     private static List<Earthquake> quakes = List.of();
     private static List<Tsunami> tsunamis = List.of();
     private static double shake;
@@ -137,9 +134,7 @@ public final class ClientQuakes {
         if (shake > 0.15) {
             spawnShakenDust(mc, level, cam, amount, random);
         }
-        for (Tsunami t : tsunamis) {
-            spawnCrest(mc, level, t, cam, puffs, random);
-        }
+        // A tsunami's front is a mesh (see dev.storms.client.render.TsunamiMesh).
     }
 
     private static void stopSounds() {
@@ -244,70 +239,6 @@ public final class ClientQuakes {
         }
     }
 
-    /**
-     * The tsunami's front as it races in across the sea: a wall of green-grey water breaking white
-     * along the top. It runs on up over low land, lower the further it goes, and stops dead where
-     * something higher than it stands in its way, a hill, a cliff, a sea wall, throwing spray up
-     * the face. Near the shore the real water takes over (see the server's flooding).
-     */
-    private static void spawnCrest(Minecraft mc, ClientLevel level, Tsunami t, Vec3 cam, double amount, RandomSource random) {
-        double front = t.frontDistance();
-        double dCam = Math.hypot(cam.x - t.x, cam.z - t.z);
-        if (front < 4.0 || Math.abs(dCam - front) > 420.0) {
-            return;
-        }
-        double height = t.heightAt(front);
-        double bearing = Math.atan2(cam.z - t.z, cam.x - t.x);
-        double arc = Math.min(Math.PI, 360.0 / front);
-        int sea = level.getSeaLevel();
-        int n = (int) (48.0 * amount * Noise.clamp(height / 6.0, 0.4, 1.5) + random.nextDouble());
-        double speed = Tsunami.SPEED;
-        for (int i = 0; i < n; i++) {
-            double ang = bearing + (random.nextDouble() * 2.0 - 1.0) * arc;
-            double r = front - random.nextDouble() * Math.min(12.0, 2.0 + height);
-            double cos = Math.cos(ang);
-            double sin = Math.sin(ang);
-            double x = t.x + cos * r;
-            double z = t.z + sin * r;
-            if (Math.hypot(x - cam.x, z - cam.z) > 360.0) {
-                continue;
-            }
-            double h = reach(level, t, cos, sin, r, sea, obstacle);
-            if (Double.isNaN(h)) {
-                if (front - obstacle[0] < 18.0) {
-                    spawnSpray(mc, level, t, cos, sin, sea, random);
-                }
-                continue;
-            }
-            int surface = surfaceAt(level, x, z);
-            boolean overLand = surface > sea;
-            double base = overLand ? surface - 0.5 : sea - 0.5;
-            double top = sea + h;
-            if (top - base < 0.8) {
-                continue;
-            }
-            // How far it can drift on before it would run into whatever stops it.
-            int life = 20 + random.nextInt(25);
-            double ahead = clearAhead(level, t, cos, sin, r, sea, h);
-            double drift = overLand ? 0.3 * speed : speed;
-            life = (int) Math.max(6, Math.min(life, ahead / drift));
-            // Green-grey sea in its face, white where it breaks along the top.
-            double up = Math.pow(random.nextDouble(), 0.8);
-            double y = base + up * (top - base);
-            float foam = (float) Noise.smoothstep(0.45, 0.85, up);
-            float[] color = {
-                FACE[0] + (FOAM[0] - FACE[0]) * foam,
-                FACE[1] + (FOAM[1] - FACE[1]) * foam,
-                FACE[2] + (FOAM[2] - FACE[2]) * foam};
-            float size = (float) (1.5 + random.nextDouble() * (1.0 + 0.2 * h));
-            PuffParticle p = new PuffParticle(level, x, y, z, cos * drift, 0.02 + foam * random.nextDouble() * 0.12, sin * drift,
-                color, 0.75F + 0.15F * (1.0F - foam), size, size * 1.6F, life, StormSprites.cloud(random));
-            mc.particleEngine.add(overLand ? p : p.keepPace());
-        }
-    }
-
-    /** Where the last crest particle's wave was stopped: distance from the source, and its height there. */
-    private static final double[] obstacle = new double[2];
     private static final int[] tops = new int[128];
     private static final double MARCH_STEP = 4.0;
 
@@ -315,9 +246,9 @@ public final class ClientQuakes {
      * How high the wave stands, above sea level, {@code r} blocks out from its source along the
      * bearing (cos, sin): its height there, less what it has lost running over land on the way.
      * NaN if something higher than the wave stood in its way: its distance and the wave's height
-     * there go in {@link #obstacle}. Looks back toward the source until it reaches open sea.
+     * there go in {@code stop}. Looks back toward the source until it reaches open sea.
      */
-    private static double reach(ClientLevel level, Tsunami t, double cos, double sin, double r, int sea, double[] stop) {
+    public static double reach(ClientLevel level, Tsunami t, double cos, double sin, double r, int sea, double[] stop) {
         int n = 0;
         int open = 0;
         for (double s = r; s > MARCH_STEP && n < tops.length; s -= MARCH_STEP) {
@@ -344,40 +275,13 @@ public final class ClientQuakes {
         return t.heightAt(r) - Tsunami.INLAND_LOSS * land;
     }
 
-    /** How far on from {@code r} the wave runs before something higher stops it, up to 32 blocks. */
-    private static double clearAhead(ClientLevel level, Tsunami t, double cos, double sin, double r, int sea, double h) {
-        double land = 0.0;
-        for (double a = MARCH_STEP; a <= 32.0; a += MARCH_STEP) {
-            int top = surfaceAt(level, t.x + cos * (r + a), t.z + sin * (r + a));
-            if (top > sea) {
-                land += MARCH_STEP;
-            }
-            if (top > sea + h - Tsunami.INLAND_LOSS * land + 1.0) {
-                return a - 2.0;
-            }
-        }
-        return 32.0;
-    }
-
     /** Top of what the water can't run through here (the water surface at sea), or below sea level if not loaded. */
-    private static int surfaceAt(ClientLevel level, double x, double z) {
+    public static int surfaceAt(ClientLevel level, double x, double z) {
         int bx = (int) Math.floor(x);
         int bz = (int) Math.floor(z);
         if (!level.hasChunk(bx >> 4, bz >> 4)) {
             return Integer.MIN_VALUE;
         }
         return level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, bx, bz);
-    }
-
-    /** The wave smashing into what stopped it: white water thrown up its face. */
-    private static void spawnSpray(Minecraft mc, ClientLevel level, Tsunami t, double cos, double sin, int sea, RandomSource random) {
-        double at = obstacle[0] - 1.0 - random.nextDouble() * 2.0;
-        double h = obstacle[1];
-        double x = t.x + cos * at + (random.nextDouble() - 0.5) * 2.0;
-        double z = t.z + sin * at + (random.nextDouble() - 0.5) * 2.0;
-        double y = sea + h * (0.3 + 0.7 * random.nextDouble());
-        float size = (float) (1.5 + random.nextDouble() * (1.0 + 0.15 * h));
-        mc.particleEngine.add(new PuffParticle(level, x, y, z, -cos * 0.06, 0.12 + random.nextDouble() * (0.1 + 0.02 * h), -sin * 0.06,
-            FOAM, 0.8F, size, size * 2.2F, 25 + random.nextInt(25), StormSprites.cloud(random)));
     }
 }

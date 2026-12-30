@@ -3061,6 +3061,9 @@ public final class AutoTest {
             command(m, "storms clear");
             command(m, "time set 6000");
         }, null));
+        // A volcano woken under a floating island raises its own mountain from the ground beneath,
+        // rather than taking the island for a mountain to erupt from.
+        STEPS.add(new Step("storms_29k_volcano_island", 40, m -> onServer(m, AutoTest::volcanoUnderIsland), null));
         // ---- Meteors: a small one and a big one on open land, one at night, the crater, and one
         // into the sea.
         STEPS.add(new Step("storms_30a_meteor_site", 260, m -> {
@@ -5247,6 +5250,65 @@ public final class AutoTest {
         BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos(hazardSite.getX(), bottom, hazardSite.getZ());
         LOG.info("[autotest] the sinkhole: {} deep at its middle, {} blocks across along x, water at its bottom {}",
             hazardSite.getY() - bottom, across, level.getFluidState(p.below()).is(net.minecraft.tags.FluidTags.WATER));
+    }
+
+    private static void volcanoUnderIsland(ServerLevel level) {
+        dev.storms.server.VolcanoManager.get(level).clear();
+        BlockPos from = level.getServer().getPlayerList().getPlayers().get(0).blockPosition();
+        var found = level.findClosestBiome3d(b -> b.is(net.minecraft.world.level.biome.Biomes.PLAINS), from.offset(-900, 0, 0), 6400, 32, 64);
+        if (found == null) {
+            LOG.warn("[autotest] no plains for the island test");
+            return;
+        }
+        BlockPos p = found.getFirst();
+        for (int dx = -6; dx <= 6; dx++) {
+            for (int dz = -6; dz <= 6; dz++) {
+                level.getChunk((p.getX() >> 4) + dx, (p.getZ() >> 4) + dz);
+            }
+        }
+        int ground = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, p.getX(), p.getZ());
+        int islandY = ground + 45;
+        BlockPos.MutableBlockPos b = new BlockPos.MutableBlockPos();
+        // A floating island 40 across and 8 thick, open air beneath it, vines hanging down.
+        for (int dx = -20; dx <= 20; dx++) {
+            for (int dz = -20; dz <= 20; dz++) {
+                if (dx * dx + dz * dz > 400) {
+                    continue;
+                }
+                int thick = 8 - (int) Math.round(Math.sqrt(dx * dx + dz * dz) / 4.0);
+                for (int y = islandY - thick; y <= islandY; y++) {
+                    b.set(p.getX() + dx, y, p.getZ() + dz);
+                    level.setBlock(b, y == islandY ? Blocks.GRASS_BLOCK.defaultBlockState() : Blocks.STONE.defaultBlockState(), 2);
+                }
+                if ((dx + dz * 3) % 5 == 0) {
+                    for (int y = islandY - thick - 1; y > islandY - thick - 5; y--) {
+                        b.set(p.getX() + dx, y, p.getZ() + dz);
+                        level.setBlock(b, Blocks.VINE.defaultBlockState(), 2);
+                    }
+                }
+            }
+        }
+        var vm = dev.storms.server.VolcanoManager.get(level);
+        LOG.info("[autotest] island built: heightmap at its middle {}, at its edge {}, beyond it {}; the volcano's ground there {}, {}, {}; "
+                + "chunk loaded {}", level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, p.getX(), p.getZ()),
+            level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, p.getX() + 18, p.getZ()),
+            level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, p.getX() + 26, p.getZ()), vm.groundAt(p.getX(), p.getZ()),
+            vm.groundAt(p.getX() + 18, p.getZ()), vm.groundAt(p.getX() + 26, p.getZ()),
+            level.getChunkSource().getChunkNow((p.getX() + 26) >> 4, p.getZ() >> 4) != null);
+        var v = vm.start(p.getX() + 0.5, p.getZ() + 0.5);
+        if (v == null) {
+            LOG.info("[autotest] volcano under an island: none started");
+        } else {
+            int vx = (int) Math.floor(v.x);
+            int vz = (int) Math.floor(v.z);
+            LOG.info("[autotest] volcano under an island at y {} over ground at y {}: it {} at ({}, {}), {} blocks from the island's middle, "
+                    + "base y {}, summit y {}; heightmap there {}, block under it {}", islandY + 1, ground,
+                v.builds ? "raises its own mountain" : "erupts from a mountain", vx, vz, (int) Math.hypot(vx - p.getX(), vz - p.getZ()),
+                v.baseY, v.summitY, level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, vx, vz),
+                level.getBlockState(new BlockPos(vx, level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, vx, vz) - 1, vz)));
+        }
+        dev.storms.server.VolcanoManager.get(level).clear();
+        dev.storms.server.QuakeManager.get(level).clear();
     }
 
     private static double[] seaView(Minecraft m, double back, double up, double ahead, double lift) {

@@ -124,6 +124,11 @@ public final class VolcanoManager {
         return out;
     }
 
+    /** The top of the ground a volcano sees at a column: held up from below, under any trees. */
+    public int groundAt(int x, int z) {
+        return land.groundTop(x, z);
+    }
+
     /** Stops every eruption at once. What they built and laid stays. */
     public void clear() {
         sites.clear();
@@ -734,9 +739,24 @@ public final class VolcanoManager {
     private final class Land implements Volcano.Terrain {
         private final BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
 
-        /** The top of the ground (first air above it), under any trees and plants. */
+        /**
+         * The top of the ground (first air above it), under any trees and plants, and held up from
+         * below: under a floating island, or an overhang with open air beneath it, it's the ground
+         * beneath that. A cave inside a hill doesn't count: its air is closed in, so the hill stands.
+         */
         int groundTop(int x, int z) {
-            int y = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
+            int y = treeless(x, z, level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z));
+            for (int k = 0; k < 3; k++) {
+                int below = groundUnderGap(x, z, y);
+                if (below < 0) {
+                    break;
+                }
+                y = treeless(x, z, below);
+            }
+            return y;
+        }
+
+        private int treeless(int x, int z, int y) {
             int floor = level.getMinY();
             while (y > floor + 1) {
                 pos.set(x, y - 1, z);
@@ -748,6 +768,72 @@ public final class VolcanoManager {
                 }
             }
             return y;
+        }
+
+        /**
+         * If the solid at the top of a column stands over a gap of air that's open to the sky round
+         * about, the top of the ground under the gap; otherwise -1.
+         */
+        private int groundUnderGap(int x, int z, int top) {
+            int floor = Math.max(level.getMinY() + 2, level.getSeaLevel() - 24);
+            int solid = 0;
+            int run = 0;
+            for (int y = top - 1; y > floor; y--) {
+                pos.set(x, y, z);
+                if (open(pos)) {
+                    if (++run < 4) {
+                        continue;
+                    }
+                    if (!openAround(x, z, y + 1)) {
+                        // A cave: the ground above it is ground.
+                        return -1;
+                    }
+                    int g = y;
+                    while (g > floor) {
+                        pos.set(x, g - 1, z);
+                        if (!open(pos)) {
+                            break;
+                        }
+                        g--;
+                    }
+                    return g;
+                }
+                run = 0;
+                if (++solid > 48) {
+                    // Solid a long way down: real ground.
+                    return -1;
+                }
+            }
+            return -1;
+        }
+
+        /** Air, or something hanging in it you could pass through: vines, cobwebs, plants. */
+        private boolean open(BlockPos p) {
+            BlockState st = level.getBlockState(p);
+            return st.isAir() || st.getFluidState().isEmpty() && st.getCollisionShape(level, p).isEmpty();
+        }
+
+        /** Whether the air at a height runs clear sideways from a column to land lower than it. */
+        private boolean openAround(int x, int z, int y) {
+            BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
+            for (int d = 0; d < 8; d++) {
+                double a = d * Math.PI / 4.0;
+                for (int r = 1; r <= 32; r++) {
+                    int ax = x + (int) Math.round(Math.cos(a) * r);
+                    int az = z + (int) Math.round(Math.sin(a) * r);
+                    if (!LoadedChunks.has(level, ax >> 4, az >> 4)) {
+                        break;
+                    }
+                    p.set(ax, y, az);
+                    if (!open(p)) {
+                        break;
+                    }
+                    if (level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, ax, az) <= y) {
+                        return true;
+                    }
+                }
+            }
+            return false;
         }
 
         @Override

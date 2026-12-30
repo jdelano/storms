@@ -201,8 +201,10 @@ public final class VolcanoMesh {
                 double z = cz + nz * lateral;
                 vx[k] = x;
                 vz[k] = z;
-                vy[k] = envelope(level, x, z) + 0.06 + bulge * (1.0 - o * o * o * o);
-                vg[k] = top(level, (int) Math.floor(x), (int) Math.floor(z)) - 0.9;
+                // Never far above the ground the flow found: not up onto an island or overhang over it.
+                double ground = Math.min(envelope(level, x, z), Noise.lerp(t, f.ys[i], f.ys[j]) + 4.0);
+                vy[k] = ground + 0.06 + bulge * (1.0 - o * o * o * o);
+                vg[k] = Math.min(top(level, (int) Math.floor(x), (int) Math.floor(z)), ground) - 0.9;
                 vu[k] = (o + 1.0) * 0.5;
             }
             if (have) {

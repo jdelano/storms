@@ -1520,8 +1520,12 @@ public final class AutoTest {
             underArrived = false;
             onServer(m, AutoTest::buildUndergroundTest);
         }, m -> {
-            // How fast the player was still going, on their own client, when they reached the tunnel.
+            // How fast the player was still going, on their own client, when they reached the
+            // tunnel: stopped until then, so the flying test's speed doesn't carry them on.
             Vec3 start = playerUnderStart;
+            if (!underArrived) {
+                m.player.setDeltaMovement(Vec3.ZERO);
+            }
             if (start != null && !underArrived && m.player.position().distanceTo(start) < 1.5) {
                 underArrived = true;
                 LOG.info("[autotest] underground test: the player reached the tunnel on their own client going {} blocks a tick",
@@ -3526,6 +3530,15 @@ public final class AutoTest {
         cowOutside.snapTo(open.getX() + 0.5, open.getY(), open.getZ() + 0.5);
         cowInside.setPersistenceRequired();
         cowOutside.setPersistenceRequired();
+        // Keep the hut's chunks loaded until the check: the camera only gets there a tick later,
+        // and if the tornado has run on far from where it was, the cows would be unloaded first.
+        shelterChunks.clear();
+        for (BlockPos p : new BlockPos[]{hut, open}) {
+            ChunkPos c = ChunkPos.containing(p);
+            if (shelterChunks.add(c)) {
+                level.setChunkForced(c.x(), c.z(), true);
+            }
+        }
         level.addFreshEntity(cowInside);
         level.addFreshEntity(cowOutside);
         cowInsideStart = cowInside.position();
@@ -3561,7 +3574,18 @@ public final class AutoTest {
             Math.abs(cowInside.getX() - hut.getX() - 0.5) < 1.6 && Math.abs(cowInside.getZ() - hut.getZ() - 0.5) < 1.6
                 && cowInside.getY() < hut.getY() + 3,
             cowOutside.isAlive(), String.format("%.1f", cowOutside.position().distanceTo(cowOutsideStart)));
+        for (var cow : new net.minecraft.world.entity.LivingEntity[]{cowInside, cowOutside}) {
+            var source = cow.getLastDamageSource();
+            LOG.info("[autotest]   shelter cow: health {} removed {} ({}), last hurt by {}", String.format("%.1f", cow.getHealth()), cow.isRemoved(),
+                cow.getRemovalReason(), source == null ? "nothing" : source.getMsgId());
+        }
+        for (ChunkPos c : shelterChunks) {
+            level.setChunkForced(c.x(), c.z(), false);
+        }
+        shelterChunks.clear();
     }
+
+    private static final java.util.Set<ChunkPos> shelterChunks = new java.util.HashSet<>();
 
     /** What the weather renderer draws falling on a column: vanilla's choice unless the mod decides. */
     private static String drawnAt(Minecraft mc, BlockPos pos) {

@@ -192,9 +192,9 @@ public abstract class StormParticle extends SingleQuadParticle {
         float g = gCol;
         float b = bCol;
         if (glow > 0.0F) {
-            rCol = Math.min(1.0F, r * (1.0F + 2.2F * glow) + 0.22F * glow);
-            gCol = Math.min(1.0F, g * (1.0F + 2.3F * glow) + 0.24F * glow);
-            bCol = Math.min(1.0F, b * (1.0F + 2.6F * glow) + 0.3F * glow);
+            rCol = Math.min(1.0F, r * (1.0F + 1.5F * glow) + 0.07F * glow);
+            gCol = Math.min(1.0F, g * (1.0F + 1.6F * glow) + 0.08F * glow);
+            bCol = Math.min(1.0F, b * (1.0F + 1.9F * glow) + 0.11F * glow);
         }
         super.extract(state, camera, partialTick);
         alpha = saved;

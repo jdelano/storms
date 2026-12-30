@@ -107,6 +107,8 @@ public final class LocalWeather {
     private static final float DELUGE_VIEW = 40.0F;
     /** How far you can see in the thickest of a fire's smoke, in blocks. */
     private static final float SMOKE_VIEW = 28.0F;
+    /** How far you can see in the thickest of a volcano's ash, in blocks. */
+    private static final float ASH_VIEW = 36.0F;
     /** Brown-grey of a debris cloud seen from inside. */
     private static final float[] DUST_COLOR = {0.4F, 0.35F, 0.3F};
 
@@ -267,6 +269,8 @@ public final class LocalWeather {
         tickWhiteout(level, cam);
         dust += (nearestDust - dust) * 0.15;
         rumble += (nearestRumble - rumble) * 0.1;
+        // Minecraft's own clouds are hidden above a volcano's ash cloud, and a wildfire's smoke.
+        targetCloudFade = Math.max(targetCloudFade, Math.min(1.0, Math.max(ClientVolcanoes.gloom() * 1.5, ClientFires.haze())));
         cloudFade += (targetCloudFade - cloudFade) * 0.02;
 
         if (!ClientStormManager.storms().isEmpty()) {
@@ -469,6 +473,16 @@ public final class LocalWeather {
             fog.skyEnd = closeIn(fog.skyEnd, DELUGE_VIEW * 2.0F, d);
             fog.cloudEnd = closeIn(fog.cloudEnd, DELUGE_VIEW * 3.0F, d);
         }
+        double ashAir = ClientVolcanoes.haze();
+        if (ashAir >= 0.01) {
+            // Under a volcano's ash cloud: a gloom you can see only a few dozen blocks into.
+            float s = (float) ashAir;
+            FogData fog = event.getFogData();
+            event.setFarPlaneDistance(closeIn(event.getFarPlaneDistance(), ASH_VIEW, s));
+            event.setNearPlaneDistance(Math.min(event.getNearPlaneDistance(), Noise.lerpF(event.getNearPlaneDistance(), 0.0F, s)));
+            fog.skyEnd = closeIn(fog.skyEnd, ASH_VIEW * 2.0F, s);
+            fog.cloudEnd = closeIn(fog.cloudEnd, ASH_VIEW * 3.0F, s);
+        }
         double smoke = ClientFires.haze();
         if (smoke >= 0.01) {
             // Smoke: the land fades into a brown haze a few dozen blocks off, and the sky with it.
@@ -547,6 +561,16 @@ public final class LocalWeather {
             event.setRed(Noise.lerpF(event.getRed(), 0.58F * light, d));
             event.setGreen(Noise.lerpF(event.getGreen(), 0.62F * light, d));
             event.setBlue(Noise.lerpF(event.getBlue(), 0.68F * light, d));
+        }
+        double gloom = Math.max(ClientVolcanoes.gloom(), ClientVolcanoes.haze());
+        if (gloom >= 0.01) {
+            // Daylight through a volcano's ash: a dim, dirty grey-brown, near dark under the thick of it.
+            float brightest = Math.max(event.getRed(), Math.max(event.getGreen(), event.getBlue()));
+            float light = Math.min(0.6F, brightest * 0.55F + 0.03F) * (1.0F - 0.6F * (float) ClientVolcanoes.gloom());
+            float g = (float) Math.min(1.0, gloom * 1.3);
+            event.setRed(Noise.lerpF(event.getRed(), 0.5F * light, g));
+            event.setGreen(Noise.lerpF(event.getGreen(), 0.45F * light, g));
+            event.setBlue(Noise.lerpF(event.getBlue(), 0.4F * light, g));
         }
         double smoke = ClientFires.haze();
         if (smoke >= 0.01) {

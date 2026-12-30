@@ -106,6 +106,33 @@ public final class LightningFlashes {
         any = true;
     }
 
+    /**
+     * Lightning in a volcano's ash column: the grinding ash charges it, and short branching bolts
+     * flicker through the plume, with a sharp crackle of thunder.
+     */
+    public static void volcanic(double x, double y, double z, double length, RandomSource random) {
+        double seconds = ClientStormManager.clientTicks() / 20.0;
+        Flash f = new Flash();
+        f.x = x;
+        f.y = y;
+        f.z = z;
+        f.radius = 70.0;
+        f.strength = 1.1F;
+        f.seed = random.nextLong();
+        f.start = seconds;
+        f.length = 0.12 + random.nextDouble() * 0.3;
+        f.crawler = BoltShape.crawler(f.seed, length);
+        double yaw = random.nextDouble() * Math.PI * 2.0;
+        f.crawlerCos = Math.cos(yaw);
+        f.crawlerSin = Math.sin(yaw);
+        FLASHES.add(f);
+        any = true;
+        Vec3 cam = Minecraft.getInstance().gameRenderer.getMainCamera().position();
+        double d = Math.sqrt((x - cam.x) * (x - cam.x) + (y - cam.y) * (y - cam.y) + (z - cam.z) * (z - cam.z));
+        float volume = (float) Noise.clamp(1.0 - d / 600.0, 0.05, 0.6);
+        THUNDER.add(new Thunder(seconds + d / SOUND_SPEED, x, y, z, volume, (float) (0.9 + 0.3 * random.nextDouble())));
+    }
+
     /** Once a tick: start lightning inside the storms near the camera, and sound the thunder that's due. */
     public static void tick(Minecraft mc) {
         if (mc.level == null || mc.isPaused()) {

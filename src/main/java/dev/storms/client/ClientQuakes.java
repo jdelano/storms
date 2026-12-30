@@ -66,7 +66,9 @@ public final class ClientQuakes {
     public static double cameraShake() {
         Minecraft mc = Minecraft.getInstance();
         // The local player's quake resistance steadies the view.
-        return mc.player == null ? shake : shake * (1.0 - StormShelter.of(mc.player, ModAttributes.QUAKE_RESISTANCE));
+        // A volcano heaving up its mountain, or erupting, shakes the ground too.
+        double s = Math.max(shake, ClientVolcanoes.tremor() * 0.6);
+        return mc.player == null ? s : s * (1.0 - StormShelter.of(mc.player, ModAttributes.QUAKE_RESISTANCE));
     }
 
     public static void tick(Minecraft mc) {

@@ -57,3 +57,26 @@ float storms_fog(float spherical, float cylindrical) {
     float distant = linear_fog_value(cylindrical, FogRenderDistanceStart, FogRenderDistanceEnd * 4.0) * 0.55;
     return max(environmental, distant);
 }
+
+// Cellular noise: (distance to the nearest cell point, to the second nearest), for plates of
+// crust, cracked mud and the like. Cells a unit across.
+vec2 storms_cells(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    float d1 = 8.0;
+    float d2 = 8.0;
+    for (int y = -1; y <= 1; y++) {
+        for (int x = -1; x <= 1; x++) {
+            vec2 g = vec2(float(x), float(y));
+            vec2 o = vec2(storms_hash(vec3(i + g, 3.1)), storms_hash(vec3(i + g, 7.7)));
+            float d = length(g + o - f);
+            if (d < d1) {
+                d2 = d1;
+                d1 = d;
+            } else if (d < d2) {
+                d2 = d;
+            }
+        }
+    }
+    return vec2(d1, d2);
+}

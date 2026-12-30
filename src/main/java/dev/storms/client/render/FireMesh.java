@@ -173,7 +173,7 @@ public final class FireMesh {
      * as it climbs and bends over downwind ({@code bend}: how far, per block of height, at the
      * top).
      */
-    private void plume(MeshBuffer out, double x, double y, double z, double height, double baseWidth, double topWidth, double wx, double wz,
+    void plume(MeshBuffer out, double x, double y, double z, double height, double baseWidth, double topWidth, double wx, double wz,
                        double bend, int part, float burn, float pale, float opacity, long seed, double camX, double camY, double camZ) {
         for (int i = 0; i <= SEGMENTS; i++) {
             double s = (double) i / SEGMENTS;
@@ -230,7 +230,7 @@ public final class FireMesh {
     }
 
     /** A spreading deck of smoke and ash aloft: a big horizontal patch, billowing in the shader. */
-    private static void deck(MeshBuffer out, double x, double y, double z, double size, double turn, float pale, float opacity, long seed,
+    static void deck(MeshBuffer out, double x, double y, double z, double size, double turn, float pale, float opacity, long seed,
                              double camX, double camY, double camZ) {
         double c = Math.cos(turn) * size;
         double s = Math.sin(turn) * size;

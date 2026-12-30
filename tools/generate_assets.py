@@ -1495,6 +1495,33 @@ def fire_particles():
     particle_json("ash", [f"ash_{i}" for i in range(3)])
 
 
+def volcanic_ash():
+    """Fallen ash: fine grey grit, a little lumpy, flecked dark and light, in snow-like layers."""
+    size = 16
+    grain = fbm(size, octaves=4, base=4, seed=9101)
+    r = np.random.default_rng(9102)
+    tone = 0.47 + 0.12 * grain + 0.05 * r.random((size, size))
+    dark = r.random((size, size)) < 0.07
+    light = r.random((size, size)) < 0.05
+    tone = np.where(dark, tone * 0.62, np.where(light, tone * 1.25, tone))
+    rgb = np.dstack([tone, tone * 0.98, tone * 0.94])
+    save_rgba(os.path.join(BLOCK_TEX, "volcanic_ash.png"), rgb, np.ones((size, size)))
+    variants = {}
+    for n in range(1, 9):
+        if n == 8:
+            write_json(os.path.join(ASSETS, "models", "block", "volcanic_ash_block.json"),
+                       {"parent": "minecraft:block/cube_all", "textures": {"all": "storms:block/volcanic_ash"}})
+            variants["layers=8"] = {"model": "storms:block/volcanic_ash_block"}
+        else:
+            write_json(os.path.join(ASSETS, "models", "block", f"volcanic_ash_height{2 * n}.json"),
+                       {"parent": f"minecraft:block/snow_height{2 * n}",
+                        "textures": {"particle": "storms:block/volcanic_ash", "texture": "storms:block/volcanic_ash"}})
+            variants[f"layers={n}"] = {"model": f"storms:block/volcanic_ash_height{2 * n}"}
+    write_json(os.path.join(ASSETS, "blockstates", "volcanic_ash.json"), {"variants": variants})
+    write_json(os.path.join(ASSETS, "items", "volcanic_ash.json"),
+               {"model": {"type": "minecraft:model", "model": "storms:block/volcanic_ash_height2"}})
+
+
 def animation_mcmeta(path):
     with open(path + ".mcmeta", "w") as f:
         f.write('{\n  "animation": {\n    "frametime": 3,\n    "interpolate": true\n  }\n}\n')
@@ -1586,6 +1613,7 @@ def main():
     raindrops()
     charred_log()
     fire_particles()
+    volcanic_ash()
     print("assets generated")
 
 

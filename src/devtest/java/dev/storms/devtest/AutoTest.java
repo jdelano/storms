@@ -2996,6 +2996,64 @@ public final class AutoTest {
             command(m, "weather clear");
             StormsConfig.SERVER.firestormSpread.set(1.0);
         }, null));
+        // ---- A volcano: on flat land the ground shakes and a mountain heaves up with a caldera in
+        // its top; it erupts, a fountain of magma, bombs, an ash column and cloud; lava flows creep
+        // down its flanks setting the woods alight; a pyroclastic flow pours down a side.
+        STEPS.add(new Step("storms_29a_volcano_site", 300, m -> {
+            command(m, "storms clear");
+            command(m, "weather clear");
+            command(m, "time set 6000");
+            command(m, "gamerule advance_time false");
+            command(m, "gamemode spectator @a");
+            onServer(m, AutoTest::findVolcanoSite);
+        }, m -> volcanoView(m, 0.0)));
+        STEPS.add(new Step("storms_29b_volcano_rising", 960, m -> onServer(m, AutoTest::startVolcano), m -> {
+            if (stepTick == 300 || stepTick == 600 || stepTick == 959) {
+                logVolcano(m, "rising");
+            }
+            if (stepTick == 450) {
+                Screenshot.grab(m.gameDirectory, "storms_29b_volcano_rising_half.png", m.getMainRenderTarget(), 1,
+                    msg -> LOG.info("[autotest] {}", msg.getString()));
+            }
+            return volcanoView(m, 20.0);
+        }));
+        STEPS.add(new Step("storms_29c_volcano_awakening", 280, null, m -> volcanoView(m, 40.0)));
+        STEPS.add(new Step("storms_29d_volcano_erupting", 1000, null, m -> {
+            if (stepTick == 400 || stepTick == 999) {
+                logVolcano(m, "erupting");
+            }
+            if (stepTick == 400) {
+                Screenshot.grab(m.gameDirectory, "storms_29d_volcano_erupting_early.png", m.getMainRenderTarget(), 1,
+                    msg -> LOG.info("[autotest] {}", msg.getString()));
+            }
+            return volcanoView(m, 70.0);
+        }));
+        STEPS.add(new Step("storms_29e_lava_flow", 200, null, m -> {
+            if (stepTick == 199) {
+                logVolcano(m, "lava close up");
+            }
+            return lavaView(m);
+        }));
+        STEPS.add(new Step("storms_29f_lava_night", 160, m -> command(m, "time set 18000"), AutoTest::lavaView));
+        STEPS.add(new Step("storms_29g_volcano_night", 120, null, m -> volcanoView(m, 60.0)));
+        STEPS.add(new Step("storms_29h_pyroclastic", 160, m -> {
+            command(m, "time set 6000");
+            onServer(m, AutoTest::startPyroclastic);
+        }, m -> volcanoView(m, 15.0)));
+        STEPS.add(new Step("storms_29i_under_the_ash", 200, null, m -> {
+            if (stepTick == 199) {
+                LOG.info("[autotest] under the ash: haze {}, gloom {}, ash falling {}, tremor {}, {} particles",
+                    String.format("%.2f", dev.storms.client.ClientVolcanoes.haze()), String.format("%.2f", dev.storms.client.ClientVolcanoes.gloom()),
+                    String.format("%.2f", dev.storms.client.ClientVolcanoes.ashfall()), String.format("%.2f", dev.storms.client.ClientVolcanoes.tremor()),
+                    m.particleEngine.countParticles());
+            }
+            return ashView(m);
+        }));
+        STEPS.add(new Step("storms_29j_done", 10, m -> {
+            onServer(m, AutoTest::volcanoReport);
+            command(m, "storms clear");
+            command(m, "time set 6000");
+        }, null));
         if (System.getenv("STORMS_AUTOTEST_STORM_ONLY") != null) {
             STEPS.removeIf(st -> st.name().compareTo("storms_10") >= 0);
             LOG.info("[autotest] storm-only run: skipping the steps after the tornado");
@@ -4569,6 +4627,180 @@ public final class AutoTest {
             hotCow.getLastDamageSource() == null ? "nothing" : hotCow.getLastDamageSource().getMsgId());
         hotCow.discard();
         hotCow = null;
+    }
+
+    private static BlockPos volcanoSite;
+    private static BlockPos volcanoCam;
+    private static final List<net.minecraft.world.level.ChunkPos> VOLCANO_CHUNKS = new ArrayList<>();
+
+    /** Flat land with woods about, and the chunks around it held loaded for the mountain to rise in. */
+    private static void findVolcanoSite(ServerLevel level) {
+        BlockPos from = level.getServer().getPlayerList().getPlayers().get(0).blockPosition();
+        var found = level.findClosestBiome3d(b -> b.is(net.minecraft.world.level.biome.Biomes.PLAINS), from.offset(400, 0, 0), 6400, 32, 64);
+        if (found == null) {
+            LOG.warn("[autotest] no plains within 6400 blocks");
+            return;
+        }
+        BlockPos p = found.getFirst();
+        level.getChunk(p.getX() >> 4, p.getZ() >> 4);
+        volcanoSite = new BlockPos(p.getX(), level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, p.getX(), p.getZ()), p.getZ());
+        int cx = volcanoSite.getX() - 135;
+        int cz = volcanoSite.getZ() - 40;
+        level.getChunk(cx >> 4, cz >> 4);
+        volcanoCam = new BlockPos(cx, level.getHeight(Heightmap.Types.MOTION_BLOCKING, cx, cz), cz);
+        for (int dx = -9; dx <= 9; dx++) {
+            for (int dz = -9; dz <= 9; dz++) {
+                var c = new net.minecraft.world.level.ChunkPos((volcanoSite.getX() >> 4) + dx, (volcanoSite.getZ() >> 4) + dz);
+                level.setChunkForced(c.x(), c.z(), true);
+                VOLCANO_CHUNKS.add(c);
+            }
+        }
+        for (ServerPlayer sp : level.players()) {
+            sp.teleportTo(cx + 0.5, volcanoCam.getY() + 30, cz + 0.5);
+        }
+        LOG.info("[autotest] plains found at {} ({} blocks away), biome {}; camera at {}", volcanoSite, (int) Math.sqrt(from.distSqr(volcanoSite)),
+            level.getBiome(volcanoSite).unwrapKey().map(k -> k.identifier().toString()).orElse("?"), volcanoCam);
+    }
+
+    private static void startVolcano(ServerLevel level) {
+        if (volcanoSite == null) {
+            return;
+        }
+        int loaded = 0;
+        for (var c : VOLCANO_CHUNKS) {
+            if (level.getChunkSource().hasChunk(c.x(), c.z())) {
+                loaded++;
+            }
+        }
+        int id = run(level, String.format(java.util.Locale.ROOT, "storms volcano %d %d %d", volcanoSite.getX(), volcanoSite.getY(), volcanoSite.getZ()));
+        LOG.info("[autotest] {} of {} chunks loaded around the site; /storms volcano returned {}; volcanoes {}", loaded, VOLCANO_CHUNKS.size(),
+            id, dev.storms.server.VolcanoManager.get(level).volcanoes().size());
+    }
+
+    private static void logVolcano(Minecraft m, String when) {
+        IntegratedServer server = m.getSingleplayerServer();
+        server.execute(() -> {
+            ServerLevel level = server.overworld();
+            for (var v : dev.storms.server.VolcanoManager.get(level).volcanoes()) {
+                StringBuilder flows = new StringBuilder();
+                for (var f : v.flows) {
+                    flows.append(String.format(java.util.Locale.ROOT, " [%d/%d%s]", (int) f.front, f.count, f.reachedWater ? " sea" : ""));
+                }
+                int top = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, (int) Math.floor(v.x + v.calderaRadius + 3.0),
+                    (int) Math.floor(v.z));
+                var fires = dev.storms.server.FireManager.get(level).fires();
+                int burning = 0;
+                for (var f : fires) {
+                    burning += f.burning().size();
+                }
+                LOG.info("[autotest] volcano {}: phase {} {} ticks, growth {}, rim now at y {} (summit {}, base {}), eruption {}, column {}, "
+                        + "ash cloud {}, flows{}, pyroclastic {}, fires {} ({} cells burning)", when, v.phase, v.phaseTicks,
+                    String.format("%.2f", v.growth()), top, v.summitY, v.baseY, String.format("%.2f", v.eruption()), (int) v.columnHeight(),
+                    (int) v.ashCloudRadius(), flows, v.pyroclastic.size(), fires.size(), burning);
+            }
+        });
+        LOG.info("[autotest] volcano {} (client): {} volcanoes, {} quads of lava, {} of smoke and ash, tremor {}, haze {}", when,
+            dev.storms.client.ClientVolcanoes.volcanoes().size(), dev.storms.client.render.StormMeshes.lavaQuads(),
+            dev.storms.client.render.StormMeshes.fireQuads(), String.format("%.2f", dev.storms.client.ClientVolcanoes.tremor()),
+            String.format("%.2f", dev.storms.client.ClientVolcanoes.haze()));
+    }
+
+    private static double[] volcanoView(Minecraft m, double lift) {
+        if (volcanoSite == null || volcanoCam == null) {
+            return null;
+        }
+        return new double[]{volcanoCam.getX() + 0.5, volcanoCam.getY() + 30.0, volcanoCam.getZ() + 0.5, volcanoSite.getX() + 0.5,
+            volcanoSite.getY() + 30.0 + lift, volcanoSite.getZ() + 0.5};
+    }
+
+    /** Beside the front of the longest lava flow, looking at it. */
+    private static double[] lavaView(Minecraft m) {
+        var vs = dev.storms.client.ClientVolcanoes.volcanoes();
+        if (vs.isEmpty()) {
+            return volcanoView(m, 40.0);
+        }
+        var v = vs.get(0);
+        dev.storms.sim.Volcano.LavaFlow best = null;
+        for (var f : v.flows) {
+            if (best == null || f.front > best.front) {
+                best = f;
+            }
+        }
+        if (best == null || best.front < 4) {
+            return volcanoView(m, 40.0);
+        }
+        int i = (int) best.front;
+        int j = Math.max(0, i - 14);
+        double tx = best.xs[i] - best.xs[j];
+        double tz = best.zs[i] - best.zs[j];
+        double len = Math.max(1e-3, Math.hypot(tx, tz));
+        // Off to one side and ahead of the front, looking back up the flow.
+        double x = best.xs[i] + tx / len * 9.0 - tz / len * 10.0;
+        double z = best.zs[i] + tz / len * 9.0 + tx / len * 10.0;
+        double y = Math.max(ground(m, x, z), best.ys[i]) + 6.0;
+        return new double[]{x, y, z, best.xs[j], best.ys[j], best.zs[j]};
+    }
+
+    /** Down on the ground under the ash cloud, downwind of the volcano, looking back at it. */
+    private static double[] ashView(Minecraft m) {
+        var vs = dev.storms.client.ClientVolcanoes.volcanoes();
+        if (vs.isEmpty() || volcanoSite == null) {
+            return volcanoView(m, 40.0);
+        }
+        var v = vs.get(0);
+        double[] w = dev.storms.client.ClientVolcanoes.wind(0);
+        double ws = Math.max(0.1, Math.hypot(w[0], w[1]));
+        double x = v.x + w[0] / ws * 130.0;
+        double z = v.z + w[1] / ws * 130.0;
+        double y = ground(m, x, z) + 14.0;
+        return new double[]{x, y, z, v.x, v.summitY + 20.0, v.z};
+    }
+
+    /** A pyroclastic flow down the side facing the camera. */
+    private static void startPyroclastic(ServerLevel level) {
+        for (var v : dev.storms.server.VolcanoManager.get(level).volcanoes()) {
+            double a = volcanoCam == null ? 0.0 : Math.atan2(volcanoCam.getZ() - v.z, volcanoCam.getX() - v.x);
+            v.pyroclastic.add(new dev.storms.sim.Volcano.Pyroclastic(a + 0.5, v.age, 0.8, 150.0, 0.35));
+            LOG.info("[autotest] a pyroclastic flow sent down the side toward the camera");
+        }
+    }
+
+    /** What the volcano did to the land: rock laid, ash fallen, magma, woods burned. */
+    private static void volcanoReport(ServerLevel level) {
+        if (volcanoSite == null) {
+            return;
+        }
+        int magma = 0;
+        int rock = 0;
+        int ash = 0;
+        int charred = 0;
+        BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
+        for (int x = -150; x <= 150; x += 1) {
+            for (int z = -150; z <= 150; z += 1) {
+                int bx = volcanoSite.getX() + x;
+                int bz = volcanoSite.getZ() + z;
+                int top = level.getHeight(Heightmap.Types.MOTION_BLOCKING, bx, bz);
+                for (int y = top - 2; y <= top; y++) {
+                    p.set(bx, y, bz);
+                    var st = level.getBlockState(p);
+                    if (st.is(Blocks.MAGMA_BLOCK)) {
+                        magma++;
+                    } else if (st.is(Blocks.BLACKSTONE) || st.is(Blocks.BASALT)) {
+                        rock++;
+                    } else if (st.is(dev.storms.registry.ModBlocks.VOLCANIC_ASH.get())) {
+                        ash++;
+                    } else if (st.is(dev.storms.registry.ModBlocks.CHARRED_LOG.get())) {
+                        charred++;
+                    }
+                }
+            }
+        }
+        LOG.info("[autotest] the volcano left within 150 blocks: {} magma, {} blackstone and basalt, {} ash layers, {} charred logs",
+            magma, rock, ash, charred);
+        for (var c : VOLCANO_CHUNKS) {
+            level.setChunkForced(c.x(), c.z(), false);
+        }
+        VOLCANO_CHUNKS.clear();
     }
 
     private static double[] seaView(Minecraft m, double back, double up, double ahead, double lift) {

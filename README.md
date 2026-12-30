@@ -114,6 +114,51 @@ swirling dust cloud.
   less hard, and carries you along.
   - Flood water is real water. It is all remembered and drains away afterwards, so it never leaves
     new lakes behind.
+- **Firestorms.** Wildfires break out in hot, dry country (savanna, badlands and the like), now and
+  then elsewhere that's warm, and where a storm's lightning strikes dry ground out of the rain.
+  - A fire runs before the wind: fast downwind, slowly against it, and not at all across water,
+    sand, rock, bare ground or land it has already burned. Grass flashes over; in a wood the
+    crowns burn on long after the front has passed. In a strong wind, sparks carried ahead start
+    spot fires beyond the front.
+  - The flames are drawn by Storms' own shader, which needs no shader pack: broad sheets of fire
+    licking up in tongues, towering over the trees where the crowns burn, leaning before the wind
+    and glowing on the ground beneath them. A column of smoke boils up from each stretch of the
+    front and bends over downwind, lit orange from below.
+  - Sparks stream up off the flames and drift away on the wind, cooling from white-hot to red. Ash
+    drifts down in the smoke for a long way downwind, and under the plume a brown haze closes in.
+    The flames crackle and roar.
+  - It burns the land as it passes: grass to bare dirt, plants and leaves away, and tree trunks to
+    smouldering charred logs. Anyone caught in the flames is set alight.
+  - Rain puts it out: a storm's rain, a weather controller's, or the world's own. Where it was
+    doused, huge plumes of white-grey steam and smoke rise straight up for a hundred blocks and
+    more, spreading into a cloud of ash over the burn, and ash falls thick beneath.
+- **Volcanoes.** `/storms volcano` wakes one.
+  - Where there's no mountain to erupt from, it raises its own. The ground shakes as in a great
+    earthquake, and over 45 seconds a mountain heaves up out of the land, some 60 blocks high and
+    170 across, its middle first, carrying anyone on it up with it. Soil and grass ride up on its
+    lower slopes; higher up it's bare gravel, tuff and andesite, and black basalt and blackstone
+    near the top. At the end its summit caves in to a caldera floored with magma. Where there is a
+    mountain, it erupts from the top of it, blowing out a caldera there.
+  - It wakes, venting steam and ash, then erupts for four minutes. A fountain of magma plays over
+    the lava lake in the caldera, lava bombs fly out on their arcs trailing smoke and land all
+    around, and an ash column climbs nearly 300 blocks, lit by lightning inside it, spreading at
+    its top into a cloud of ash that drifts downwind over the land for hundreds of blocks. Under
+    it the day turns to a dim, dirty grey-brown gloom, you can see only a few dozen blocks, and
+    ash falls thick, settling over the land in layers of volcanic ash like snow that never melts.
+  - Lava flows break out on the flanks one after another and creep down the mountain, quickly on
+    the steep slopes and slowly on the flat, and on across the land. They're drawn by Storms' own
+    shader, not as Minecraft lava: a glowing, slowly oozing river of yellow and orange melt down
+    the middle, crusting over toward the edges as it cools, the black crust breaking into plates
+    that drift on the flow with the melt glowing in the cracks between them, and the edges a levee
+    of dark, cooled rock. The front bulges forward in lobes, its skin cracking open. They lay a
+    tongue of rock behind them, magma down the middle and blackstone and basalt at the edges, and
+    burn away the trees in their path; the woods beside them burst into a wildfire. Where a flow
+    reaches the sea it's quenched to obsidian and basalt in billows of steam.
+  - Now and then a pyroclastic flow, a boiling avalanche of searing ash and gas, pours down one
+    side of the mountain faster than anyone can run, setting alight everything it passes over,
+    and leaves ash behind it as its cloud lifts off the land.
+  - The eruption wanes, the flows stop and cool, and the ash cloud thins away. The mountain, its
+    caldera and the rock the lava laid stay.
 - **Effects.**
   - A tornado's funnel and debris cloud are 3D shapes drawn with Storms' own shaders, which need
     no shader pack. The funnel's cloud turns with the vortex and creeps up it in billows, bands
@@ -195,6 +240,19 @@ Twisted planks are ordinary planks with the storm's swirl in their grain. Build 
 them in any recipe that takes planks (sticks, crafting tables, chests and so on). They also burn as
 fuel. Twisted logs can be burned into charcoal. All three blocks burn like wood. A weather
 controller set to clear skies protects the wood in its chunk from being twisted.
+
+## Charred logs and volcanic ash
+
+A firestorm leaves the trunks of the trees it burned standing as **charred logs**: blackened wood
+cracked into blocks like charcoal. Fresh from the fire they smoulder, the cracks glowing red,
+orange and yellow and pulsing with the heat, giving off smoke, sparks and ash, and they're too hot
+to stand on: like magma, they burn whatever walks on them unless it sneaks. They cool in a few
+minutes, at once beside water and sooner in the rain, and are then safe. Charred logs drop
+themselves when broken with an axe, and craft into two charcoal. They don't burn again.
+
+**Volcanic ash** settles out of an eruption's cloud in layers, deepest near the volcano, like snow
+that never melts. Dig it with a shovel; each layer drops one ash, and ash places in layers as snow
+does.
 
 ## The Charged Enderman
 
@@ -393,11 +451,13 @@ water is no longer drawn over a tornado out at sea.
 | `/storms unpin <id>` | Releases a pinned storm, which carries on from where it is in its life. |
 | `/storms earthquake <magnitude> [x y z]` | An earthquake of magnitude 1.0 to 10.0. By default its epicentre is just in front of you, with the fault running across your view, so you can watch the ground split open without falling in. |
 | `/storms tsunami [height] [x y z]` | Sends a tsunami ashore from 400 blocks out to sea: 8 blocks high by default, up to 30. |
-| `/storms list` | Lists the storms, earthquakes and tsunamis in this dimension, and any flood water still to drain. |
+| `/storms firestorm [x y z]` | Sets the land alight, 40 blocks in front of you by default. It fails where there's nothing to burn. |
+| `/storms volcano [x y z]` | Wakes a volcano, 180 blocks in front of you by default. With no mountain near, it raises its own first. |
+| `/storms list` | Lists the storms, earthquakes, tsunamis, fires and volcanoes in this dimension, and any flood water still to drain. |
 | `/storms info` | Reports the nearest tornado's rating, peak wind, width, distance, motion, life stage, central pressure drop and number of suction vortices. |
 | `/storms wind` | Reports the wind speed where you stand, and which way storms are moving today. |
 | `/storms dissipate` | Makes every tornado rope out. |
-| `/storms clear` | Removes all storms, earthquakes and tsunamis immediately. Flood water drains away. |
+| `/storms clear` | Removes all storms, earthquakes, tsunamis, fires and volcanoes immediately. Flood water drains away; what was burned, built or laid stays. |
 
 The spawning, `unpin`, `dissipate` and `clear` subcommands need operator permission. Every command
 that starts a storm returns the new storm's ID, so `execute store result` can keep it for a later
@@ -513,6 +573,20 @@ Server settings live in `serverconfig/storms-server.toml` (per world). Client se
 - `aftershocks` turns aftershocks on or off.
 - `quakeBlocksPerTick` caps how many blocks an opening chasm removes each tick.
 
+**Firestorms**
+- `naturalFirestorms` turns natural wildfires on or off.
+- `firestormFrequency` is how often they break out (1 by default: about once in an hour or so of
+  play in a savanna).
+- `firestormSpread` is how fast fire spreads: 1 normally, up to 3 to race through the grass.
+- `firestormDamage` lets a fire burn the land. Off, its flames and smoke are only for show, though
+  they still set people alight.
+- `lightningFires` lets a storm's lightning start a wildfire on dry ground.
+
+**Volcanoes**
+- `volcanoDamage` lets a volcano reshape the land: raise its mountain, blow out its caldera, lay
+  lava rock, drop lava bombs and cover the land in ash. Off, its eruption is only for show, though
+  the lava still burns and still sets the woods alight.
+
 **Tsunamis and storm surge**
 - `tsunamis` and `tsunamiMinMagnitude` (6.5 by default) control which earthquakes make tsunamis.
 - `tsunamiDamage` lets a tsunami knock down what it floods.
@@ -621,6 +695,14 @@ described above.
   solid block on its landward side holds half as much again. Whether a block gives way is decided
   once for each depth the water reaches, so a wall that holds keeps holding. The current runs
   inland at up to 0.16·√d blocks a tick while the water rises and back out as it drains.
+- **Wildfires** spread on a grid of 4-block cells. Each second a burning cell sets each neighbour
+  alight with a chance of 0.22 × its heat × the dryness × e<sup>k(cos θ − 0.6)</sup>, where θ is
+  the angle between the way to the neighbour and the wind, and k = 0.3 + v/5 for a wind of v m/s
+  (at most 3.2). A cell burns for 9 to 50 seconds, longer the more of it is tree crowns.
+- **Volcanoes.** The mountain's flanks fall away as (1 − t)<sup>1.9</sup> from the rim to the
+  foot. Lava finds its way downhill by the slope around it, holding its course on the flat, and
+  creeps at 0.7 to 3 blocks a second by the steepness, slowing as it cools. Lava bombs leave the
+  vent at 26 to 54 m/s, 58 to 85° up, and fly on true ballistic arcs.
 - **Damage.** Each block's failure speed comes from:
   - indicators like those used in Enhanced Fujita surveys, for common materials;
   - its hardness and blast resistance, for everything else;
@@ -712,7 +794,14 @@ That runs an automated in-game check:
 14. It photographs the storms' look at the coast: the sea in a hurricane's wind, lightning the
     moment it strikes, lightning inside the cloud and crawling along its base, and raindrops on the
     screen after a while out in the rain, logging how much of each it drew.
-15. It logs the simulation state and the frame rate, then quits.
+15. It sets a forest alight and photographs the fire running through it by day and by night, and
+    from down in its smoke, logging how far it spread, the haze and the ash falling. It counts the
+    charred logs it left, photographs a pile of smouldering ones, and checks that a cow penned on
+    one is hurt. Then it rains on the fire and photographs the plumes as it goes out.
+16. On flat land it wakes a volcano and photographs the mountain rising, the eruption, a lava flow
+    close up by day and by night, a pyroclastic flow and the gloom under the ash cloud, logging
+    how far the mountain has risen, the lava flows, the fires they set and what was left behind.
+17. It logs the simulation state and the frame rate, then quits.
 
 Set `STORMS_AUTOTEST_QUICK=1` to skip the tornado photo shoot and test only the controller and the
 creatures. Set `STORMS_AUTOTEST_ONLY` to a comma-separated list of step name prefixes (such as

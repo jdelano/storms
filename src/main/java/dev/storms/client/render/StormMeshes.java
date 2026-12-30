@@ -38,6 +38,9 @@ public final class StormMeshes {
     private static final MeshBuffer FIRES = new MeshBuffer();
     private static final FireMesh FIRE = new FireMesh();
     private static int lastFireQuads;
+    private static final MeshBuffer LAVA = new MeshBuffer();
+    private static final VolcanoMesh VOLCANO = new VolcanoMesh();
+    private static int lastLavaQuads;
 
     private StormMeshes() {
     }
@@ -93,9 +96,23 @@ public final class StormMeshes {
         lastWaveQuads = WAVES.quads();
         draw(mc, WAVES, StormRenderPipelines.WAVE_DEPTH_TYPE, StormRenderPipelines.WAVE_TYPE, TsunamiMesh.BODY);
 
+        LAVA.clear();
+        if (!dev.storms.client.ClientVolcanoes.volcanoes().isEmpty()) {
+            VOLCANO.buildLava(LAVA, mc.level, cam.x, cam.y, cam.z, partial, Math.max(200.0, range));
+        }
+        lastLavaQuads = LAVA.quads();
+        if (!LAVA.isEmpty()) {
+            MultiBufferSource.BufferSource buffers = mc.renderBuffers().bufferSource();
+            LAVA.emit(buffers.getBuffer(StormRenderPipelines.LAVA_TYPE), -1, 0.0F);
+            buffers.endBatch(StormRenderPipelines.LAVA_TYPE);
+        }
+
         FIRES.clear();
         if (ClientFires.any()) {
             FIRE.build(FIRES, cam.x, cam.y, cam.z, partial, Math.max(160.0, range));
+        }
+        if (!dev.storms.client.ClientVolcanoes.volcanoes().isEmpty()) {
+            VOLCANO.buildAsh(FIRES, mc.level, cam.x, cam.y, cam.z, partial);
         }
         lastFireQuads = FIRES.quads();
         if (!FIRES.isEmpty()) {
@@ -103,6 +120,11 @@ public final class StormMeshes {
             FIRES.emit(buffers.getBuffer(StormRenderPipelines.FIRE_TYPE), -1, 0.003F);
             buffers.endBatch(StormRenderPipelines.FIRE_TYPE);
         }
+    }
+
+    /** How many quads of lava were drawn in the last frame. */
+    public static int lavaQuads() {
+        return lastLavaQuads;
     }
 
     /** How many quads of flame, smoke and steam were drawn in the last frame. */

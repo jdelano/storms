@@ -1,0 +1,167 @@
+{
+  "type": "minecraft:block",
+  "pools": [
+    {
+      "rolls": 1,
+      "entries": [
+        {
+          "type": "minecraft:alternatives",
+          "children": [
+            {
+              "type": "minecraft:item",
+              "name": "storms:volcanic_ash",
+              "conditions": [
+                {
+                  "condition": "minecraft:block_state_property",
+                  "block": "storms:volcanic_ash",
+                  "properties": {
+                    "layers": "1"
+                  }
+                }
+              ],
+              "functions": [
+                {
+                  "function": "minecraft:set_count",
+                  "count": 1
+                }
+              ]
+            },
+            {
+              "type": "minecraft:item",
+              "name": "storms:volcanic_ash",
+              "conditions": [
+                {
+                  "condition": "minecraft:block_state_property",
+                  "block": "storms:volcanic_ash",
+                  "properties": {
+                    "layers": "2"
+                  }
+                }
+              ],
+              "functions": [
+                {
+                  "function": "minecraft:set_count",
+                  "count": 2
+                }
+              ]
+            },
+            {
+              "type": "minecraft:item",
+              "name": "storms:volcanic_ash",
+              "conditions": [
+                {
+                  "condition": "minecraft:block_state_property",
+                  "block": "storms:volcanic_ash",
+                  "properties": {
+                    "layers": "3"
+                  }
+                }
+              ],
+              "functions": [
+                {
+                  "function": "minecraft:set_count",
+                  "count": 3
+                }
+              ]
+            },
+            {
+              "type": "minecraft:item",
+              "name": "storms:volcanic_ash",
+              "conditions": [
+                {
+                  "condition": "minecraft:block_state_property",
+                  "block": "storms:volcanic_ash",
+                  "properties": {
+                    "layers": "4"
+                  }
+                }
+              ],
+              "functions": [
+                {
+                  "function": "minecraft:set_count",
+                  "count": 4
+                }
+              ]
+            },
+            {
+              "type": "minecraft:item",
+              "name": "storms:volcanic_ash",
+              "conditions": [
+                {
+                  "condition": "minecraft:block_state_property",
+                  "block": "storms:volcanic_ash",
+                  "properties": {
+                    "layers": "5"
+                  }
+                }
+              ],
+              "functions": [
+                {
+                  "function": "minecraft:set_count",
+                  "count": 5
+                }
+              ]
+            },
+            {
+              "type": "minecraft:item",
+              "name": "storms:volcanic_ash",
+              "conditions": [
+                {
+                  "condition": "minecraft:block_state_property",
+                  "block": "storms:volcanic_ash",
+                  "properties": {
+                    "layers": "6"
+                  }
+                }
+              ],
+              "functions": [
+                {
+                  "function": "minecraft:set_count",
+                  "count": 6
+                }
+              ]
+            },
+            {
+              "type": "minecraft:item",
+              "name": "storms:volcanic_ash",
+              "conditions": [
+                {
+                  "condition": "minecraft:block_state_property",
+                  "block": "storms:volcanic_ash",
+                  "properties": {
+                    "layers": "7"
+                  }
+                }
+              ],
+              "functions": [
+                {
+                  "function": "minecraft:set_count",
+                  "count": 7
+                }
+              ]
+            },
+            {
+              "type": "minecraft:item",
+              "name": "storms:volcanic_ash",
+              "conditions": [
+                {
+                  "condition": "minecraft:block_state_property",
+                  "block": "storms:volcanic_ash",
+                  "properties": {
+                    "layers": "8"
+                  }
+                }
+              ],
+              "functions": [
+                {
+                  "function": "minecraft:set_count",
+                  "count": 8
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

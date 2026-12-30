@@ -20,6 +20,7 @@ public final class ModItems {
     public static final DeferredItem<BlockItem> SHAKEN_SAND = ITEMS.registerSimpleBlockItem(ModBlocks.SHAKEN_SAND);
     public static final DeferredItem<BlockItem> SHAKEN_RED_SAND = ITEMS.registerSimpleBlockItem(ModBlocks.SHAKEN_RED_SAND);
     public static final DeferredItem<BlockItem> CHARRED_LOG = ITEMS.registerSimpleBlockItem(ModBlocks.CHARRED_LOG);
+    public static final DeferredItem<BlockItem> VOLCANIC_ASH = ITEMS.registerSimpleBlockItem(ModBlocks.VOLCANIC_ASH);
 
     /** Ice from a storm's hail core. It melts if it is left lying on the ground. */
     public static final DeferredItem<HailstoneItem> HAILSTONE = ITEMS.registerItem("hailstone", HailstoneItem::new);

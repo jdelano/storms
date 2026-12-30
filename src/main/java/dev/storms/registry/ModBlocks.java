@@ -80,6 +80,12 @@ public final class ModBlocks {
             .emissiveRendering((state, level, pos) -> CharredLogBlock.smouldering(state))
             .isValidSpawn((state, level, pos, type) -> !CharredLogBlock.smouldering(state) || type.fireImmune()));
 
+    public static final DeferredBlock<dev.storms.block.VolcanicAshBlock> VOLCANIC_ASH = BLOCKS.registerBlock("volcanic_ash",
+        dev.storms.block.VolcanicAshBlock::new,
+        p -> p.mapColor(MapColor.COLOR_GRAY).replaceable().forceSolidOff().strength(0.2F).sound(SoundType.SAND)
+            .isViewBlocking((state, level, pos) -> state.getValue(net.minecraft.world.level.block.SnowLayerBlock.LAYERS) >= 8)
+            .pushReaction(net.minecraft.world.level.material.PushReaction.DESTROY));
+
     private ModBlocks() {
     }
 }

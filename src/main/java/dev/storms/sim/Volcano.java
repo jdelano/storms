@@ -132,11 +132,15 @@ public final class Volcano {
      * spreads out, and the caldera opens only at the end, as the summit caves in.
      */
     public double profileAt(double r, double angle, double g) {
+        return grow(profile(r, angle), r, g);
+    }
+
+    /** The height part-grown, {@code g} 0..1, where it will be {@code full} fully grown, at {@code r}. */
+    public double grow(double full, double r, double g) {
         if (g >= 1.0) {
-            return profile(r, angle);
+            return full;
         }
-        double local = Noise.smoothstep(0.0, 1.0, (g * 1.35 - 0.35 * r / baseRadius) / 1.0);
-        double full = profile(r, angle);
+        double local = Noise.smoothstep(0.0, 1.0, g * 1.35 - 0.35 * r / baseRadius);
         if (r < calderaRadius + 3.0) {
             // Until the summit caves in, it's a dome over where the caldera will be.
             double dome = height() * (1.0 - 0.12 * (r / (calderaRadius + 3.0)));
@@ -383,7 +387,7 @@ public final class Volcano {
                 zs[count] = pz;
                 ys[count] = here;
                 double along = (double) i / max;
-                widths[count] = (float) ((2.2 + 5.5 * Math.min(1.0, i / 70.0)) * (0.8 + 0.35 * Noise.smooth(seed + 2, i / 9.0)) * (1.0 + 0.4 * along));
+                widths[count] = (float) ((3.5 + 6.0 * Math.min(1.0, i / 50.0)) * (0.8 + 0.35 * Noise.smooth(seed + 2, i / 9.0)) * (1.0 + 0.4 * along));
                 count++;
                 if (terrain.water(bx, bz)) {
                     reachedWater = true;
@@ -404,8 +408,33 @@ public final class Volcano {
                 double tz = pz + nz / len;
                 double next = terrain.height((int) Math.floor(tx), (int) Math.floor(tz));
                 if (next > here + 1.5) {
-                    // Uphill ahead: it ponds and stops.
-                    break;
+                    // A bump ahead: it turns for the lowest way on, or ponds and stops if there's none.
+                    double bestH = Double.MAX_VALUE;
+                    double bx2 = 0.0;
+                    double bz2 = 0.0;
+                    for (int k = 0; k < 16; k++) {
+                        double a = k * Math.PI / 8.0;
+                        double cxk = Math.cos(a);
+                        double czk = Math.sin(a);
+                        if (cxk * dx + czk * dz < -0.2) {
+                            continue;
+                        }
+                        double h = terrain.height((int) Math.floor(px + cxk * 1.5), (int) Math.floor(pz + czk * 1.5));
+                        if (h < bestH) {
+                            bestH = h;
+                            bx2 = cxk;
+                            bz2 = czk;
+                        }
+                    }
+                    if (bestH > here + 1.5) {
+                        break;
+                    }
+                    nx = bx2;
+                    nz = bz2;
+                    len = 1.0;
+                    tx = px + nx;
+                    tz = pz + nz;
+                    next = terrain.height((int) Math.floor(tx), (int) Math.floor(tz));
                 }
                 flat = slope < 0.08 && next >= here - 0.1 ? flat + 1 : 0;
                 if (flat > 22) {
@@ -432,8 +461,9 @@ public final class Volcano {
 
         /** 0..1 how hot it still is at a point along it: hottest at the vent and the front. */
         public double heat(int point) {
+            // Fed from the vent, its channel stays molten all the way down; once it stops, it cools.
             double cooling = Math.max(0.0, 1.0 - stoppedFor / (double) COOL_TICKS);
-            return cooling * (0.6 + 0.4 * Math.exp(-(front - point) / 30.0));
+            return cooling * (0.82 + 0.18 * Math.exp(-(front - point) / 30.0));
         }
     }
 

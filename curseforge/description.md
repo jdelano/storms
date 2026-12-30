@@ -3,7 +3,8 @@
 Supercell thunderstorms roll in across the landscape and put down tornadoes that tear apart
 whatever is in their way. Hurricanes come ashore from the open sea, blizzards bury snowy places
 and sand storms sweep the desert. The ground isn't safe either: earthquakes up to magnitude 10
-split it open, and tsunamis flood the coast.
+split it open, and tsunamis flood the coast. Wildfires race through the grass and the woods, and
+volcanoes heave up whole mountains out of flat land and bury the country in lava and ash.
 
 A tornado's funnel, its winds and the damage it does all come from the same physical model, so
 what you see matches what it does: ropes stay thin, wedges are huge, and a weak tornado is a
@@ -13,7 +14,9 @@ Storms has its own graphics shaders, so it looks the part without a shader pack.
 solid, turning columns of cloud with a churning debris cloud at their foot. Lightning is a thin,
 branching, blinding channel that lights up the clouds. Storm winds whip the sea into whitecaps,
 a tsunami comes in as a curling wave that breaks into foam, and out in the rain, drops land on
-your screen and run down it like rain on a windshield.
+your screen and run down it like rain on a windshield. Fire burns in tall, licking sheets under
+boiling columns of smoke, and lava oozes down a volcano's flanks glowing yellow and orange in the
+middle under a crust of black plates, cooled dark at the edges.
 
 **Requirements:** NeoForge for Minecraft 26.1.2. Install the mod on the client **and** on the
 server. It needs no other mods. Storms show with shader packs (through Iris), drawn with fewer
@@ -84,6 +87,27 @@ particles there to keep the frame rate up, and with Improved Transparency.
   ground and at walls too strong for it. People and animals caught in it are swept inland.
 - **Flood water drains away** afterwards, so it never leaves new lakes behind.
 
+## Firestorms and volcanoes
+
+- **Wildfires** break out in hot, dry country and where dry lightning strikes, and run before the
+  wind: fast downwind, slowly against it, never across water or bare ground. The crowns of a wood
+  burn in flames taller than the trees. Sparks stream off the flames, ash drifts down in the smoke
+  for a long way downwind, and a brown haze closes in under the plume.
+- **What burns stays burned:** grass to bare dirt, plants and leaves away, trunks to smouldering
+  charred logs that glow and pulse in their cracks and burn your feet like magma until they cool.
+- **Rain puts a fire out** in huge plumes of white-grey steam and smoke, rising a hundred blocks
+  and more, spreading into a cloud of ash over the burn.
+- **Volcanoes.** On flat land the ground shakes like a great earthquake and a mountain 60 blocks
+  high heaves up out of it, its summit caving in to a caldera full of magma. Then it erupts: a
+  fountain of magma, lava bombs flying out on their arcs, an ash column nearly 300 blocks high
+  crackling with lightning, and a cloud of ash spreading over the land, turning the day to a grey
+  gloom and burying it in layers of volcanic ash.
+- **Lava flows** creep down the flanks and on across the land, a glowing, oozing river crusting
+  over with black plates as it cools, laying a tongue of rock behind them. The woods beside them
+  burst into a wildfire, and where one reaches the sea it's quenched in billows of steam.
+- **Pyroclastic flows,** boiling avalanches of searing ash, pour down the mountain's sides faster
+  than you can run.
+
 ## Blocks and items
 
 - **Weather radar.** Shows the storms around it the way a weather service does: rain and hail,
@@ -140,6 +164,8 @@ Operators can start anything on demand. `list`, `info` and `wind` are for everyo
 | `/storms hurricane [1..5]` | Starts a hurricane out at sea, heading for you. |
 | `/storms earthquake <magnitude>` | An earthquake just in front of you, its fault across your view. |
 | `/storms tsunami [height]` | Sends a tsunami ashore. |
+| `/storms firestorm` | Sets the land alight 40 blocks in front of you. |
+| `/storms volcano` | Wakes a volcano 180 blocks in front of you, raising a mountain if there's none. |
 | `/storms supercell <x y z> pinned <radius> [EF0..EF5]` (and `hurricane`, `rainstorm`, `blizzard`, `sandstorm`) | A pinned storm: it stays within that many blocks of where it was placed and never dies away. A pinned hurricane keeps its strength over land, and a pinned supercell given a lowest rating makes tornadoes of at least that rating one after another. |
 | `/storms unpin <id>` | Lets a pinned storm go on its way. |
 | `/storms list`, `info`, `wind` | What's around, the nearest tornado's details, the wind where you stand and which way storms are moving. |
@@ -152,8 +178,8 @@ called storm's place.
 ## Configuration
 
 Almost everything can be tuned or turned off, in game under **Mods → Storms → Config**: how
-often and how strong storms are, natural earthquakes and tsunamis, block damage from wind,
-shaking and floods, whether the wind pushes players (and players flying with another mod's
+often and how strong storms are, natural earthquakes, tsunamis and wildfires, block damage from
+wind, shaking, floods, fire and volcanoes, whether the wind pushes players (and players flying with another mod's
 flight), what the weather controller may call up, and particle detail for slower computers.
 Chests, furnaces, beds and signs are safe from tornadoes by default.
 

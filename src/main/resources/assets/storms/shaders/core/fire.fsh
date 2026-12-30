@@ -53,6 +53,22 @@ void main() {
         rgb = c * heat * 1.25 * opacity;
         alpha = heat * 0.3 * opacity + smoothstep(0.55, 1.0, uv.y) * heat * 0.25;
         rgb = mix(rgb, vec3(0.05, 0.03, 0.02) * alpha, smoothstep(0.7, 1.0, uv.y) * 0.6);
+    } else if (part == 5) {
+        // A billow of a pyroclastic flow: a boiling, cauliflower-headed puff of ash, lit from
+        // above, glowing red-hot low down where it's fresh.
+        vec2 p = uv - 0.5;
+        float r = length(p) * 2.0;
+        float n = storms_fbm(vec3(uv * 3.0 + seed, t * 0.35 + seed), 5);
+        float lumps = storms_fbm(vec3(uv * 7.0 - seed, t * 0.6), 3);
+        float shape = 1.0 - smoothstep(0.55, 1.0, r + (n - 0.5) * 0.6 + (lumps - 0.5) * 0.25);
+        if (shape < 0.01) {
+            discard;
+        }
+        float lit = 0.55 + 0.6 * clamp(0.5 - p.y + (n - 0.5) * 0.6, 0.0, 1.0);
+        vec3 ash = mix(vec3(0.24, 0.21, 0.19), vec3(0.5, 0.47, 0.44), vertexColor.g) * lit * light;
+        ash += vec3(0.9, 0.25, 0.03) * burn * smoothstep(0.1, 0.5, p.y + 0.3) * (0.5 + 0.5 * lumps);
+        alpha = shape * opacity;
+        rgb = ash * alpha;
     } else if (part == 4) {
         // The glow of the flames on the ground beneath them: light added, flickering.
         float d = length(uv - 0.5) * 2.0;
@@ -80,8 +96,8 @@ void main() {
         float edge = 1.0 - smoothstep(0.35, 1.0, across + (n - 0.5) * 0.5);
         float density = (steam ? smoothstep(0.2, 0.6, n) : smoothstep(0.32, 0.72, n)) * edge;
         density *= smoothstep(0.0, 0.12, uv.y) * (1.0 - smoothstep(steam ? 0.7 : 0.55, 1.0, uv.y));
-        vec3 low = steam ? vec3(0.78, 0.78, 0.79) : vec3(0.17, 0.14, 0.12);
-        vec3 high = steam ? vec3(0.5, 0.48, 0.47) : vec3(0.36, 0.34, 0.32);
+        vec3 low = steam ? vec3(0.78, 0.78, 0.79) : mix(vec3(0.17, 0.14, 0.12), vec3(0.27, 0.25, 0.24), vertexColor.g);
+        vec3 high = steam ? vec3(0.5, 0.48, 0.47) : mix(vec3(0.36, 0.34, 0.32), vec3(0.33, 0.31, 0.3), vertexColor.g);
         rgb = mix(low, high, smoothstep(0.1, 0.8, uv.y)) * (0.8 + 0.35 * n) * light;
         // Lit orange from the flames beneath.
         if (!steam) {

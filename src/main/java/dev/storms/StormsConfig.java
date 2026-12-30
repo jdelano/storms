@@ -85,6 +85,7 @@ public final class StormsConfig {
         public final ModConfigSpec.DoubleValue firestormSpread;
         public final ModConfigSpec.BooleanValue firestormDamage;
         public final ModConfigSpec.BooleanValue lightningFires;
+        public final ModConfigSpec.BooleanValue volcanoDamage;
         public final ModConfigSpec.BooleanValue naturalEarthquakes;
         public final ModConfigSpec.DoubleValue earthquakeFrequency;
         public final ModConfigSpec.DoubleValue maxNaturalMagnitude;
@@ -269,6 +270,13 @@ public final class StormsConfig {
                 .define("firestormDamage", true);
             lightningFires = b.comment("Whether a storm's lightning striking dry ground, out of the rain, can start a wildfire.")
                 .define("lightningFires", true);
+            b.pop();
+
+            b.comment("Volcanoes").push("volcanoes");
+            volcanoDamage = b.comment("Whether a volcano reshapes the land: raises its mountain where there's none, blows out a caldera, lays",
+                    "lava rock down its flanks, drops lava bombs and covers the land in ash. Off, its eruption is only for show (the lava",
+                    "still burns, and the flows and bombs still set the woods alight).")
+                .define("volcanoDamage", true);
             b.pop();
 
             b.comment("Earthquakes").push("earthquakes");

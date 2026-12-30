@@ -131,6 +131,23 @@ public final class StormRenderPipelines {
         .build();
     public static final RenderType FIRE_TYPE = meshType("storms_fire", FIRE, true);
 
+    /**
+     * A volcano's lava: mostly opaque, glowing by itself, writing depth so the smoke and steam
+     * drawn after it sit properly in front or behind.
+     */
+    public static final RenderPipeline LAVA = RenderPipeline.builder(RenderPipelines.MATRICES_FOG_SNIPPET)
+        .withLocation(Identifier.fromNamespaceAndPath(Storms.MODID, "pipeline/lava"))
+        .withVertexShader(Identifier.fromNamespaceAndPath(Storms.MODID, "core/lava"))
+        .withFragmentShader(Identifier.fromNamespaceAndPath(Storms.MODID, "core/lava"))
+        .withSampler("Sampler2")
+        .withVertexFormat(DefaultVertexFormat.ENTITY, VertexFormat.Mode.QUADS)
+        .withColorTargetState(new ColorTargetState(BlendFunction.TRANSLUCENT))
+        .withDepthStencilState(new DepthStencilState(CompareOp.LESS_THAN_OR_EQUAL, true))
+        .withCull(false)
+        .build();
+    public static final RenderType LAVA_TYPE = RenderType.create("storms_lava",
+        RenderSetup.builder(LAVA).useLightmap().bufferSize(1 << 18).createRenderSetup());
+
     private StormRenderPipelines() {
     }
 
@@ -177,5 +194,6 @@ public final class StormRenderPipelines {
         event.registerPipeline(SEA);
         event.registerPipeline(WAVE_DEPTH);
         event.registerPipeline(FIRE);
+        event.registerPipeline(LAVA);
     }
 }

@@ -102,6 +102,9 @@ public final class StormMeshes {
         if (!dev.storms.client.ClientHazards.sinkholes().isEmpty()) {
             HAZARD.buildCracks(LAVA, mc.level, cam.x, cam.y, cam.z);
         }
+        if (!dev.storms.client.ClientHazards.slides().isEmpty()) {
+            HAZARD.buildMasses(LAVA, mc.level, cam.x, cam.y, cam.z, partial);
+        }
         if (!dev.storms.client.ClientVolcanoes.volcanoes().isEmpty()) {
             VOLCANO.buildLava(LAVA, mc.level, cam.x, cam.y, cam.z, partial, Math.max(200.0, range));
             MultiBufferSource.BufferSource buffers = mc.renderBuffers().bufferSource();

@@ -39,7 +39,32 @@ void main() {
     float alpha = vertexColor.a;
     vec3 glow = vec3(0.0);
 
-    if (part == 4) {
+    if (part == 5) {
+        // A landslide's or avalanche's moving mass: rubble (or snow) churning and tumbling as it
+        // pours downhill. UV: across 0..1, along in blocks. Colour r: its speed, in 4ths of a block
+        // a tick; b: 1 for snow.
+        bool snow = vertexColor.b > 0.5;
+        float across = abs(uv.x - 0.5) * 2.0;
+        float run = speed * 4.0 * 20.0;
+        vec2 p = vec2(uv.x * 3.5, uv.y * 0.7 - t * run * 0.7);
+        float n = storms_fbm(vec3(p * 1.5, seed + t * 1.5), 4);
+        float churn = storms_fbm(vec3(p * 4.0, seed * 2.0 + t * 3.0), 3);
+        vec2 rocks = storms_cells(p * 2.2 + seed);
+        float rock = smoothstep(0.12, 0.05, rocks.x) * (snow ? 0.0 : 1.0);
+        vec3 c;
+        if (snow) {
+            c = mix(vec3(0.6, 0.66, 0.76), vec3(0.98, 0.99, 1.0), smoothstep(0.3, 0.75, n * 0.7 + churn * 0.5));
+        } else {
+            c = mix(vec3(0.2, 0.15, 0.1), vec3(0.5, 0.42, 0.32), smoothstep(0.25, 0.8, n * 0.7 + churn * 0.4));
+            c = mix(c, vec3(0.45, 0.44, 0.42) * (0.7 + 0.4 * churn), rock);
+        }
+        float edge = across + (n - 0.5) * 0.45;
+        alpha *= 1.0 - smoothstep(0.7, 1.0, edge);
+        if (alpha < 0.04) {
+            discard;
+        }
+        rgb = c * light;
+    } else if (part == 4) {
         // Cracks opening in the ground over a sinkhole: dark, jagged and branching, spreading out
         // from the middle. UV: blocks from the middle. Colour r: how far they reach, in 32nds.
         vec2 p = uv;

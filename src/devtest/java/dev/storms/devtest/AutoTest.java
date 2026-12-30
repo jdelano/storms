@@ -5219,16 +5219,18 @@ public final class AutoTest {
             return siteView(m, 0.0, 20.0);
         }
         var s = slides.get(0);
-        int mid = s.count / 2;
-        int a = Math.max(0, mid - 10);
-        int b = Math.min(s.count - 1, mid + 10);
+        // From the side of the upper part of its path, watching the front as it comes down.
+        int mid = Math.min(s.count - 1, Math.max(8, s.count / 4));
+        int a = Math.max(0, mid - 8);
+        int b = Math.min(s.count - 1, mid + 8);
         double tx = s.xs[b] - s.xs[a];
         double tz = s.zs[b] - s.zs[a];
         double len = Math.max(1e-3, Math.hypot(tx, tz));
-        double x = s.xs[mid] - tz / len * 55.0;
-        double z = s.zs[mid] + tx / len * 55.0;
-        double y = Math.max(m.level.getHeight(Heightmap.Types.MOTION_BLOCKING, (int) Math.floor(x), (int) Math.floor(z)), s.ys[mid]) + 18.0;
-        return new double[]{x, y, z, s.xs[mid], s.ys[mid], s.zs[mid]};
+        double x = s.xs[mid] - tz / len * 45.0;
+        double z = s.zs[mid] + tx / len * 45.0;
+        double y = Math.max(m.level.getHeight(Heightmap.Types.MOTION_BLOCKING, (int) Math.floor(x), (int) Math.floor(z)), s.ys[mid]) + 14.0;
+        int f = Math.min(s.count - 1, (int) s.front);
+        return new double[]{x, y, z, s.xs[f], s.ys[f], s.zs[f]};
     }
 
     private static void sinkholeReport(ServerLevel level) {

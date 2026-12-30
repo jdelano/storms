@@ -139,9 +139,8 @@ public final class HazardManager {
         level.getChunk(bx >> 4, bz >> 4);
         int top = level.getHeight(Heightmap.Types.MOTION_BLOCKING, bx, bz);
         pos.set(bx, top - 1, bz);
-        // At sea: deep water, or an ocean, even under sea ice.
-        boolean ocean = level.getFluidState(pos).is(FluidTags.WATER) && waterDepth(bx, top - 1, bz) >= 4
-            || level.getBiome(pos).is(BiomeTags.IS_OCEAN) && groundTop(bx, bz) < level.getSeaLevel() - 3;
+        // At sea: deep water, even under sea ice.
+        boolean ocean = waterDepth(bx, top - 1, bz) >= 4;
         int y = ocean ? top : groundTop(bx, bz);
         Meteor m = new Meteor(nextId++, random.nextLong(), size, x, y, z, bearing, elevation);
         m.ocean = ocean;
@@ -157,10 +156,7 @@ public final class HazardManager {
      */
     public @Nullable Slide slide(Slide.Kind kind, double x, double z) {
         double need = kind == Slide.Kind.AVALANCHE ? 0.55 : 0.7;
-        int best = Integer.MIN_VALUE;
-        int sx = 0;
-        int sz = 0;
-        double bestScore = 0.0;
+        List<double[]> candidates = new ArrayList<>();
         for (int dx = -56; dx <= 56; dx += 2) {
             for (int dz = -56; dz <= 56; dz += 2) {
                 if (dx * dx + dz * dz > 56 * 56) {
@@ -172,68 +168,64 @@ public final class HazardManager {
                     continue;
                 }
                 int h = groundTop(bx, bz);
-                double steep = 0.0;
-                for (int k = 0; k < 4; k++) {
-                    int ox = k == 0 ? 3 : k == 1 ? -3 : 0;
-                    int oz = k == 2 ? 3 : k == 3 ? -3 : 0;
-                    steep = Math.max(steep, (h - groundTop(bx + ox, bz + oz)) / 3.0);
-                }
+                double steep = steepness(bx, h, bz);
                 if (steep < need || kind == Slide.Kind.AVALANCHE && !snowy(bx, h, bz)) {
                     continue;
                 }
                 // Higher up and steeper is better: more to come down, further to go.
-                double score = steep * 10.0 + h * 0.2 - Math.hypot(dx, dz) * 0.05;
-                if (score > bestScore) {
-                    bestScore = score;
-                    best = h;
-                    sx = bx;
-                    sz = bz;
-                }
+                candidates.add(new double[]{steep * 10.0 + h * 0.2 - Math.hypot(dx, dz) * 0.05, bx, bz});
             }
         }
-        if (best == Integer.MIN_VALUE) {
-            return null;
-        }
-        // Up to the top of the slope, where it breaks away.
-        for (int k = 0; k < 10; k++) {
-            int bestH = groundTop(sx, sz);
-            int nx = sx;
-            int nz = sz;
-            for (int d = 0; d < 8; d++) {
-                double a = d * Math.PI / 4.0;
-                int ax = sx + (int) Math.round(Math.cos(a) * 2.0);
-                int az = sz + (int) Math.round(Math.sin(a) * 2.0);
-                int h = groundTop(ax, az);
-                // Only up the slope itself: not onto the flat above it.
-                double steepThere = 0.0;
-                for (int q = 0; q < 4; q++) {
-                    int ox = q == 0 ? 3 : q == 1 ? -3 : 0;
-                    int oz = q == 2 ? 3 : q == 3 ? -3 : 0;
-                    steepThere = Math.max(steepThere, (h - groundTop(ax + ox, az + oz)) / 3.0);
+        candidates.sort((p, q) -> Double.compare(q[0], p[0]));
+        // The best few, until one makes a proper run: a slope can end in a hollow.
+        for (int c = 0; c < Math.min(8, candidates.size()); c++) {
+            int sx = (int) candidates.get(c)[1];
+            int sz = (int) candidates.get(c)[2];
+            // Up to the top of the slope, where it breaks away (but not onto the flat above it).
+            for (int k = 0; k < 10; k++) {
+                int here = groundTop(sx, sz);
+                int bestH = here;
+                int nx = sx;
+                int nz = sz;
+                for (int d = 0; d < 8; d++) {
+                    double a2 = d * Math.PI / 4.0;
+                    int ax = sx + (int) Math.round(Math.cos(a2) * 2.0);
+                    int az = sz + (int) Math.round(Math.sin(a2) * 2.0);
+                    int h = groundTop(ax, az);
+                    if (h > bestH && h - here <= 6 && steepness(ax, h, az) >= need * 0.8 && (kind != Slide.Kind.AVALANCHE || snowy(ax, h, az))) {
+                        bestH = h;
+                        nx = ax;
+                        nz = az;
+                    }
                 }
-                if (h > bestH && h - groundTop(sx, sz) <= 6 && steepThere >= need * 0.8
-                    && (kind != Slide.Kind.AVALANCHE || snowy(ax, h, az))) {
-                    bestH = h;
-                    nx = ax;
-                    nz = az;
+                if (nx == sx && nz == sz) {
+                    break;
                 }
+                sx = nx;
+                sz = nz;
             }
-            if (nx == sx && nz == sz) {
-                break;
+            double width = kind == Slide.Kind.AVALANCHE ? 12.0 + random.nextDouble() * 12.0 : 7.0 + random.nextDouble() * 6.0;
+            Slide s = new Slide(nextId++, random.nextLong(), kind, width);
+            s.trace(sx + 0.5, sz + 0.5, land);
+            if (s.count >= 12) {
+                slides.add(s);
+                slideWork.add(new SlideWork(s));
+                sync();
+                return s;
             }
-            sx = nx;
-            sz = nz;
         }
-        double width = kind == Slide.Kind.AVALANCHE ? 12.0 + random.nextDouble() * 12.0 : 7.0 + random.nextDouble() * 6.0;
-        Slide s = new Slide(nextId++, random.nextLong(), kind, width);
-        s.trace(sx + 0.5, sz + 0.5, land);
-        if (s.count < 8) {
-            return null;
+        return null;
+    }
+
+    /** How steep the ground falls away from a column, the steepest way: drop per block over three. */
+    private double steepness(int x, int h, int z) {
+        double steep = 0.0;
+        for (int k = 0; k < 4; k++) {
+            int ox = k == 0 ? 3 : k == 1 ? -3 : 0;
+            int oz = k == 2 ? 3 : k == 3 ? -3 : 0;
+            steep = Math.max(steep, (h - groundTop(x + ox, z + oz)) / 3.0);
         }
-        slides.add(s);
-        slideWork.add(new SlideWork(s));
-        sync();
-        return s;
+        return steep;
     }
 
     /** Opens a sinkhole of a given radius at a spot. */
@@ -1009,12 +1001,14 @@ public final class HazardManager {
         return y;
     }
 
+    /** How deep the water is from a block down, counting sea ice on top of it. */
     private int waterDepth(int x, int y, int z) {
         int d = 0;
         BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
         while (d < 12) {
             p.set(x, y - d, z);
-            if (!level.getFluidState(p).is(FluidTags.WATER)) {
+            BlockState st = level.getBlockState(p);
+            if (!level.getFluidState(p).is(FluidTags.WATER) && !st.is(BlockTags.ICE)) {
                 break;
             }
             d++;

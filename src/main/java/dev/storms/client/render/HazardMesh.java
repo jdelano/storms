@@ -21,6 +21,16 @@ public final class HazardMesh {
     public static final int TRAIL = 8;
     /** The cracks in the ground over a sinkhole, in the lava pipeline. */
     public static final int CRACKS = 4;
+    /** A landslide's or avalanche's moving mass, in the lava pipeline. */
+    public static final int MASS = 5;
+    private static final int MASS_ACROSS = 7;
+    private final Drape drape = new Drape();
+    private final double[] mx = new double[MASS_ACROSS];
+    private final double[] my = new double[MASS_ACROSS];
+    private final double[] mz = new double[MASS_ACROSS];
+    private final double[] qx = new double[MASS_ACROSS];
+    private final double[] qy = new double[MASS_ACROSS];
+    private final double[] qz = new double[MASS_ACROSS];
     private static final int SMOKE_POINTS = 40;
 
     private final FireMesh smoke = new FireMesh();
@@ -40,6 +50,70 @@ public final class HazardMesh {
         }
         for (Sinkhole h : ClientHazards.sinkholes()) {
             holeDust(out, h, camX, camY, camZ, partial);
+        }
+    }
+
+    /**
+     * The moving mass of each landslide and avalanche, in the lava pipeline: a churning surface of
+     * rubble or snow, thick and lumpy, riding down the slope over its last stretch of path.
+     */
+    void buildMasses(MeshBuffer out, ClientLevel level, double camX, double camY, double camZ, double partial) {
+        drape.clear();
+        for (Slide s : ClientHazards.slides()) {
+            if (!s.moving() && s.stoppedFor > 20) {
+                continue;
+            }
+            boolean snow = s.kind == Slide.Kind.AVALANCHE;
+            double front = Math.min(s.count - 1, s.front + s.frontSpeed() * partial);
+            double length = snow ? 30.0 : 18.0;
+            double start = Math.max(0.0, front - length);
+            float fade = s.moving() ? 1.0F : (float) Math.max(0.0, 1.0 - s.stoppedFor / 20.0);
+            float speed = (float) Math.min(1.0, s.frontSpeed() / 4.0);
+            float seed = (float) (Math.floorMod(s.seed, 900L) / 10.0);
+            boolean have = false;
+            double prevAlong = 0.0;
+            float prevA = 0.0F;
+            for (double along = start; along <= front + 1e-6; along += 0.5) {
+                int i = Math.min(s.count - 1, (int) along);
+                int j = Math.min(s.count - 1, i + 1);
+                double f = along - i;
+                double cx = Noise.lerp(f, s.xs[i], s.xs[j]);
+                double cz = Noise.lerp(f, s.zs[i], s.zs[j]);
+                double tx = s.xs[j] - s.xs[Math.max(0, i - 1)];
+                double tz = s.zs[j] - s.zs[Math.max(0, i - 1)];
+                double tl = Math.max(1e-3, Math.hypot(tx, tz));
+                double nx = -tz / tl;
+                double nz = tx / tl;
+                double head = (along - start) / Math.max(1.0, front - start);
+                double width = s.widths[i] * (0.55 + 0.45 * Math.sqrt(Math.min(1.0, (front - along) / 3.0 + 0.2)));
+                double thick = (snow ? 1.2 : 0.9) * (0.4 + 0.8 * head) * Math.min(1.0, (front - along) / 2.0 + 0.3);
+                float a = (float) (fade * Math.min(1.0, head * 4.0));
+                for (int k = 0; k < MASS_ACROSS; k++) {
+                    double o = (double) k / (MASS_ACROSS - 1) * 2.0 - 1.0;
+                    double x = cx + nx * o * width * 0.5;
+                    double z = cz + nz * o * width * 0.5;
+                    mx[k] = x;
+                    mz[k] = z;
+                    my[k] = drape.height(level, x, z) + 0.05 + thick * (1.0 - o * o) * (0.75 + 0.5 * Noise.smooth2(s.seed, x / 2.0, z / 2.0));
+                }
+                if (have) {
+                    for (int k = 0; k < MASS_ACROSS - 1; k++) {
+                        float u0 = (float) k / (MASS_ACROSS - 1);
+                        float u1 = (float) (k + 1) / (MASS_ACROSS - 1);
+                        out.vertex(qx[k] - camX, qy[k] - camY, qz[k] - camZ, u0, prevAlong + seed, speed, 0, snow ? 1 : 0, prevA, 0, 1, 0, MASS, seed);
+                        out.vertex(qx[k + 1] - camX, qy[k + 1] - camY, qz[k + 1] - camZ, u1, prevAlong + seed, speed, 0, snow ? 1 : 0, prevA, 0, 1, 0,
+                            MASS, seed);
+                        out.vertex(mx[k + 1] - camX, my[k + 1] - camY, mz[k + 1] - camZ, u1, along + seed, speed, 0, snow ? 1 : 0, a, 0, 1, 0, MASS, seed);
+                        out.vertex(mx[k] - camX, my[k] - camY, mz[k] - camZ, u0, along + seed, speed, 0, snow ? 1 : 0, a, 0, 1, 0, MASS, seed);
+                    }
+                }
+                System.arraycopy(mx, 0, qx, 0, MASS_ACROSS);
+                System.arraycopy(my, 0, qy, 0, MASS_ACROSS);
+                System.arraycopy(mz, 0, qz, 0, MASS_ACROSS);
+                prevAlong = along;
+                prevA = a;
+                have = true;
+            }
         }
     }
 

@@ -67,6 +67,11 @@ public final class MeshBuffer {
      * part, and leaving out quads that are wholly transparent.
      */
     public void emit(VertexConsumer out, int onlyPart, float minAlpha) {
+        emit(out, onlyPart, minAlpha, 0.0, 0.0, 0.0);
+    }
+
+    /** As {@link #emit(VertexConsumer, int, float)}, moving every vertex by an offset. */
+    public void emit(VertexConsumer out, int onlyPart, float minAlpha, double dx, double dy, double dz) {
         for (int q = 0; q < vertices; q += 4) {
             int base = q * STRIDE;
             if (onlyPart >= 0 && (int) data[base + 12] != onlyPart) {
@@ -79,7 +84,7 @@ public final class MeshBuffer {
             }
             for (int k = 0; k < 4; k++) {
                 int i = base + k * STRIDE;
-                out.addVertex(data[i], data[i + 1], data[i + 2])
+                out.addVertex((float) (data[i] + dx), (float) (data[i + 1] + dy), (float) (data[i + 2] + dz))
                     .setColor(clamp(data[i + 5]), clamp(data[i + 6]), clamp(data[i + 7]), clamp(data[i + 8]))
                     .setUv(data[i + 3], data[i + 4])
                     .setUv1((int) data[i + 12], (int) Math.min(32767, Math.round(data[i + 13] * 8.0F)))

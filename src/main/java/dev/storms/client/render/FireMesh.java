@@ -19,6 +19,9 @@ public final class FireMesh {
     public static final int STEAM = 2;
     public static final int ASH_CLOUD = 3;
     public static final int GLOW = 4;
+    public static final int BILLOW = 5;
+    /** The fire's light in the smoke over it. */
+    public static final int HAZE = 6;
     /** Smoke columns rise from patches of the front this many cells across. */
     private static final int PLUME_CELLS = 4;
     private static final int SEGMENTS = 9;
@@ -71,6 +74,10 @@ public final class FireMesh {
                 }
                 double power = Math.min(1.0, w / 5.0);
                 long seed = e.getKey();
+                // The glow of this stretch of the front in the smoke over it.
+                double hs = 22.0 + 30.0 * power;
+                sprite(out, x, p[2] / w + hs * 0.32, z, hs, (float) (0.5 + 0.5 * power), 0.0F, 0.0F, 0.85F, HAZE,
+                    (float) Math.floorMod(seed * 31L, 900L) / 10.0F, camX, camY, camZ);
                 double height = 26.0 + 40.0 * power;
                 plume(out, x, p[2] / w + 1.0, z, height, 4.0 + 3.0 * power, 18.0 + 22.0 * power, wx, wz,
                     0.45 + Math.min(1.6, ws / 7.0), SMOKE, (float) power, 0.0F, 0.9F, seed, camX, camY, camZ);
@@ -94,6 +101,16 @@ public final class FireMesh {
                     STEAM, (float) power, 0.0F, 0.97F, seed, camX, camY, camZ);
                 plume(out, x - wz * 6.0, p[2] / w, z + wx * 6.0, height * 0.7, 7.0 + 4.0 * power, 30.0 + 40.0 * power, wx, wz,
                     0.3 + Math.min(0.8, ws / 14.0), SMOKE, (float) power * 0.3F, 0.0F, 0.9F, seed * 17 + 3, camX, camY, camZ);
+            }
+            if (burnSum > 6.0) {
+                // The whole fire lighting up the pall of smoke over it, seen from afar.
+                double gx = sx / Math.max(1e-3, burnSum + smokeSum);
+                double gz = sz / Math.max(1e-3, burnSum + smokeSum);
+                double gy = sy / Math.max(1e-3, burnSum + smokeSum);
+                double extent = Math.sqrt(f.cells().size()) * Wildfire.CELL;
+                double size = 50.0 + extent * 1.6;
+                sprite(out, gx + wx * extent * 0.2, gy + size * 0.28, gz + wz * extent * 0.2, size, (float) Math.min(1.0, burnSum / 60.0),
+                    0.0F, 0.0F, 0.9F, HAZE, (float) (f.id() * 7 % 90), camX, camY, camZ);
             }
             double total = burnSum + smokeSum * 2.0;
             if (total > 12.0) {
@@ -123,26 +140,34 @@ public final class FireMesh {
         p[3] += weight;
     }
 
-    /** Sheets of flame over a burning cell, facing the camera, leaning downwind, and the glow beneath. */
+    /**
+     * Flames over a burning cell: many single flames facing the camera, of different heights,
+     * leaning downwind, low ones in the grass and tall ones up in burning crowns, and the glow
+     * beneath them.
+     */
     private void flames(MeshBuffer out, FireSyncPayload.Cell c, double x, double z, double dist, double camX, double camY, double camZ,
                         double wx, double wz, double ws, float grown) {
-        int sheets = dist < 56.0 ? 3 : dist < 120.0 ? 2 : 1;
+        int count = dist < 48.0 ? 7 : dist < 110.0 ? 4 : 2;
         long h = hash(c.cx(), c.cz());
         float heat = c.heat() * grown;
         // Grass flames stand a couple of blocks high; burning crowns tower over the trees.
-        double tall = (2.6 + 14.0 * c.crown()) * (0.4 + 0.6 * heat);
+        double grass = 1.6 + 1.8 * heat;
+        double crownTall = (6.0 + 9.0 * c.crown()) * (0.4 + 0.6 * heat);
         double lean = Math.min(0.85, ws / 12.0);
-        for (int i = 0; i < sheets; i++) {
+        for (int i = 0; i < count; i++) {
             long hi = h * 6364136223846793005L + i * 1442695040888963407L;
             double ox = ((hi >>> 8) & 1023) / 1023.0 - 0.5;
             double oz = ((hi >>> 20) & 1023) / 1023.0 - 0.5;
-            double vary = 0.75 + 0.5 * (((hi >>> 32) & 1023) / 1023.0);
-            double fx = x + ox * Wildfire.CELL * 0.9;
-            double fz = z + oz * Wildfire.CELL * 0.9;
-            double height = tall * vary * (sheets == 1 ? 1.15 : 1.0);
-            double width = (3.2 + 4.0 * c.crown()) * (sheets == 1 ? 1.6 : 1.0) * (0.8 + 0.3 * vary);
-            double baseY = c.top() - 0.3;
-            // Facing the camera about the vertical.
+            double vary = 0.55 + 0.75 * (((hi >>> 32) & 1023) / 1023.0);
+            boolean crown = c.crown() > 0.15 && (i % 2 == 1 || ((hi >>> 44) & 3) == 0);
+            double fx = x + ox * Wildfire.CELL;
+            double fz = z + oz * Wildfire.CELL;
+            double height = (crown ? crownTall : grass) * vary * (count <= 2 ? 1.25 : 1.0);
+            if (height < 0.4) {
+                continue;
+            }
+            double width = Math.max(1.0, height * (0.38 + 0.22 * (((hi >>> 50) & 255) / 255.0))) * (count <= 2 ? 1.6 : 1.0);
+            double baseY = c.top() - 0.25 + (crown ? 1.5 + 3.0 * c.crown() * (((hi >>> 12) & 255) / 255.0) : 0.0);
             double tx = fx - camX;
             double tz = fz - camZ;
             double len = Math.max(1e-3, Math.hypot(tx, tz));
@@ -151,11 +176,11 @@ public final class FireMesh {
             double topX = fx + wx * lean * height;
             double topZ = fz + wz * lean * height;
             float seed = (float) ((hi >>> 40) & 1023) / 10.0F;
-            float alpha = grown;
-            out.vertex(fx - rx - camX, baseY - camY, fz - rz - camZ, 0, 0, heat, c.crown(), 0, alpha, 0, 1, 0, FLAME, seed);
-            out.vertex(fx + rx - camX, baseY - camY, fz + rz - camZ, 1, 0, heat, c.crown(), 0, alpha, 0, 1, 0, FLAME, seed);
-            out.vertex(topX + rx - camX, baseY + height - camY, topZ + rz - camZ, 1, 1, heat, c.crown(), 0, alpha, 0, 1, 0, FLAME, seed);
-            out.vertex(topX - rx - camX, baseY + height - camY, topZ - rz - camZ, 0, 1, heat, c.crown(), 0, alpha, 0, 1, 0, FLAME, seed);
+            float aspect = (float) (width / height);
+            out.vertex(fx - rx - camX, baseY - camY, fz - rz - camZ, 0, 0, heat, c.crown(), aspect, grown, 0, 1, 0, FLAME, seed);
+            out.vertex(fx + rx - camX, baseY - camY, fz + rz - camZ, 1, 0, heat, c.crown(), aspect, grown, 0, 1, 0, FLAME, seed);
+            out.vertex(topX + rx - camX, baseY + height - camY, topZ + rz - camZ, 1, 1, heat, c.crown(), aspect, grown, 0, 1, 0, FLAME, seed);
+            out.vertex(topX - rx - camX, baseY + height - camY, topZ - rz - camZ, 0, 1, heat, c.crown(), aspect, grown, 0, 1, 0, FLAME, seed);
         }
         if (dist < 110.0) {
             double g = Wildfire.CELL * (1.1 + 0.6 * c.crown());
@@ -239,6 +264,31 @@ public final class FireMesh {
         out.vertex(x + c + s - camX, y - camY, z + s - c - camZ, 1, 0, 0, pale, 0, opacity, 0, -1, 0, ASH_CLOUD, sd);
         out.vertex(x + c - s - camX, y - camY, z + s + c - camZ, 1, 1, 0, pale, 0, opacity, 0, -1, 0, ASH_CLOUD, sd);
         out.vertex(x - c - s - camX, y - camY, z - s + c - camZ, 0, 1, 0, pale, 0, opacity, 0, -1, 0, ASH_CLOUD, sd);
+    }
+
+    /** A square facing the camera head on: a puff, a glow. UV y runs down it, 0 at the top. */
+    static void sprite(MeshBuffer out, double x, double y, double z, double size, float r, float g, float b, float a, int part, float seed,
+                       double camX, double camY, double camZ) {
+        double dx = x - camX;
+        double dy = y - camY;
+        double dz = z - camZ;
+        double len = Math.max(1e-3, Math.sqrt(dx * dx + dy * dy + dz * dz));
+        dx /= len;
+        dy /= len;
+        dz /= len;
+        double rx = -dz;
+        double rz = dx;
+        double rl = Math.max(1e-3, Math.hypot(rx, rz));
+        rx /= rl;
+        rz /= rl;
+        double ux = dy * rz;
+        double uy = dz * rx - dx * rz;
+        double uz = -dy * rx;
+        double h = size * 0.5;
+        out.vertex(x - rx * h - ux * h - camX, y - uy * h - camY, z - rz * h - uz * h - camZ, 0, 1, r, g, b, a, 0, 1, 0, part, seed);
+        out.vertex(x + rx * h - ux * h - camX, y - uy * h - camY, z + rz * h - uz * h - camZ, 1, 1, r, g, b, a, 0, 1, 0, part, seed);
+        out.vertex(x + rx * h + ux * h - camX, y + uy * h - camY, z + rz * h + uz * h - camZ, 1, 0, r, g, b, a, 0, 1, 0, part, seed);
+        out.vertex(x - rx * h + ux * h - camX, y + uy * h - camY, z - rz * h + uz * h - camZ, 0, 0, r, g, b, a, 0, 1, 0, part, seed);
     }
 
     private static long hash(int cx, int cz) {

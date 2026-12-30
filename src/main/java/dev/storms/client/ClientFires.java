@@ -36,6 +36,8 @@ public final class ClientFires {
     private static double haze;
     private static double ash;
     private static double glow;
+    /** How much of the sky a fire lights up around the camera, from near or far. */
+    private static double skyGlow;
 
     private ClientFires() {
     }
@@ -95,6 +97,11 @@ public final class ClientFires {
         return glow;
     }
 
+    /** 0..1 how brightly fires near and far light the smoky sky around the camera. */
+    public static double skyGlow() {
+        return skyGlow;
+    }
+
     /** 0..1 how much ash falls at the camera. */
     public static double ashfall() {
         return ash;
@@ -121,6 +128,7 @@ public final class ClientFires {
             haze *= 0.95;
             ash *= 0.95;
             glow *= 0.9;
+            skyGlow *= 0.95;
             return;
         }
         double px = player.getX();
@@ -131,6 +139,7 @@ public final class ClientFires {
         double smoke = 0.0;
         double fall = 0.0;
         double light = 0.0;
+        double sky = 0.0;
         List<FireSyncPayload.Cell> near = new ArrayList<>();
         for (Map.Entry<Long, FireSyncPayload.Cell> e : CELLS.entrySet()) {
             FireSyncPayload.Cell c = e.getValue();
@@ -149,7 +158,8 @@ public final class ClientFires {
             fall += strength * Math.exp(-d / (40.0 * reach)) * 0.02;
             if (c.heat() > 0.0F) {
                 light += c.heat() * Math.exp(-d / 10.0);
-                if (d < 40.0) {
+                sky += c.heat() * Math.exp(-d / 110.0);
+                if (d < 72.0) {
                     near.add(c);
                 }
             }
@@ -158,6 +168,7 @@ public final class ClientFires {
         haze += (Math.min(0.8, smoke) - haze) * 0.05;
         ash += (Math.min(1.0, fall) - ash) * 0.05;
         glow += (Math.min(1.0, light * 0.5) - glow) * 0.1;
+        skyGlow += (Math.min(1.0, sky / 90.0) - skyGlow) * 0.05;
 
         spawnEmbers(mc, level, near);
         spawnAsh(mc, level, px, py, pz);
@@ -166,9 +177,12 @@ public final class ClientFires {
 
     /** Sparks streaming up off the flames close by, carried off downwind. */
     private static void spawnEmbers(Minecraft mc, ClientLevel level, List<FireSyncPayload.Cell> near) {
+        Player player = mc.player;
         for (FireSyncPayload.Cell c : near) {
             FireSyncPayload.Fire f = OWNER.get(Wildfire.key(c.cx(), c.cz()));
-            int n = RANDOM.nextFloat() < c.heat() * (0.5F + c.crown()) ? 1 + RANDOM.nextInt(2) : 0;
+            double d = Math.hypot((c.cx() + 0.5) * Wildfire.CELL - player.getX(), (c.cz() + 0.5) * Wildfire.CELL - player.getZ());
+            float chance = c.heat() * (0.6F + 1.2F * c.crown()) * (float) Math.max(0.25, 1.0 - d / 80.0);
+            int n = RANDOM.nextFloat() < chance ? 1 + RANDOM.nextInt(c.crown() > 0.3F ? 3 : 2) : 0;
             for (int i = 0; i < n; i++) {
                 TextureAtlasSprite sprite = StormSprites.ember(RANDOM);
                 if (sprite == null) {

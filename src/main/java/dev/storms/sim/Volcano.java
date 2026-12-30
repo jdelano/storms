@@ -378,6 +378,7 @@ public final class Volcano {
             double dx = Math.cos(angle);
             double dz = Math.sin(angle);
             int flat = 0;
+            double ponded = 0.0;
             int max = (int) Math.min(MAX_FLOW_POINTS, v.baseRadius + 60 + Noise.hash(seed, 1) * 40.0 + 60.0);
             for (int i = 0; i < max; i++) {
                 int bx = (int) Math.floor(px);
@@ -408,26 +409,38 @@ public final class Volcano {
                 double tz = pz + nz / len;
                 double next = terrain.height((int) Math.floor(tx), (int) Math.floor(tz));
                 if (next > here + 1.5) {
-                    // A bump ahead: it turns for the lowest way on, or ponds and stops if there's none.
+                    // A bump ahead: it turns for the lowest way on, looking further round if it has
+                    // to, and ponds up behind a low rise to spill over it. Only a real basin stops it.
                     double bestH = Double.MAX_VALUE;
                     double bx2 = 0.0;
                     double bz2 = 0.0;
-                    for (int k = 0; k < 16; k++) {
-                        double a = k * Math.PI / 8.0;
-                        double cxk = Math.cos(a);
-                        double czk = Math.sin(a);
-                        if (cxk * dx + czk * dz < -0.2) {
-                            continue;
+                    for (double reach : new double[]{1.5, 3.0}) {
+                        for (int k = 0; k < 16; k++) {
+                            double a = k * Math.PI / 8.0;
+                            double cxk = Math.cos(a);
+                            double czk = Math.sin(a);
+                            if (cxk * dx + czk * dz < (reach < 2.0 ? -0.2 : -0.6)) {
+                                continue;
+                            }
+                            // A way on is only as low as its highest point: the next step, and the ground beyond.
+                            double h = Math.max(terrain.height((int) Math.floor(px + cxk * reach), (int) Math.floor(pz + czk * reach)),
+                                terrain.height((int) Math.floor(px + cxk), (int) Math.floor(pz + czk)));
+                            if (h < bestH) {
+                                bestH = h;
+                                bx2 = cxk;
+                                bz2 = czk;
+                            }
                         }
-                        double h = terrain.height((int) Math.floor(px + cxk * 1.5), (int) Math.floor(pz + czk * 1.5));
-                        if (h < bestH) {
-                            bestH = h;
-                            bx2 = cxk;
-                            bz2 = czk;
+                        if (bestH <= here + 1.5) {
+                            break;
                         }
                     }
-                    if (bestH > here + 1.5) {
+                    double rise = bestH - here;
+                    if (rise > 3.0 || rise > 1.5 && ponded + rise > 10.0) {
                         break;
+                    }
+                    if (rise > 1.5) {
+                        ponded += rise;
                     }
                     nx = bx2;
                     nz = bz2;

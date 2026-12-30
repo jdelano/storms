@@ -67,9 +67,38 @@ class VolcanoTest {
             assertTrue(end > v.baseRadius * 0.8, "flow " + i + " ended " + end + " blocks out");
             assertTrue(f.ys[f.count - 1] < f.ys[0] - 30.0, "flow " + i + " ran downhill");
             for (int k = 1; k < f.count; k++) {
-                assertTrue(f.ys[k] <= f.ys[k - 1] + 1.5, "flow " + i + " climbed at " + k);
+                assertTrue(f.ys[k] <= f.ys[k - 1] + 3.0, "flow " + i + " climbed at " + k);
             }
         }
+    }
+
+    /** The mountain's land with a ring wall {@code high} blocks tall around it at 45 to 47 blocks out. */
+    private static Volcano.Terrain walled(Volcano v, double high) {
+        Volcano.Terrain base = terrain(v);
+        return new Volcano.Terrain() {
+            @Override
+            public double height(int x, int z) {
+                double r = Math.hypot(x + 0.5 - v.x, z + 0.5 - v.z);
+                return base.height(x, z) + (r >= 45.0 && r < 47.0 ? high : 0.0);
+            }
+
+            @Override
+            public boolean water(int x, int z) {
+                return base.water(x, z);
+            }
+        };
+    }
+
+    @Test
+    void lavaPondsOverALowRiseButNotAHighWall() {
+        Volcano v = volcano();
+        Volcano.LavaFlow over = v.startFlow(new Random(4), walled(v, 2.5));
+        double end = Math.hypot(over.xs[over.count - 1], over.zs[over.count - 1]);
+        assertTrue(end > 60.0, "lava should spill over a low rise, ended " + end + " blocks out");
+        Volcano w = volcano();
+        Volcano.LavaFlow held = w.startFlow(new Random(4), walled(w, 12.0));
+        double stop = Math.hypot(held.xs[held.count - 1], held.zs[held.count - 1]);
+        assertTrue(stop < 48.0, "a high wall should hold lava back, but it got " + stop + " blocks out");
     }
 
     @Test

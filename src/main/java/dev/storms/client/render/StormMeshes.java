@@ -99,12 +99,14 @@ public final class StormMeshes {
         LAVA.clear();
         if (!dev.storms.client.ClientVolcanoes.volcanoes().isEmpty()) {
             VOLCANO.buildLava(LAVA, mc.level, cam.x, cam.y, cam.z, partial, Math.max(200.0, range));
-        }
-        lastLavaQuads = LAVA.quads();
-        if (!LAVA.isEmpty()) {
             MultiBufferSource.BufferSource buffers = mc.renderBuffers().bufferSource();
-            LAVA.emit(buffers.getBuffer(StormRenderPipelines.LAVA_TYPE), -1, 0.0F);
+            VertexConsumer lava = buffers.getBuffer(StormRenderPipelines.LAVA_TYPE);
+            VOLCANO.emitFlows(lava, mc.level, ClientStormManager.clientTicks(), cam.x, cam.y, cam.z, Math.max(200.0, range));
+            LAVA.emit(lava, -1, 0.0F);
             buffers.endBatch(StormRenderPipelines.LAVA_TYPE);
+            lastLavaQuads = LAVA.quads() + VOLCANO.flowQuads();
+        } else {
+            lastLavaQuads = 0;
         }
 
         FIRES.clear();

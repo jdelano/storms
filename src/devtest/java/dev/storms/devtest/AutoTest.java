@@ -2967,6 +2967,7 @@ public final class AutoTest {
             return fireView(m, 16.0, 0.0);
         }));
         STEPS.add(new Step("storms_28c_fire_night", 140, m -> command(m, "time set 18000"), m -> fireView(m, 16.0, 0.0)));
+        STEPS.add(new Step("storms_28c_fire_night_far", 120, null, m -> farFireView(m)));
         STEPS.add(new Step("storms_28d_in_the_smoke", 240, m -> command(m, "time set 6000"), m -> {
             if (stepTick == 239) {
                 LOG.info("[autotest] in the smoke: haze {}, ash falling {}, {} particles",
@@ -3034,7 +3035,13 @@ public final class AutoTest {
             }
             return lavaView(m);
         }));
-        STEPS.add(new Step("storms_29f_lava_night", 160, m -> command(m, "time set 18000"), AutoTest::lavaView));
+        STEPS.add(new Step("storms_29e_lava_above", 60, AutoTest::logLavaHeights, AutoTest::lavaAboveView));
+        STEPS.add(new Step("storms_29f_lava_night", 160, m -> command(m, "time set 18000"), m -> {
+            if (stepTick == 159) {
+                logVolcano(m, "lava at night");
+            }
+            return lavaView(m);
+        }));
         STEPS.add(new Step("storms_29g_volcano_night", 120, null, m -> volcanoView(m, 60.0)));
         STEPS.add(new Step("storms_29h_pyroclastic", 160, m -> {
             command(m, "time set 6000");
@@ -4538,6 +4545,21 @@ public final class AutoTest {
         return new double[]{x, fireSite.getY() + 40.0, z, fireSite.getX() + 0.5, fireSite.getY() + 45.0, fireSite.getZ() + 0.5};
     }
 
+    /** From a long way off and low down, at night, across the trees. */
+    private static double[] farFireView(Minecraft m) {
+        if (fireCam == null || fireSite == null) {
+            return null;
+        }
+        double dx = fireCam.getX() - fireSite.getX();
+        double dz = fireCam.getZ() - fireSite.getZ();
+        double len = Math.max(1.0, Math.hypot(dx, dz));
+        double x = fireSite.getX() + dx / len * 120.0;
+        double z = fireSite.getZ() + dz / len * 120.0;
+        double y = Math.max(m.level.getHeight(Heightmap.Types.MOTION_BLOCKING, (int) Math.floor(x), (int) Math.floor(z)) + 3.0,
+            fireSite.getY() + 12.0);
+        return new double[]{x, y, z, fireSite.getX() + 0.5, fireSite.getY() + 14.0, fireSite.getZ() + 0.5};
+    }
+
     /** Down in the smoke, downwind of the fire, looking back at it. */
     private static double[] smokeView(Minecraft m) {
         var fires = dev.storms.client.ClientFires.fires();
@@ -4699,6 +4721,14 @@ public final class AutoTest {
                     (int) v.ashCloudRadius(), flows, v.pyroclastic.size(), fires.size(), burning);
             }
         });
+        StringBuilder cf = new StringBuilder();
+        for (var v : dev.storms.client.ClientVolcanoes.volcanoes()) {
+            for (var f : v.flows) {
+                cf.append(String.format(java.util.Locale.ROOT, " [front %.1f of %d, stopped %d, heat at front %.2f]", f.front, f.count, f.stoppedFor,
+                    f.heat(Math.max(0, (int) f.front - 3))));
+            }
+        }
+        LOG.info("[autotest] volcano {} (client flows):{}", when, cf);
         LOG.info("[autotest] volcano {} (client): {} volcanoes, {} quads of lava, {} of smoke and ash, tremor {}, haze {}", when,
             dev.storms.client.ClientVolcanoes.volcanoes().size(), dev.storms.client.render.StormMeshes.lavaQuads(),
             dev.storms.client.render.StormMeshes.fireQuads(), String.format("%.2f", dev.storms.client.ClientVolcanoes.tremor()),
@@ -4739,6 +4769,52 @@ public final class AutoTest {
         double z = best.zs[i] + tz / len * 9.0 + tx / len * 10.0;
         double y = Math.max(m.level.getHeight(Heightmap.Types.MOTION_BLOCKING, (int) Math.floor(x), (int) Math.floor(z)), best.ys[i]) + 7.0;
         return new double[]{x, y, z, best.xs[j], best.ys[j], best.zs[j]};
+    }
+
+    private static dev.storms.sim.Volcano.LavaFlow longestFlow() {
+        var vs = dev.storms.client.ClientVolcanoes.volcanoes();
+        dev.storms.sim.Volcano.LavaFlow best = null;
+        if (!vs.isEmpty()) {
+            for (var f : vs.get(0).flows) {
+                if (best == null || f.front > best.front) {
+                    best = f;
+                }
+            }
+        }
+        return best;
+    }
+
+    /** Along the longest flow: where the server traced it, and the ground the client sees there. */
+    private static void logLavaHeights(Minecraft m) {
+        var f = longestFlow();
+        if (f == null) {
+            return;
+        }
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < f.front; i += 6) {
+            int bx = (int) Math.floor(f.xs[i]);
+            int bz = (int) Math.floor(f.zs[i]);
+            sb.append(String.format(java.util.Locale.ROOT, " %d:%.0f/%d/%d", i, f.ys[i],
+                m.level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, bx, bz), m.level.getHeight(Heightmap.Types.MOTION_BLOCKING, bx, bz)));
+        }
+        LOG.info("[autotest] lava flow heights (point: traced/client no-leaves/client motion-blocking):{}", sb);
+    }
+
+    /** Above the middle of the longest flow, looking down onto it at a slant. */
+    private static double[] lavaAboveView(Minecraft m) {
+        var f = longestFlow();
+        if (f == null || f.front < 10) {
+            return volcanoView(m, 40.0);
+        }
+        int i = (int) (f.front * 0.6);
+        int j = Math.min(f.count - 1, i + 8);
+        double tx = f.xs[j] - f.xs[i];
+        double tz = f.zs[j] - f.zs[i];
+        double len = Math.max(1e-3, Math.hypot(tx, tz));
+        double x = f.xs[i] - tz / len * 12.0 - tx / len * 6.0;
+        double z = f.zs[i] + tx / len * 12.0 - tz / len * 6.0;
+        double y = Math.max(f.ys[i], m.level.getHeight(Heightmap.Types.MOTION_BLOCKING, (int) Math.floor(x), (int) Math.floor(z))) + 12.0;
+        return new double[]{x, y, z, f.xs[i] + tx / len * 6.0, f.ys[i] - 2.0, f.zs[i] + tz / len * 6.0};
     }
 
     /** Down on the ground under the ash cloud, downwind of the volcano, looking back at it. */

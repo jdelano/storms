@@ -271,7 +271,7 @@ public final class LocalWeather {
         rumble += (nearestRumble - rumble) * 0.1;
         // Minecraft's own clouds are hidden above a volcano's ash cloud, and a wildfire's smoke.
         targetCloudFade = Math.max(targetCloudFade, Math.min(1.0, Math.max(Math.max(ClientVolcanoes.gloom() * 1.5, ClientVolcanoes.cloudFade()),
-            ClientFires.haze())));
+            Math.max(ClientFires.haze(), ClientFires.skyGlow() * 2.0))));
         cloudFade += (targetCloudFade - cloudFade) * 0.02;
 
         if (!ClientStormManager.storms().isEmpty()) {
@@ -484,6 +484,14 @@ public final class LocalWeather {
             fog.skyEnd = closeIn(fog.skyEnd, ASH_VIEW * 2.0F, s);
             fog.cloudEnd = closeIn(fog.cloudEnd, ASH_VIEW * 3.0F, s);
         }
+        double fireSky = ClientFires.skyGlow();
+        if (fireSky >= 0.02) {
+            // A big fire fills the air around with smoke: the land fades into its glow.
+            float s = (float) fireSky * 0.6F;
+            event.setFarPlaneDistance(closeIn(event.getFarPlaneDistance(), 120.0F, s));
+            FogData fog = event.getFogData();
+            fog.skyEnd = closeIn(fog.skyEnd, 200.0F, s);
+        }
         double smoke = ClientFires.haze();
         if (smoke >= 0.01) {
             // Smoke: the land fades into a brown haze a few dozen blocks off, and the sky with it.
@@ -572,6 +580,17 @@ public final class LocalWeather {
             event.setRed(Noise.lerpF(event.getRed(), 0.5F * light, g));
             event.setGreen(Noise.lerpF(event.getGreen(), 0.45F * light, g));
             event.setBlue(Noise.lerpF(event.getBlue(), 0.4F * light, g));
+        }
+        double fireSky = ClientFires.skyGlow();
+        if (fireSky >= 0.01) {
+            // A big fire lights the smoky air orange-red for miles around, most of all at night,
+            // when it's the only light there is.
+            float brightest = Math.max(event.getRed(), Math.max(event.getGreen(), event.getBlue()));
+            float dark = 1.0F - Math.min(1.0F, brightest * 1.6F);
+            float g = (float) fireSky * (0.25F + 0.75F * dark);
+            event.setRed(Math.min(1.0F, Noise.lerpF(event.getRed(), 0.85F, g * 0.75F)));
+            event.setGreen(Noise.lerpF(event.getGreen(), 0.28F, g * 0.75F));
+            event.setBlue(Noise.lerpF(event.getBlue(), 0.06F, g * 0.75F));
         }
         double smoke = ClientFires.haze();
         if (smoke >= 0.01) {

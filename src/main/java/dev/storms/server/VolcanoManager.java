@@ -266,6 +266,7 @@ public final class VolcanoManager {
             }
             ashfall(s);
             if (v.done()) {
+                coolCaldera(s);
                 sites.remove(i);
             }
         }
@@ -432,6 +433,29 @@ public final class VolcanoManager {
         }
     }
 
+    /** Once it's quiet, the magma floor of the caldera has cooled to rock. */
+    private void coolCaldera(Site s) {
+        Volcano v = s.v;
+        if (!StormsConfig.SERVER.volcanoDamage.get()) {
+            return;
+        }
+        BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+        int r = (int) Math.ceil(v.calderaRadius);
+        for (int dx = -r; dx <= r; dx++) {
+            for (int dz = -r; dz <= r; dz++) {
+                int bx = (int) Math.floor(v.x) + dx;
+                int bz = (int) Math.floor(v.z) + dz;
+                if (dx * dx + dz * dz > r * r || !LoadedChunks.has(level, bx >> 4, bz >> 4)) {
+                    continue;
+                }
+                pos.set(bx, land.groundTop(bx, bz) - 1, bz);
+                if (level.getBlockState(pos).is(Blocks.MAGMA_BLOCK)) {
+                    level.setBlock(pos, random.nextBoolean() ? Blocks.BASALT.defaultBlockState() : Blocks.BLACKSTONE.defaultBlockState(), FLAGS);
+                }
+            }
+        }
+    }
+
     /** Anything standing on the rising ground rides up with it, rather than being buried. */
     private void liftEntities(Site s) {
         Volcano v = s.v;
@@ -512,9 +536,9 @@ public final class VolcanoManager {
                     }
                     continue;
                 }
-                pos.set(bx, top, bz);
-                BlockState rock = d < half * 0.4 ? Blocks.MAGMA_BLOCK.defaultBlockState()
-                    : random.nextInt(3) == 0 ? Blocks.BASALT.defaultBlockState() : Blocks.BLACKSTONE.defaultBlockState();
+                // The ground under the flow becomes the rock it will cool to. The lava itself is drawn
+                // over it, and burns whatever wades in.
+                BlockState rock = random.nextInt(3) == 0 ? Blocks.BASALT.defaultBlockState() : Blocks.BLACKSTONE.defaultBlockState();
                 level.setBlock(pos, rock, FLAGS);
             }
         }
@@ -584,7 +608,8 @@ public final class VolcanoManager {
             }
             BlockState ground = level.getBlockState(at.below());
             if (random.nextInt(3) == 0 && !ground.isAir() && ground.getDestroySpeed(level, at.below()) >= 0 && ground.getFluidState().isEmpty()) {
-                level.setBlock(at.below(), Blocks.MAGMA_BLOCK.defaultBlockState(), FLAGS);
+                // The bomb's crust, cooled black where it landed.
+                level.setBlock(at.below(), Blocks.BLACKSTONE.defaultBlockState(), FLAGS);
             }
             if (random.nextInt(3) == 0) {
                 FireManager.get(level).ignite(b[1], b[3]);

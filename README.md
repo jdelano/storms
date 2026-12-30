@@ -120,10 +120,14 @@ swirling dust cloud.
     sand, rock, bare ground or land it has already burned. Grass flashes over; in a wood the
     crowns burn on long after the front has passed. In a strong wind, sparks carried ahead start
     spot fires beyond the front.
-  - The flames are drawn by Storms' own shader, which needs no shader pack: broad sheets of fire
-    licking up in tongues, towering over the trees where the crowns burn, leaning before the wind
-    and glowing on the ground beneath them. A column of smoke boils up from each stretch of the
-    front and bends over downwind, lit orange from below.
+  - The flames are drawn by Storms' own shader, which needs no shader pack: glowing gas licking up
+    in tongues that break away as they rise, bright yellow at their roots and red at their tips,
+    many to every patch of fire, low in the grass and towering over the trees where the crowns
+    burn, leaning before the wind. The burning ground beneath them is speckled with embers. A
+    column of smoke boils up from each stretch of the front and bends over downwind.
+  - The fire lights up the smoke over it. At night a big fire turns the whole sky around it
+    orange-red, with the trees standing black against the glow, and the smoke above the flames
+    glows far up.
   - Sparks stream up off the flames and drift away on the wind, cooling from white-hot to red. Ash
     drifts down in the smoke for a long way downwind, and under the plume a brown haze closes in.
     The flames crackle and roar.
@@ -137,8 +141,8 @@ swirling dust cloud.
     earthquake, and over 45 seconds a mountain heaves up out of the land, some 60 blocks high and
     170 across, its middle first, carrying anyone on it up with it. Soil and grass ride up on its
     lower slopes; higher up it's bare gravel, tuff and andesite, and black basalt and blackstone
-    near the top. At the end its summit caves in to a caldera floored with magma. Where there is a
-    mountain, it erupts from the top of it, blowing out a caldera there.
+    near the top. At the end its summit caves in to a caldera, a lava lake in its floor. Where there
+    is a mountain, it erupts from the top of it, blowing out a caldera there.
   - It wakes, venting steam and ash, then erupts for four minutes. A fountain of magma plays over
     the lava lake in the caldera, lava bombs fly out on their arcs trailing smoke and land all
     around, and an ash column climbs nearly 300 blocks, lit by lightning inside it, spreading at
@@ -148,11 +152,13 @@ swirling dust cloud.
   - Lava flows break out on the flanks one after another and creep down the mountain, quickly on
     the steep slopes and slowly on the flat, and on across the land. They're drawn by Storms' own
     shader, not as Minecraft lava: a glowing, slowly oozing river of yellow and orange melt down
-    the middle, crusting over toward the edges as it cools, the black crust breaking into plates
-    that drift on the flow with the melt glowing in the cracks between them, and the edges a levee
-    of dark, cooled rock. The front bulges forward in lobes, its skin cracking open. They lay a
-    tongue of rock behind them, magma down the middle and blackstone and basalt at the edges, and
-    burn away the trees in their path; the woods beside them burst into a wildfire. Where a flow
+    the middle with rafts of crust riding on it, crusting over toward the edges as it cools into
+    black plates of every size with the melt glowing through the cracks between them, and banks
+    of dark, cooled rock. It's one smooth surface that pours over the land, not blocks: over a
+    stepped slope it runs as a sheet, not down the steps. The front bulges forward, its skin
+    cracking open. Lava ponds up behind a low rise and spills over it, and a flow that stops cools
+    to dark rock veined with red. The ground under a flow turns to blackstone and basalt, the
+    trees in its path burn away, and the woods beside it burst into a wildfire. Where a flow
     reaches the sea it's quenched to obsidian and basalt in billows of steam.
   - Now and then a pyroclastic flow, a boiling avalanche of searing ash and gas, pours down one
     side of the mountain faster than anyone can run, setting alight everything it passes over,

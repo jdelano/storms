@@ -14,9 +14,10 @@ Storms has its own graphics shaders, so it looks the part without a shader pack.
 solid, turning columns of cloud with a churning debris cloud at their foot. Lightning is a thin,
 branching, blinding channel that lights up the clouds. Storm winds whip the sea into whitecaps,
 a tsunami comes in as a curling wave that breaks into foam, and out in the rain, drops land on
-your screen and run down it like rain on a windshield. Fire burns in tall, licking sheets under
-boiling columns of smoke, and lava oozes down a volcano's flanks glowing yellow and orange in the
-middle under a crust of black plates, cooled dark at the edges.
+your screen and run down it like rain on a windshield. Flames lick up in tongues of glowing gas
+under boiling columns of smoke that the fire lights orange from below, and lava pours down a
+volcano's flanks as a smooth, oozing river of orange melt under drifting black crust, cooled dark
+at the edges.
 
 **Requirements:** NeoForge for Minecraft 26.1.2. Install the mod on the client **and** on the
 server. It needs no other mods. Storms show with shader packs (through Iris), drawn with fewer
@@ -92,7 +93,8 @@ particles there to keep the frame rate up, and with Improved Transparency.
 - **Wildfires** break out in hot, dry country and where dry lightning strikes, and run before the
   wind: fast downwind, slowly against it, never across water or bare ground. The crowns of a wood
   burn in flames taller than the trees. Sparks stream off the flames, ash drifts down in the smoke
-  for a long way downwind, and a brown haze closes in under the plume.
+  for a long way downwind, and a brown haze closes in under the plume. At night a big fire lights
+  the whole sky around it orange-red, the trees standing black against the glow.
 - **What burns stays burned:** grass to bare dirt, plants and leaves away, trunks to smouldering
   charred logs that glow and pulse in their cracks and burn your feet like magma until they cool.
 - **Rain puts a fire out** in huge plumes of white-grey steam and smoke, rising a hundred blocks
@@ -102,8 +104,9 @@ particles there to keep the frame rate up, and with Improved Transparency.
   fountain of magma, lava bombs flying out on their arcs, an ash column nearly 300 blocks high
   crackling with lightning, and a cloud of ash spreading over the land, turning the day to a grey
   gloom and burying it in layers of volcanic ash.
-- **Lava flows** creep down the flanks and on across the land, a glowing, oozing river crusting
-  over with black plates as it cools, laying a tongue of rock behind them. The woods beside them
+- **Lava flows** creep down the flanks and on across the land as one smooth surface, not blocks:
+  a glowing, oozing river with rafts of crust riding on it, crusting over with black plates as it
+  cools, leaving a tongue of rock behind. The woods beside them
   burst into a wildfire, and where one reaches the sea it's quenched in billows of steam.
 - **Pyroclastic flows,** boiling avalanches of searing ash, pour down the mountain's sides faster
   than you can run.

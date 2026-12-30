@@ -18,7 +18,9 @@ public final class VolcanoMesh {
     public static final int FLOW = 0;
     public static final int LAKE = 1;
     public static final int FOUNTAIN = 2;
-    private static final int ACROSS = 5;
+    /** The flow's banks and its front, down to the ground. */
+    public static final int BANK = 3;
+    private static final int ACROSS = 9;
     private static final int LAKE_RINGS = 7;
     private static final int LAKE_SEGMENTS = 40;
 
@@ -26,18 +28,76 @@ public final class VolcanoMesh {
     private final double[] vx = new double[ACROSS];
     private final double[] vy = new double[ACROSS];
     private final double[] vz = new double[ACROSS];
+    private final double[] vg = new double[ACROSS];
     private final double[] px = new double[ACROSS];
     private final double[] py = new double[ACROSS];
     private final double[] pz = new double[ACROSS];
+    private final double[] pg = new double[ACROSS];
+    private final double[] pu = new double[ACROSS];
+    private final double[] vu = new double[ACROSS];
 
-    /** The lava: flows, lakes and fountains. */
-    void buildLava(MeshBuffer out, ClientLevel level, double camX, double camY, double camZ, double partial, double range) {
+    /** A flow's surface, built relative to its own origin and kept until the flow moves on. */
+    private static final class Cached {
+        final MeshBuffer mesh = new MeshBuffer();
+        double front = -1.0;
+        long tick;
+        double ox;
+        double oy;
+        double oz;
+        boolean seen;
+    }
+
+    private final java.util.HashMap<Long, Cached> flows = new java.util.HashMap<>();
+    private final java.util.HashMap<Long, Integer> tops = new java.util.HashMap<>();
+    private final java.util.HashMap<Long, Integer> corners = new java.util.HashMap<>();
+
+    /**
+     * The lava flows, each as a smooth surface over the land it covers (rebuilt only as its front
+     * creeps on, or now and then as it cools), sent with the offset from its origin to the camera.
+     */
+    void emitFlows(com.mojang.blaze3d.vertex.VertexConsumer out, ClientLevel level, long tick, double camX, double camY, double camZ, double range) {
+        for (Cached c : flows.values()) {
+            c.seen = false;
+        }
         for (Volcano v : ClientVolcanoes.volcanoes()) {
             if (Math.hypot(v.x - camX, v.z - camZ) > range + 400.0) {
                 continue;
             }
             for (Volcano.LavaFlow f : v.flows) {
-                flow(out, level, f, camX, camY, camZ, range);
+                long key = (long) v.id << 8 | f.index;
+                Cached c = flows.computeIfAbsent(key, k -> new Cached());
+                c.seen = true;
+                if (Math.abs(f.front - c.front) >= 0.25 || tick - c.tick >= 20 || tick < c.tick) {
+                    c.mesh.clear();
+                    tops.clear();
+                    corners.clear();
+                    c.ox = Math.floor(f.xs[0]);
+                    c.oy = Math.floor(f.ys[0]);
+                    c.oz = Math.floor(f.zs[0]);
+                    flow(c.mesh, level, f, c.ox, c.oy, c.oz);
+                    c.front = f.front;
+                    c.tick = tick;
+                }
+                c.mesh.emit(out, -1, 0.0F, c.ox - camX, c.oy - camY, c.oz - camZ);
+            }
+        }
+        flows.values().removeIf(c -> !c.seen);
+    }
+
+    /** How many quads of lava flow are held, for the autotest. */
+    int flowQuads() {
+        int n = 0;
+        for (Cached c : flows.values()) {
+            n += c.mesh.quads();
+        }
+        return n;
+    }
+
+    /** The lava lakes and fountains, which are cheap to build every frame. */
+    void buildLava(MeshBuffer out, ClientLevel level, double camX, double camY, double camZ, double partial, double range) {
+        for (Volcano v : ClientVolcanoes.volcanoes()) {
+            if (Math.hypot(v.x - camX, v.z - camZ) > range + 400.0) {
+                continue;
             }
             lake(out, v, camX, camY, camZ);
             fountain(out, v, camX, camY, camZ);
@@ -88,112 +148,154 @@ public final class VolcanoMesh {
     // ---- Lava flows -----------------------------------------------------------------------------
 
     /**
-     * A lava flow as a coat over the blocks it covers: a sheet on top of each column, and where
-     * the ground steps down, a fall of lava down the step. Each corner knows how far across the
-     * flow and how far along it lies, for the shader.
+     * A lava flow as one smooth surface: rows across it every half block down its length, each
+     * draped over the land (never below the top of any block it covers, so it flows smoothly
+     * over steps rather than following them) and bulging up in the middle as a real flow does,
+     * with banks at its sides and front going down to the ground. Lumpy edges, a narrow start at
+     * the vent and a rounded toe at the front.
      */
-    private void flow(MeshBuffer out, ClientLevel level, Volcano.LavaFlow f, double camX, double camY, double camZ, double range) {
+    private void flow(MeshBuffer out, ClientLevel level, Volcano.LavaFlow f, double ox, double oy, double oz) {
         double front = Math.min(f.front, f.count - 1);
-        int last = (int) Math.floor(front);
-        if (last < 1) {
+        if (front < 1.0) {
             return;
         }
-        COLUMNS.clear();
-        for (int i = 0; i <= last; i++) {
-            if (Math.hypot(f.xs[i] - camX, f.zs[i] - camZ) > range) {
-                continue;
-            }
-            // Narrowing into a rounded toe at the front.
-            double toe = Math.min(1.0, (front - i) / 3.0 + 0.4);
-            double half = f.widths[i] * 0.5 * Math.sqrt(toe) + 0.6;
-            int r = (int) Math.ceil(half);
-            int cx = (int) Math.floor(f.xs[i]);
-            int cz = (int) Math.floor(f.zs[i]);
-            for (int dx = -r; dx <= r; dx++) {
-                for (int dz = -r; dz <= r; dz++) {
-                    double ox = cx + dx + 0.5 - f.xs[i];
-                    double oz = cz + dz + 0.5 - f.zs[i];
-                    double d2 = ox * ox + oz * oz;
-                    if (d2 > half * half) {
-                        continue;
-                    }
-                    long key = ((long) (cx + dx) << 32) ^ ((cz + dz) & 0xFFFFFFFFL);
-                    long old = COLUMNS.getOrDefault(key, -1L);
-                    // Each column belongs to the point of the path nearest it.
-                    if (old < 0 || d2 < (old >>> 32) / 1000.0) {
-                        COLUMNS.put(key, ((long) Math.min(Integer.MAX_VALUE, (long) (d2 * 1000.0)) << 32) | i);
-                    }
-                }
-            }
-        }
         float seed = (float) (Math.floorMod(f.seed, 997L) / 10.0);
-        for (var e : COLUMNS.entrySet()) {
-            long key = e.getKey();
-            int bx = (int) (key >> 32);
-            int bz = (int) key;
-            int i = (int) (e.getValue() & 0xFFFFFFFFL);
-            int top = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, bx, bz);
-            if (top > f.ys[i] + 3.0 || top < f.ys[i] - 6.0) {
-                continue;
+        int rows = (int) Math.floor(front * 2.0);
+        boolean have = false;
+        float heat = 0.0F;
+        float speed = 0.0F;
+        float near = 0.0F;
+        double along = 0.0;
+        for (int r = 0; r <= rows + 1; r++) {
+            double s = Math.min(front, r * 0.5);
+            if (r > rows && s <= (rows) * 0.5 + 1e-3) {
+                break;
             }
+            int i = Math.min(f.count - 1, (int) Math.floor(s));
+            int j = Math.min(f.count - 1, i + 1);
+            double t = s - i;
+            double cx = Noise.lerp(t, f.xs[i], f.xs[j]);
+            double cz = Noise.lerp(t, f.zs[i], f.zs[j]);
             int prev = Math.max(0, i - 1);
-            int next = Math.min(f.count - 1, i + 1);
+            int next = Math.min(f.count - 1, i + 2);
             double tx = f.xs[next] - f.xs[prev];
             double tz = f.zs[next] - f.zs[prev];
             double len = Math.max(1e-4, Math.hypot(tx, tz));
-            tx /= len;
-            tz /= len;
-            double width = Math.max(1.0, f.widths[i]);
-            float heat = (float) f.heat(i);
-            double drop = next > i ? f.ys[i] - f.ys[next] : 0.0;
-            float speed = (float) Math.max(0.1, Math.min(1.0, drop * 0.8 + 0.15)) * (f.advancing() ? 1.0F : 0.2F);
-            float near = (float) Math.max(0.0, 1.0 - (front - i) / 6.0);
-            double y = top + 0.04;
-            // The sheet on top.
-            for (int c = 0; c < 4; c++) {
-                double x = bx + (c == 1 || c == 2 ? 1.0 : 0.0);
-                double z = bz + (c >= 2 ? 1.0 : 0.0);
-                coatVertex(out, f, i, x, y, z, tx, tz, width, 0.0, speed, heat, near, seed, camX, camY, camZ);
+            double nx = -tz / len;
+            double nz = tx / len;
+            double toe = Math.min(1.0, (front - s) / 3.0 + 0.3);
+            double start = Math.min(1.0, s / 3.0 + 0.45);
+            double width = Noise.lerp(t, f.widths[i], f.widths[j]) * Math.sqrt(toe) * start;
+            double left = width * (0.85 + 0.3 * Noise.smooth(f.seed + 11, s / 3.0)) * 0.5;
+            double right = width * (0.85 + 0.3 * Noise.smooth(f.seed + 13, s / 3.0)) * 0.5;
+            double bulge = (0.15 + 0.4 * Math.min(1.0, width / 5.0)) * Math.sqrt(toe);
+            heat = (float) f.heat(i);
+            double drop = f.ys[i] - f.ys[j];
+            speed = (float) Math.max(0.1, Math.min(1.0, drop * 0.8 + 0.15)) * (f.advancing() ? 1.0F : 0.2F);
+            near = (float) Math.max(0.0, 1.0 - (front - s) / 6.0);
+            along = s;
+            for (int k = 0; k < ACROSS; k++) {
+                double o = (double) k / (ACROSS - 1) * 2.0 - 1.0;
+                double lateral = o * (o < 0 ? left : right);
+                double x = cx + nx * lateral;
+                double z = cz + nz * lateral;
+                vx[k] = x;
+                vz[k] = z;
+                vy[k] = envelope(level, x, z) + 0.06 + bulge * (1.0 - o * o * o * o);
+                vg[k] = top(level, (int) Math.floor(x), (int) Math.floor(z)) - 0.9;
+                vu[k] = (o + 1.0) * 0.5;
             }
-            // Falls down the sides where the ground steps down.
-            for (int side = 0; side < 4; side++) {
-                int nx = bx + (side == 0 ? 1 : side == 1 ? -1 : 0);
-                int nz = bz + (side == 2 ? 1 : side == 3 ? -1 : 0);
-                int below = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, nx, nz);
-                if (below >= top) {
-                    continue;
+            if (have) {
+                double a0 = along - 0.5 + seed;
+                double a1 = along + seed;
+                for (int k = 0; k < ACROSS - 1; k++) {
+                    v(out, px[k], py[k], pz[k], ox, oy, oz, pu[k], a0, speed, heat, near, FLOW, seed);
+                    v(out, px[k + 1], py[k + 1], pz[k + 1], ox, oy, oz, pu[k + 1], a0, speed, heat, near, FLOW, seed);
+                    v(out, vx[k + 1], vy[k + 1], vz[k + 1], ox, oy, oz, vu[k + 1], a1, speed, heat, near, FLOW, seed);
+                    v(out, vx[k], vy[k], vz[k], ox, oy, oz, vu[k], a1, speed, heat, near, FLOW, seed);
                 }
-                double low = Math.max(below, top - 6) + 0.04;
-                double ex0;
-                double ez0;
-                double ex1;
-                double ez1;
-                switch (side) {
-                    case 0 -> { ex0 = bx + 1.01; ez0 = bz; ex1 = bx + 1.01; ez1 = bz + 1.0; }
-                    case 1 -> { ex0 = bx - 0.01; ez0 = bz + 1.0; ex1 = bx - 0.01; ez1 = bz; }
-                    case 2 -> { ex0 = bx + 1.0; ez0 = bz + 1.01; ex1 = bx; ez1 = bz + 1.01; }
-                    default -> { ex0 = bx; ez0 = bz - 0.01; ex1 = bx + 1.0; ez1 = bz - 0.01; }
+                // The banks at either side, from the surface's edge down into the ground.
+                for (int side = 0; side < 2; side++) {
+                    int k = side == 0 ? 0 : ACROSS - 1;
+                    v(out, px[k], py[k], pz[k], ox, oy, oz, a0, 0.0, speed, heat, near, BANK, seed);
+                    v(out, vx[k], vy[k], vz[k], ox, oy, oz, a1, 0.0, speed, heat, near, BANK, seed);
+                    v(out, vx[k], vg[k], vz[k], ox, oy, oz, a1, vy[k] - vg[k], speed, heat, near, BANK, seed);
+                    v(out, px[k], pg[k], pz[k], ox, oy, oz, a0, py[k] - pg[k], speed, heat, near, BANK, seed);
                 }
-                double fall = top - low;
-                coatVertex(out, f, i, ex0, y, ez0, tx, tz, width, 0.0, speed, heat, near, seed, camX, camY, camZ);
-                coatVertex(out, f, i, ex1, y, ez1, tx, tz, width, 0.0, speed, heat, near, seed, camX, camY, camZ);
-                coatVertex(out, f, i, ex1, low, ez1, tx, tz, width, fall, speed, heat, near, seed, camX, camY, camZ);
-                coatVertex(out, f, i, ex0, low, ez0, tx, tz, width, fall, speed, heat, near, seed, camX, camY, camZ);
+            }
+            System.arraycopy(vx, 0, px, 0, ACROSS);
+            System.arraycopy(vy, 0, py, 0, ACROSS);
+            System.arraycopy(vz, 0, pz, 0, ACROSS);
+            System.arraycopy(vg, 0, pg, 0, ACROSS);
+            System.arraycopy(vu, 0, pu, 0, ACROSS);
+            have = true;
+        }
+        if (have) {
+            // The front: a bank across the toe, down into the ground.
+            double a = along + seed;
+            for (int k = 0; k < ACROSS - 1; k++) {
+                v(out, px[k], py[k], pz[k], ox, oy, oz, a + k * 0.4, 0.0, speed, heat, 1.0F, BANK, seed);
+                v(out, px[k + 1], py[k + 1], pz[k + 1], ox, oy, oz, a + (k + 1) * 0.4, 0.0, speed, heat, 1.0F, BANK, seed);
+                v(out, px[k + 1], pg[k + 1], pz[k + 1], ox, oy, oz, a + (k + 1) * 0.4, py[k + 1] - pg[k + 1], speed, heat, 1.0F, BANK, seed);
+                v(out, px[k], pg[k], pz[k], ox, oy, oz, a + k * 0.4, py[k] - pg[k], speed, heat, 1.0F, BANK, seed);
             }
         }
     }
 
-    private static final java.util.HashMap<Long, Long> COLUMNS = new java.util.HashMap<>();
+    private static void v(MeshBuffer out, double x, double y, double z, double ox, double oy, double oz, double u, double w, float speed,
+                          float heat, float near, int part, float seed) {
+        out.vertex(x - ox, y - oy, z - oz, u, w, speed, heat, near, 1.0F, 0, 1, 0, part, seed);
+    }
 
-    /** A corner of the coat: across the flow 0..1 and along it in blocks, measured from point {@code i}. */
-    private static void coatVertex(MeshBuffer out, Volcano.LavaFlow f, int i, double x, double y, double z, double tx, double tz,
-                                   double width, double fall, float speed, float heat, float near, float seed,
-                                   double camX, double camY, double camZ) {
-        double ox = x - f.xs[i];
-        double oz = z - f.zs[i];
-        double along = i + ox * tx + oz * tz + fall * 0.5;
-        double across = 0.5 + (ox * -tz + oz * tx) / width;
-        out.vertex(x - camX, y - camY, z - camZ, across, along + seed, speed, heat, near, 1.0F, 0, 1, 0, FLOW, seed);
+    /** The top of the ground at a column (first air above it), under any trees and plants. */
+    private int top(ClientLevel level, int x, int z) {
+        long key = ((long) x << 32) ^ (z & 0xFFFFFFFFL);
+        Integer cached = tops.get(key);
+        if (cached != null) {
+            return cached;
+        }
+        int y = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
+        net.minecraft.core.BlockPos.MutableBlockPos pos = new net.minecraft.core.BlockPos.MutableBlockPos();
+        for (int k = 0; k < 16 && y > level.getMinY() + 1; k++) {
+            pos.set(x, y - 1, z);
+            var st = level.getBlockState(pos);
+            if (st.is(net.minecraft.tags.BlockTags.LOGS) || st.is(net.minecraft.tags.BlockTags.LEAVES)
+                || st.is(dev.storms.registry.ModBlocks.CHARRED_LOG.get())) {
+                y--;
+            } else {
+                break;
+            }
+        }
+        tops.put(key, y);
+        return y;
+    }
+
+    /** At a block corner: the highest of the four columns around it. */
+    private int corner(ClientLevel level, int x, int z) {
+        long key = ((long) x << 32) ^ (z & 0xFFFFFFFFL);
+        Integer cached = corners.get(key);
+        if (cached != null) {
+            return cached;
+        }
+        int h = Math.max(Math.max(top(level, x - 1, z - 1), top(level, x, z - 1)), Math.max(top(level, x - 1, z), top(level, x, z)));
+        corners.put(key, h);
+        return h;
+    }
+
+    /**
+     * A smooth surface over the land that no block pokes through: the corners' heights,
+     * interpolated across each block.
+     */
+    private double envelope(ClientLevel level, double x, double z) {
+        int ix = (int) Math.floor(x);
+        int iz = (int) Math.floor(z);
+        double fx = x - ix;
+        double fz = z - iz;
+        double a = corner(level, ix, iz);
+        double b = corner(level, ix + 1, iz);
+        double c = corner(level, ix, iz + 1);
+        double d = corner(level, ix + 1, iz + 1);
+        return Noise.lerp(fz, Noise.lerp(fx, a, b), Noise.lerp(fx, c, d));
     }
 
     /** The lava lake in the caldera, once the summit has caved in to hold it. */

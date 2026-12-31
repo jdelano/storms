@@ -16,6 +16,8 @@ final class FunnelMesh {
     static final int CORE = 0;
     static final int WISPS = 1;
     static final int DEBRIS = 2;
+    /** The wall cloud: the lowered, turning collar of cloud the funnel rises into. */
+    static final int WALL = 3;
 
     /** The visible turning is capped, as fast spinning noise just looks like shimmer. */
     private static final double MAX_SPIN = 2.6;
@@ -75,7 +77,7 @@ final class FunnelMesh {
             ringZ[i] = axis[1] + leadZ;
             ringV[i] = z - drift;
             // Fading in at the tip and out where the wall cloud's own cloud takes over.
-            double a = Noise.smoothstep(0.0, Math.min(4.0, 0.3 * height), z - bottom) * (1.0 - Noise.smoothstep(0.72, 1.0, f));
+            double a = Noise.smoothstep(0.0, Math.min(4.0, 0.3 * height), z - bottom) * (1.0 - Noise.smoothstep(0.84, 1.0, f));
             ringA[i] = r < 0.25 ? 0.0 : a;
             any |= ringA[i] > 0.0;
             // Shadowed under the storm's base, and stained by dust near the ground.
@@ -94,6 +96,54 @@ final class FunnelMesh {
             tube(out, rings, (int) (around * 0.8), 1.1, 1.0, 0.5, turn * 1.15 + 0.37, 0.22, WISPS, camX, camY, camZ);
         }
         debrisCloud(out, t, camX, camY, camZ, time, leadX, leadZ, debris, detail, spin);
+        wallCloud(out, t, camX, camY, camZ, time, leadX, leadZ, detail, turn);
+    }
+
+    /**
+     * The wall cloud: a broad, lowered collar of cloud hanging under the storm's base where the
+     * funnel rises into it, lowest at the funnel, rising and breaking up outward into the base, its
+     * underside lumpy, turning slowly with the vortex. The funnel's top is lost up inside it, so
+     * there's no line where funnel ends and cloud begins.
+     */
+    private void wallCloud(MeshBuffer out, TornadoState t, double camX, double camY, double camZ, double time, double leadX, double leadZ,
+                           double detail, double turn) {
+        double strength = Noise.smoothstep(12.0, 40.0, t.vMax);
+        if (strength <= 0.0) {
+            return;
+        }
+        double height = t.height();
+        double outer = Noise.clamp(2.6 * t.maxFunnelRadius(), 40.0, 260.0);
+        double hang = Noise.clamp(0.16 * height + 0.05 * outer, 8.0, 40.0);
+        double base = t.cloudBaseY + 4.0;
+        double inner = Math.max(2.0, t.funnelRadius(t.groundY + height - hang * 0.7) * 0.85);
+        t.axisCenter(t.groundY + height, axis);
+        double cx = axis[0] + leadX;
+        double cz = axis[1] + leadZ;
+        double slow = turn * 0.3;
+        double turnRad = slow * TWO_PI;
+        int rings = 14;
+        int around = (int) Noise.clamp(48 * detail, 20, 72);
+        float glow = LightningFlashes.glowAt(cx, base, cz);
+        float shade = 0.4F * (1.0F + 1.6F * glow);
+        for (int i = 0; i < rings; i++) {
+            for (int j = 0; j < around; j++) {
+                for (int c = 0; c < 4; c++) {
+                    int ri = i + (c >= 2 ? 1 : 0);
+                    int aj = j + (c == 1 || c == 2 ? 1 : 0);
+                    double rf = (double) ri / rings;
+                    double u = (double) aj / around;
+                    double ang = u * TWO_PI;
+                    double r = inner + (outer - inner) * Math.pow(rf, 1.3);
+                    // Lumps on its underside, carried round as it turns, deepest near the funnel.
+                    double ta = ang + turnRad;
+                    double lump = Noise.fractal2(seed + 9, Math.cos(ta) * (6.0 + r * 0.012), Math.sin(ta) * (6.0 + r * 0.012));
+                    double y = base - hang * Math.pow(1.0 - rf, 1.6) * (1.0 + 0.25 * lump) - 2.0 * rf;
+                    float a = (float) (strength * 0.97);
+                    out.vertex(cx + Math.cos(ang) * r - camX, y - camY, cz + Math.sin(ang) * r - camZ, u + slow, rf, shade, shade,
+                        shade * 1.05F, a, 0, -1, 0, WALL, r);
+                }
+            }
+        }
     }
 
     /**

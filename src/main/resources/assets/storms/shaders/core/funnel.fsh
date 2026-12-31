@@ -48,6 +48,18 @@ void main() {
         float fine = storms_fbm(p * 0.5 + vec3(5.0), 2);
         rgb *= 0.72 + 0.5 * wisp + 0.1 * (fine - 0.5);
         alpha *= smoothstep(0.5, 0.8, wisp + (fine - 0.5) * 0.2) * smoothstep(0.08, 0.6, facing);
+    } else if (shell == 3) {
+        // The wall cloud: a lowered, ragged collar of cloud under the storm's base, around the top
+        // of the funnel. UV y runs from where the funnel enters it (0) out to its edge (1), where it
+        // breaks up into the base.
+        float rf = texCoord0.y;
+        vec3 q = vec3(cos(ang) * radius, sin(ang) * radius, 0.0);
+        float lumps = storms_fbm(q * 0.04 + vec3(0.0, 0.0, 3.0), 5);
+        float detail = storms_fbm(q * 0.15 + vec3(11.0, 5.0, 0.0), 3);
+        rgb *= 0.55 + 0.6 * lumps + 0.15 * (detail - 0.5);
+        // Solid around the funnel, breaking up into ragged scud toward its edge.
+        float edge = rf + (lumps - 0.5) * 0.6 + (detail - 0.5) * 0.2;
+        alpha *= 1.0 - smoothstep(0.35, 0.95, edge);
     } else {
         float churn = storms_fbm(p * vec3(0.14, 0.14, 0.11) + vec3(73.0), 5);
         float grit = storms_fbm(p * 0.8, 2);

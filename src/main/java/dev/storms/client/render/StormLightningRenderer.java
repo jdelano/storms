@@ -27,6 +27,11 @@ public final class StormLightningRenderer extends EntityRenderer<LightningBolt, 
     private static final double AFTERGLOW = 0.12;
     private static final Field LIFE = lifeField();
     private static int drawn;
+    /** With a shader pack on, the bolts to draw once the pack has drawn the world (see StormMeshes). */
+    private static final java.util.List<Late> LATE = new java.util.ArrayList<>();
+
+    private record Late(double x, double y, double z, BoltShape shape, float brightness) {
+    }
     private static int extracted;
     private static int lit;
 
@@ -132,8 +137,28 @@ public final class StormLightningRenderer extends EntityRenderer<LightningBolt, 
         double eyeZ = camera.pos.z - state.z;
         float brightness = state.brightness;
         drawn++;
+        if (ShaderCompat.shaderPackInUse()) {
+            if (LATE.size() < 64) {
+                LATE.add(new Late(state.x, state.y, state.z, shape, brightness));
+            }
+            return;
+        }
         collector.submitCustomGeometry(poseStack, StormRenderPipelines.BOLT_TYPE,
             (pose, buffer) -> BoltRibbons.emit(buffer, pose.pose(), shape, 0.0, 0.0, 0.0, 1.0, 0.0, eyeX, eyeY, eyeZ, brightness));
+    }
+
+    /** Draws the bolts held back for a shader pack, relative to the camera, and forgets them. */
+    static void drawLate(net.minecraft.client.renderer.MultiBufferSource.BufferSource buffers, double camX, double camY, double camZ) {
+        if (LATE.isEmpty()) {
+            return;
+        }
+        com.mojang.blaze3d.vertex.VertexConsumer out = buffers.getBuffer(StormRenderPipelines.BOLT_TYPE);
+        org.joml.Matrix4f identity = new org.joml.Matrix4f();
+        for (Late b : LATE) {
+            BoltRibbons.emit(out, identity, b.shape(), b.x() - camX, b.y() - camY, b.z() - camZ, 1.0, 0.0, 0.0, 0.0, 0.0, b.brightness());
+        }
+        buffers.endBatch(StormRenderPipelines.BOLT_TYPE);
+        LATE.clear();
     }
 
     @Override

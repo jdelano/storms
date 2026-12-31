@@ -48,6 +48,35 @@ public final class StormMeshes {
     }
 
     public static void onAfterTranslucentBlocks(RenderLevelStageEvent.AfterTranslucentBlocks event) {
+        if (!ShaderCompat.shaderPackInUse()) {
+            render();
+        }
+    }
+
+    /**
+     * With a shader pack on, Iris draws the world into its own buffers and only at the end puts its
+     * finished picture on the screen, over anything drawn there before. It knows nothing of the
+     * storm meshes' own shaders, so they're drawn once it's done, onto that picture, tested against
+     * the depth it leaves.
+     */
+    public static void onAfterLevel(RenderLevelStageEvent.AfterLevel event) {
+        if (ShaderCompat.shaderPackInUse()) {
+            // By now the level has taken the camera's turn back off the model-view stack.
+            org.joml.Matrix4fStack view = com.mojang.blaze3d.systems.RenderSystem.getModelViewStack();
+            view.pushMatrix();
+            view.mul(event.getModelViewMatrix());
+            try {
+                render();
+                Vec3 cam = Minecraft.getInstance().gameRenderer.getMainCamera().position();
+                StormLightningRenderer.drawLate(Minecraft.getInstance().renderBuffers().bufferSource(), cam.x, cam.y, cam.z);
+                crawlers();
+            } finally {
+                view.popMatrix();
+            }
+        }
+    }
+
+    private static void render() {
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null) {
             return;
@@ -157,6 +186,12 @@ public final class StormMeshes {
 
     /** Crawlers: lightning running along the underside of the cloud, drawn over the cloud's sprites. */
     public static void onAfterWeather(RenderLevelStageEvent.AfterWeather event) {
+        if (!ShaderCompat.shaderPackInUse()) {
+            crawlers();
+        }
+    }
+
+    private static void crawlers() {
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null || !LightningFlashes.any()) {
             return;
@@ -219,11 +254,9 @@ public final class StormMeshes {
             return;
         }
         MultiBufferSource.BufferSource buffers = mc.renderBuffers().bufferSource();
-        if (!ShaderCompat.shaderPackInUse()) {
-            VertexConsumer d = buffers.getBuffer(depth);
-            mesh.emit(d, densePart, StormRenderPipelines.MESH_DEPTH_CUTOUT);
-            buffers.endBatch(depth);
-        }
+        VertexConsumer d = buffers.getBuffer(depth);
+        mesh.emit(d, densePart, StormRenderPipelines.MESH_DEPTH_CUTOUT);
+        buffers.endBatch(depth);
         VertexConsumer c = buffers.getBuffer(color);
         mesh.emit(c, -1, 0.003F);
         buffers.endBatch(color);

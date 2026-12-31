@@ -76,6 +76,7 @@ public final class StormsClient {
         game.addListener(LocalWeather::onExtractLevel);
         game.addListener(dev.storms.client.render.StormMeshes::onAfterTranslucentBlocks);
         game.addListener(dev.storms.client.render.StormMeshes::onAfterWeather);
+        game.addListener(dev.storms.client.render.StormMeshes::onAfterLevel);
         game.addListener(StormsClient::onItemTooltip);
     }
 

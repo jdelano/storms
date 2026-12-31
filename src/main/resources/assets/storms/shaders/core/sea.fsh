@@ -41,18 +41,24 @@ void main() {
     vec3 color = mix(DEEP, CREST, waveHeight);
     color = mix(color, SKY, min(1.0, fresnel * 0.9));
 
-    float foamNoise = storms_fbm(vec3(worldXZ * 0.33 + drift * 0.7, seconds * 0.25), 4);
-    float caps = smoothstep(0.6, 0.82, waveHeight + (foamNoise - 0.5) * 0.55) * smoothstep(0.25, 0.85, rough);
+    // Along the wind and across it: whitecaps and foam are drawn out along the wind.
     vec2 along = vec2(dot(worldXZ, windDir), dot(worldXZ, vec2(-windDir.y, windDir.x)));
-    float streak = storms_ridged(vec3(along.x * 0.045 - seconds * 0.35, along.y * 0.6, 5.0), 3);
-    float streaks = smoothstep(0.7, 0.95, streak) * smoothstep(0.45, 1.0, rough) * 0.55;
+    // Whitecaps break only on the highest crests, as ragged bands across the wind, spilling down
+    // the front of the wave; behind each a fading lace of foam is left on the water.
+    float capNoise = storms_fbm(vec3(along.x * 0.25 - seconds * 0.4, along.y * 0.12, seconds * 0.2), 4);
+    float crest = smoothstep(0.68, 0.9, waveHeight + (capNoise - 0.5) * 0.35);
+    float caps = crest * smoothstep(0.35, 0.9, rough) * smoothstep(0.42, 0.6, capNoise);
+    vec2 lp = vec2(along.x * 0.18 - seconds * 0.25, along.y * 0.4);
+    vec2 cells = storms_cells(lp + vec2(storms_noise(vec3(lp * 0.6, 2.0)), storms_noise(vec3(lp * 0.6, 7.0))) * 0.7);
+    float lines = 1.0 - smoothstep(0.0, 0.07, cells.y - cells.x);
+    float patchy = smoothstep(0.45, 0.7, storms_fbm(vec3(along.x * 0.05 - seconds * 0.15, along.y * 0.09, 9.0), 3));
+    float lace = lines * patchy * smoothstep(0.4, 1.0, rough) * 0.5;
+    // Long streaks of foam blown along the wind in a full gale.
+    float streak = storms_ridged(vec3(along.x * 0.03 - seconds * 0.3, along.y * 0.5, 5.0), 3);
+    float streaks = smoothstep(0.78, 0.96, streak) * smoothstep(0.6, 1.0, rough) * 0.4;
     float surfNoise = storms_fbm(vec3(worldXZ * 0.25, seconds * 0.6), 3);
     float surf = shore * smoothstep(0.3, 0.62, surfNoise + 0.25 * sin(seconds * 1.4 + dot(worldXZ, windDir) * 0.45));
-    // A tsunami's water boils with lacy foam, in lines and patches.
-    float laceLines = storms_ridged(vec3(worldXZ * 0.42 + drift * 0.5, seconds * 0.35), 3);
-    float patches = storms_fbm(vec3(worldXZ * 0.12 - drift * 0.2, seconds * 0.15 + 4.0), 3);
-    float boil = churn * clamp(smoothstep(0.66, 0.9, laceLines) * 0.9 + smoothstep(0.55, 0.75, patches) * 0.5, 0.0, 1.0);
-    float foam = clamp(caps + streaks + surf * 0.9 + boil, 0.0, 1.0);
+    float foam = clamp(caps + lace + streaks + surf * 0.9, 0.0, 1.0);
     color = mix(color, FOAM, foam) * light;
 
     float alpha = edgeAlpha * mix(0.82, 0.97, foam) * smoothstep(0.03, 0.22, max(rough, churn));

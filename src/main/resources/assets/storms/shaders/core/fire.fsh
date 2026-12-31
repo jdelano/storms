@@ -112,7 +112,8 @@ void main() {
             float vEnd = 2.0 / max(headShare, 0.02);
             float u = (uv.x - 0.5) * 2.0;
             float v = uv.y * vEnd;
-            float n = storms_fbm(vec3(uv.x * 3.0, uv.y * 6.0, seed + t * 2.0), 3);
+            // One octave of noise is enough for a clot this size, and keeps hundreds of them cheap.
+            float n = storms_noise(vec3(uv.x * 2.5, uv.y * 4.0, seed + t * 2.0));
             float d;
             float coverage;
             if (v < 1.0 || vEnd <= 2.0) {
@@ -124,20 +125,19 @@ void main() {
                 // Blurred along its flight, the tail is the clot's passing: thinner and fainter.
                 coverage = mix(0.85, 0.08, k);
             }
-            float body = 1.0 - smoothstep(0.55, 1.0, d + (n - 0.5) * 0.35);
+            float body = 1.0 - smoothstep(0.55, 1.0, d + (n - 0.5) * 0.3);
             if (body < 0.02) {
                 discard;
             }
-            float temp = clamp(burn * (0.82 + 0.3 * n) * (1.0 - 0.3 * smoothstep(0.3, 1.0, d)), 0.0, 1.0);
+            float temp = clamp(burn * (0.85 + 0.25 * n) * (1.0 - 0.3 * smoothstep(0.3, 1.0, d)), 0.0, 1.0);
             vec3 hot = flameColor(temp) * (0.45 + 1.0 * temp);
             // Cooling, it skins over dark red, then near black.
             vec3 cold = vec3(0.07, 0.04, 0.03) * light + flameColor(0.0) * 0.25 * temp;
             vec3 c = mix(cold, hot, smoothstep(0.18, 0.5, temp));
             if (vertexColor.g > 0.5) {
-                // A bomb: a crust of dark lava cracking open over the glow inside as it flies.
-                vec2 cells = storms_cells(vec2(u, v) * 1.7 + seed);
-                float crack = 1.0 - smoothstep(0.0, 0.12 + 0.25 * burn, cells.y - cells.x);
-                c = mix(vec3(0.08, 0.06, 0.05) * light, hot, clamp(crack + (burn - 0.6) * 1.5, 0.0, 1.0));
+                // A bomb: a skin of dark lava over the glow inside, torn open where it's hottest.
+                float skin = smoothstep(0.35, 0.65, n + (0.6 - burn) * 1.2 + d * 0.3);
+                c = mix(hot, vec3(0.08, 0.06, 0.05) * light + flameColor(0.0) * 0.15, skin);
             }
             float a = body * coverage * opacity;
             rgb = c * a;

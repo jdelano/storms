@@ -113,7 +113,9 @@ swirling dust cloud.
   where its wind blows onshore. Its water knocks things down the way a tsunami's does, a little
   less hard, and carries you along.
   - Flood water is real water. It is all remembered and drains away afterwards, so it never leaves
-    new lakes behind.
+    new lakes behind. Like a real tsunami, it builds up only in the shallows and on land: out over
+    the open sea the wave is drawn, not built from water, so it costs little and leaves nothing
+    standing in the sea.
 - **Firestorms.** Wildfires break out in hot, dry country (savanna, badlands and the like), now and
   then elsewhere that's warm, and where a storm's lightning strikes dry ground out of the rain.
   - A fire runs before the wind: fast downwind, slowly against it, and not at all across water,

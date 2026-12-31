@@ -142,7 +142,7 @@ public final class VolcanoMesh {
                 pyroclastic(out, level, v, p, partial, camX, camY, camZ);
             }
             if (Math.hypot(v.x - camX, v.z - camZ) < 900.0) {
-                spray(out, v, (v.age + partial) / 20.0, camX, camY, camZ);
+                spray(out, v, (dev.storms.client.ClientStormManager.clientTicks() + partial) / 20.0, camX, camY, camZ);
             }
         }
         ejecta(out, (float) partial, camX, camY, camZ);
@@ -154,69 +154,78 @@ public final class VolcanoMesh {
      * out and cooling from yellow-orange to deep red as they rise, slow and fall back into the lake,
      * each blurred into a short streak along its flight as the eye sees it, with the air around the
      * fountain glowing with their light.
+     *
+     * @param now seconds on the client's own steady clock
      */
-    private static void spray(MeshBuffer out, Volcano v, double time, double camX, double camY, double camZ) {
+    private static void spray(MeshBuffer out, Volcano v, double now, double camX, double camY, double camZ) {
         double e = v.eruption();
         if (v.phase != Volcano.Phase.ERUPTING || e < 0.3) {
             return;
         }
-        double pulse = 0.65 + 0.35 * Noise.fractal(v.seed + 21, v.age / 25.0);
-        double height = (14.0 + 60.0 * e) * pulse;
         double g = Volcano.GRAVITY * 400.0;
-        double v0 = Math.sqrt(2.0 * g * height);
+        double top = 14.0 + 60.0 * e;
+        double v0 = Math.sqrt(2.0 * g * top);
         double vent = v.lakeY() + 0.3;
         double mouth = 1.5 + 2.5 * e;
         double dist = Math.sqrt((v.x - camX) * (v.x - camX) + (vent - camY) * (vent - camY) + (v.z - camZ) * (v.z - camZ));
-        int count = (int) ((160 + 340 * e) * (dist > 300.0 ? 0.5 : 1.0));
+        int count = (int) ((120 + 240 * e) * (dist > 300.0 ? 0.5 : 1.0));
         float seed = (float) (Math.floorMod(v.seed, 997L) / 10.0);
-        double blur = 1.0 / 14.0;
         for (int k = 0; k < count; k++) {
-            double speed = v0 * (0.4 + 0.6 * Math.sqrt(rnd(v.seed, k, 1)));
-            double tilt = Math.pow(rnd(v.seed, k, 2), 1.6) * 0.32;
-            double az = rnd(v.seed, k, 3) * Math.PI * 2.0;
-            double up = speed * Math.cos(tilt);
-            double out1 = speed * Math.sin(tilt);
-            double flight = 2.0 * up / g;
-            double phase = frac(time / flight + rnd(v.seed, k, 4));
-            double t = phase * flight;
-            double start = Math.sqrt(rnd(v.seed, k, 5)) * mouth;
-            double c = Math.cos(az);
-            double s = Math.sin(az);
-            double x = v.x + c * (start + out1 * t);
-            double y = vent + up * t - 0.5 * g * t * t;
-            double z = v.z + s * (start + out1 * t);
-            double vy = up - g * t;
-            double w = (0.5 + 1.3 * rnd(v.seed, k, 6)) * (0.8 + 0.7 * e);
-            float heat = (float) Math.max(0.22, 1.0 - 0.6 * Math.pow(phase, 0.8) - 0.2 * rnd(v.seed, k, 7));
-            FireMesh.streak(out, x, y, z, c * out1 * blur, vy * blur, s * out1 * blur, w, heat, 0.0F, 1.0F, FireMesh.SPATTER,
-                seed + k % 13, camX, camY, camZ);
+            clot(out, v, 0, k, now, g, v0, 0.4, 1.0, 0.32, vent, mouth, 0.25, 0.95, e, seed, camX, camY, camZ);
         }
         // Its root: a dense, near white-hot column of lava where it leaves the vent, tearing apart
         // into clots as it rises.
-        int root = (int) (90 * e);
+        int root = (int) (60 * e);
         for (int k = 0; k < root; k++) {
-            double speed = v0 * (0.2 + 0.3 * rnd(v.seed, k, 11));
-            double tilt = rnd(v.seed, k, 12) * 0.12;
-            double az = rnd(v.seed, k, 13) * Math.PI * 2.0;
-            double up = speed * Math.cos(tilt);
-            double out1 = speed * Math.sin(tilt);
-            double flight = 2.0 * up / g;
-            double phase = frac(time / flight + rnd(v.seed, k, 14));
-            double t = phase * flight;
-            double start = Math.sqrt(rnd(v.seed, k, 15)) * mouth * 0.7;
-            double c = Math.cos(az);
-            double s = Math.sin(az);
-            double vy = up - g * t;
-            double w = (1.6 + 2.4 * rnd(v.seed, k, 16)) * (0.8 + 0.5 * e);
-            float heat = (float) (1.0 - 0.35 * phase);
-            FireMesh.streak(out, v.x + c * (start + out1 * t), vent + up * t - 0.5 * g * t * t, v.z + s * (start + out1 * t), c * out1 * blur,
-                vy * blur, s * out1 * blur, w, heat, 0.0F, 1.0F, FireMesh.SPATTER, seed + k % 11, camX, camY, camZ);
+            clot(out, v, 1, k, now, g, v0, 0.18, 0.5, 0.12, vent, mouth * 0.7, 0.7, 1.9, e, seed, camX, camY, camZ);
         }
         // The air around the fountain glows with its light.
-        FireMesh.sprite(out, v.x, vent + height * 0.35, v.z, height * 1.3 + 24.0, (float) (0.6 + 0.4 * e), 0.0F, 1.0F, (float) (0.9 * e),
+        double pulse = 0.65 + 0.35 * Noise.fractal(v.seed + 21, now * 0.8);
+        FireMesh.sprite(out, v.x, vent + top * pulse * 0.35, v.z, top * 0.8 + 16.0, (float) (0.6 + 0.4 * e), 0.0F, 1.0F, (float) (0.9 * e),
             FireMesh.SPATTER, seed, camX, camY, camZ);
-        FireMesh.sprite(out, v.x, vent + 2.0, v.z, mouth * 6.0 + 10.0, 1.0F, 0.0F, 1.0F, (float) e, FireMesh.SPATTER, seed + 1, camX, camY,
+        FireMesh.sprite(out, v.x, vent + 2.0, v.z, mouth * 5.0 + 8.0, 1.0F, 0.0F, 1.0F, (float) e, FireMesh.SPATTER, seed + 1, camX, camY,
             camZ);
+    }
+
+    /**
+     * One clot of a fountain in flight. A clot is thrown up again and again, each throw in its own
+     * direction and with the fountain's strength at the moment it left the vent, so that it flies one
+     * smooth arc from the vent back down to the lake whatever the fountain does meanwhile.
+     *
+     * @param lo the least of the fountain's full speed it's thrown with
+     * @param hi the most
+     */
+    private static void clot(MeshBuffer out, Volcano v, int set, int k, double now, double g, double v0, double lo, double hi, double tiltMax,
+                             double vent, double mouth, double wLo, double wHi, double e, float seed, double camX, double camY, double camZ) {
+        long id = v.seed * 31L + set * 7919L;
+        double share = lo + (hi - lo) * Math.sqrt(rnd(id, k, 1));
+        // Thrown again once its longest flight (at the fountain's strongest) is over.
+        double longest = 2.0 * v0 * share / g;
+        double cycle = now / longest + rnd(id, k, 4);
+        long thrown = (long) Math.floor(cycle);
+        double t = (cycle - thrown) * longest;
+        double pulse = 0.65 + 0.35 * Noise.fractal(v.seed + 21, (now - t) * 0.8);
+        long key = id + thrown * 0x632BE59BD9B4E019L;
+        double tilt = Math.pow(rnd(key, k, 2), 1.6) * tiltMax;
+        double az = rnd(key, k, 3) * Math.PI * 2.0;
+        double speed = v0 * share * Math.sqrt(pulse);
+        double up = speed * Math.cos(tilt);
+        double side = speed * Math.sin(tilt);
+        double flight = 2.0 * up / g;
+        if (t >= flight) {
+            // Already fallen back into the lake.
+            return;
+        }
+        double phase = t / flight;
+        double start = Math.sqrt(rnd(key, k, 5)) * mouth;
+        double c = Math.cos(az);
+        double s = Math.sin(az);
+        double vy = up - g * t;
+        double w = (wLo + (wHi - wLo) * rnd(key, k, 6)) * (0.8 + 0.5 * e);
+        float heat = (float) Math.max(0.22, 1.0 - 0.6 * Math.pow(phase, 0.8) - 0.15 * rnd(key, k, 7));
+        double blur = 1.0 / 22.0;
+        FireMesh.streak(out, v.x + c * (start + side * t), vent + up * t - 0.5 * g * t * t, v.z + s * (start + side * t), c * side * blur,
+            vy * blur, s * side * blur, w, heat, 0.0F, 1.0F, FireMesh.SPATTER, seed + k % 13, camX, camY, camZ);
     }
 
     /** Lava bombs and spatter in flight: glowing clots blurred along their arcs, the bombs trailing smoke. */
@@ -230,7 +239,7 @@ public final class VolcanoMesh {
                 continue;
             }
             float seed = (float) (Math.floorMod(System.identityHashCode(p), 97) / 10.0);
-            double blur = 1.6;
+            double blur = 1.1;
             FireMesh.streak(out, a[0], a[1], a[2], a[3] * blur, a[4] * blur, a[5] * blur, p.size(), p.heat(), p.bomb() ? 1.0F : 0.0F, 1.0F,
                 FireMesh.SPATTER, seed, camX, camY, camZ);
             if (p.bomb()) {

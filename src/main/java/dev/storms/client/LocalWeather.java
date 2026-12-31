@@ -615,7 +615,10 @@ public final class LocalWeather {
             // Smoke filters the daylight to a dim orange-brown, lit redder by flames nearby.
             float brightest = Math.max(event.getRed(), Math.max(event.getGreen(), event.getBlue()));
             float light = Math.min(0.85F, brightest * 0.9F + 0.04F);
-            float fire = (float) ClientFires.glow();
+            // The flames' light shows in the smoke most when it's dark; by day the sun drowns it.
+            net.minecraft.client.multiplayer.ClientLevel lvl = net.minecraft.client.Minecraft.getInstance().level;
+            float dark = lvl == null ? 0.0F : Math.min(1.0F, lvl.getSkyDarken() / 11.0F);
+            float fire = (float) ClientFires.glow() * (0.25F + 0.75F * dark);
             float s = (float) Math.min(1.0, smoke * 1.3);
             event.setRed(Noise.lerpF(event.getRed(), Math.min(1.0F, 0.56F * light + 0.45F * fire), s));
             event.setGreen(Noise.lerpF(event.getGreen(), 0.46F * light + 0.14F * fire, s));

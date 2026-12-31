@@ -51,6 +51,13 @@ public final class FloodManager {
     static final double LOSS = Tsunami.INLAND_LOSS;
     /** How far below sea level a flood fills hollows in the land it runs over. */
     private static final int HOLLOW_DEPTH = 6;
+    /**
+     * Sea deeper than this is open sea, where the flood raises no water above the surface: a
+     * tsunami is low out there and only builds up high in the shallows and on land, and the wave
+     * itself is drawn by the client. Stacking real water over the open sea cost a great deal and
+     * left pillars of it standing as it drained.
+     */
+    private static final int SHALLOWS = 6;
     /** Width of the band at the edge of the flooded area over which the flood level falls away. */
     private static final int EDGE = 20;
     private static final int COLUMNS_PER_TICK = 3000;
@@ -315,6 +322,21 @@ public final class FloodManager {
         return fluid.is(FluidTags.WATER) && fluid.isSource() && !data.placed.contains(pos.asLong());
     }
 
+    /**
+     * Open sea too deep for a flood to raise water over (see {@link #SHALLOWS}): water at the
+     * surface (whatever may be running over it) and still water deep down, so not land over a
+     * pocket of water underground.
+     */
+    private boolean isDeepSea(int x, int z, BlockPos.MutableBlockPos pos) {
+        pos.set(x, seaLevel - 1, z);
+        if (!level.getBlockState(pos).getFluidState().is(FluidTags.WATER)) {
+            return false;
+        }
+        pos.set(x, seaLevel - 1 - SHALLOWS, z);
+        FluidState fluid = level.getBlockState(pos).getFluidState();
+        return fluid.is(FluidTags.WATER) && fluid.isSource();
+    }
+
     private void startSweep() {
         seen.clear();
         queue.clear();
@@ -394,6 +416,10 @@ public final class FloodManager {
         }
         boolean wet = sea;
         int floor = seaLevel - 1 - HOLLOW_DEPTH;
+        if (isDeepSea(x, z, pos)) {
+            // Open sea: the flood passes on toward the shore without raising water here.
+            top = Integer.MIN_VALUE;
+        }
         if (!sea && top > struck.get(c)) {
             if (budget <= 0) {
                 return false;
@@ -594,6 +620,10 @@ public final class FloodManager {
 
     /** The highest flood block to keep in a column, or {@link #NONE} to drain it all. */
     private int keepTop(int x, int z) {
+        BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+        if (isDeepSea(x, z, pos)) {
+            return NONE;
+        }
         long c = column(x, z);
         int d = inland.get(c);
         if (d < 0) {

@@ -2402,6 +2402,8 @@ public final class AutoTest {
                 LOG.info("[autotest] tsunami ashore: sea raised {} blocks at the shore, water above sea level {} (was {})",
                     String.format("%.1f", dev.storms.server.FloodManager.get(level).riseAt(coast.getX(), coast.getZ())),
                     waterAbove(level, coast, 64), waterBefore);
+                LOG.info("[autotest] tsunami ashore: flood water over the open sea {} blocks (should be none), {} placed in all",
+                    floodOverOpenSea(level, coast), dev.storms.server.FloodManager.get(level).floodedBlocks());
             }
         }), m -> {
             BlockPos c = coast;
@@ -3033,6 +3035,21 @@ public final class AutoTest {
             return volcanoView(m, 70.0);
         }));
         STEPS.add(new Step("storms_29d_fountain_close", 80, null, AutoTest::calderaView));
+        STEPS.add(new Step("storms_29d_fountain_rim", 40, null, m -> {
+            // On the caldera's rim beside the fountain, as a player would stand to watch it.
+            var vs = dev.storms.client.ClientVolcanoes.volcanoes();
+            if (vs.isEmpty()) {
+                return volcanoView(m, 40.0);
+            }
+            var v = vs.get(0);
+            if (stepTick == 20 || stepTick == 23) {
+                Screenshot.grab(m.gameDirectory, "storms_29d_fountain_rim_" + stepTick + ".png", m.getMainRenderTarget(), 1,
+                    msg -> LOG.info("[autotest] {}", msg.getString()));
+                LOG.info("[autotest] fountain from the rim: fps {}, fire quads {}, spatter and bombs in flight {}", m.getFps(),
+                    dev.storms.client.render.StormMeshes.fireQuads(), dev.storms.client.particle.LavaBombParticle.live().size());
+            }
+            return new double[]{v.x + v.calderaRadius * 1.15, v.lakeY() + 16.0, v.z + 3.0, v.x, v.lakeY() + 14.0, v.z};
+        }));
         STEPS.add(new Step("storms_29e_lava_flow", 200, null, m -> {
             if (stepTick == 199) {
                 logVolcano(m, "lava close up");
@@ -4958,6 +4975,37 @@ public final class AutoTest {
         }
         return new double[]{volcanoCam.getX() + 0.5, volcanoCam.getY() + 30.0, volcanoCam.getZ() + 0.5, volcanoSite.getX() + 0.5,
             volcanoSite.getY() + 30.0 + lift, volcanoSite.getZ() + 0.5};
+    }
+
+    /** Flood water standing above the sea surface over deep sea, within 120 blocks of a point. */
+    private static int floodOverOpenSea(ServerLevel level, BlockPos at) {
+        int sea = level.getSeaLevel();
+        int n = 0;
+        BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
+        for (int dx = -120; dx <= 120; dx += 2) {
+            for (int dz = -120; dz <= 120; dz += 2) {
+                int x = at.getX() + dx;
+                int z = at.getZ() + dz;
+                p.set(x, sea - 7, z);
+                if (!level.getFluidState(p).isSource()) {
+                    continue;
+                }
+                p.set(x, sea - 1, z);
+                if (!level.getFluidState(p).is(net.minecraft.tags.FluidTags.WATER)) {
+                    continue;
+                }
+                for (int y = sea; y < sea + 30; y++) {
+                    p.set(x, y, z);
+                    if (dev.storms.server.FloodManager.isFloodWater(level, p)) {
+                        if (n++ == 0) {
+                            LOG.info("[autotest]   e.g. flood water over the sea at {}, the surface below {}, depth {}", p.immutable(),
+                                level.getBlockState(new BlockPos(x, sea - 1, z)), level.getBlockState(new BlockPos(x, sea - 7, z)));
+                        }
+                    }
+                }
+            }
+        }
+        return n;
     }
 
     /** Above the caldera's rim, looking down across the lava lake at the fountain. */

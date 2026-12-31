@@ -59,7 +59,7 @@ public final class LavaBombParticle extends SingleQuadParticle {
         this.friction = 1.0F;
         this.hasPhysics = false;
         this.lifetime = 600;
-        this.size = bomb ? 0.5F + random.nextFloat() * 0.9F : 0.18F + random.nextFloat() * 0.35F;
+        this.size = bomb ? 0.45F + random.nextFloat() * 0.8F : 0.15F + random.nextFloat() * 0.3F;
         this.quadSize = size;
         setSize(0.1F, 0.1F);
         setColor(1.0F, 0.75F, 0.3F);

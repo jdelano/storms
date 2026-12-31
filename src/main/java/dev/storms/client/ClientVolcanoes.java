@@ -202,7 +202,7 @@ public final class ClientVolcanoes {
             double e = v.eruption();
             if (v.phase == Volcano.Phase.ERUPTING && dist < 400.0) {
                 // The fountain's spatter: most of it falls back into the caldera.
-                int n = (int) (e * 6.0);
+                int n = RANDOM.nextDouble() < e * 2.5 % 1.0 ? (int) (e * 2.5) + 1 : (int) (e * 2.5);
                 for (int k = 0; k < n; k++) {
                     double a = RANDOM.nextDouble() * Math.PI * 2.0;
                     double h = RANDOM.nextDouble() * 0.35 * e;

@@ -113,8 +113,8 @@ Transparency too.
   crackling with lightning, and a cloud of ash spreading over the land, turning the day to a grey
   gloom and burying it in layers of volcanic ash.
 - **Lava flows** creep down the flanks and on across the land as one smooth surface, not blocks:
-  a glowing, oozing river with rafts of crust riding on it, crusting over with black plates as it
-  cools, leaving a tongue of rock behind. The woods beside them
+  a channel of orange melt streaked by the flow, with crust riding on it, between levees of black
+  crust glowing through their cracks, crusting over as it cools and leaving a tongue of rock behind. The woods beside them
   burst into a wildfire, and where one reaches the sea it's quenched in billows of steam.
 - **Pyroclastic flows,** boiling avalanches of searing ash, pour down the mountain's sides faster
   than you can run.

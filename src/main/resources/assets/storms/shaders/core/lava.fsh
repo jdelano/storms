@@ -164,58 +164,57 @@ void main() {
         rgb = surface;
         glow = seamGlow + melt * open;
     } else {
-        // Lava: a glowing river in the middle, crusting over toward the edges as it cools, the
-        // crust breaking into plates that drift with the flow, glowing between them; the edges
-        // a levee of dark, cooled rock with red cracks. Lumpy, lobed edges and toes at the front.
-        vec2 p;
-        float across;
-        float centre;
-        if (part == 1) {
-            // A lava lake: churning in cells, crust plates jostling over it.
-            p = uv * 0.35;
-            across = 0.0;
-            centre = 1.0;
-        } else {
-            across = abs(uv.x - 0.5) * 2.0;
-            p = vec2(uv.x * 4.0, uv.y * 0.6 - t * (0.15 + 0.6 * speed) * 0.6);
-            centre = 1.0 - across;
-        }
+        // A lava flow as a real channelled flow looks: a river of orange melt down the middle,
+        // drawn out into streaks along the flow by the shear, dark skins forming on it and
+        // streaming with it in folds, rafts of torn crust riding down; thin bright seams along its
+        // margins where it shears past the levees; and levees of dark, rubbly crust either side,
+        // glowing through their cracks. The cooler it is, the narrower the channel and the more of
+        // it crusts over, until a stopped flow is dark rock veined with red. Lumpy, lobed edges and
+        // a skin cracking open over the bulging front.
+        float across = abs(uv.x - 0.5) * 2.0;
+        float flowT = t * (0.15 + 0.6 * speed) * 0.6;
+        vec2 p = vec2(uv.x * 4.0, uv.y * 0.6 - flowT);
         float n = storms_fbm(vec3(p * 1.7, seed + t * 0.05), 4);
-        // Lumpy edges.
         float edge = across + (n - 0.5) * 0.35 + front * 0.25 * storms_noise(vec3(uv * vec2(3.0, 1.5), seed));
         edge = min(edge, 1.0);
-        // How much of the flow is still open, molten channel: narrower as it cools.
-        float open = heat * (part == 1 ? 1.0 : 1.0 - smoothstep(0.15 + 0.45 * heat, 0.4 + 0.45 * heat, edge));
-        // Plates of crust riding on the melt; the cracks between them glow.
-        // Warped, so the plates come in all sizes and shapes; only some of the cracks glow, more of
-        // them the hotter it is.
+        // The open channel, narrowing as the flow cools.
+        float channelHalf = 0.08 + 0.4 * heat;
+        float channel = (1.0 - smoothstep(channelHalf - 0.12, channelHalf, edge)) * step(0.06, heat);
+        // The melt moves fastest in the middle, and the shear draws it out into streaks.
+        float centre = 1.0 - across * across;
+        // One speed for all of it: a speed varying across would shear the pattern without end.
+        float run = flowT;
+        vec2 sw = vec2(storms_noise(vec3(uv.x * 2.0, uv.y * 0.2 - run, seed + 2.0)), 0.0) - 0.5;
+        float streaks = storms_fbm(vec3(uv.x * 8.0 + sw.x * 1.5, uv.y * 0.1 - run * 0.5, seed + 4.0), 4);
+        float folds = storms_fbm(vec3(uv.x * 7.0 + sw.x * 2.0, uv.y * 0.13 - run * 0.5, seed + 9.0), 4);
+        float skin = smoothstep(0.56, 0.72, folds + (streaks - 0.5) * 0.3) * (0.5 + 0.5 * (1.0 - heat));
+        float meltTemp = 0.4 + 0.3 * streaks + 0.08 * heat * centre - 0.2 * skin;
+        vec3 melt = incandescence(meltTemp);
+        melt = mix(melt, crust(p, n) * light * 0.9 + incandescence(0.3) * 0.5, skin * 0.6);
+        // Rafts of torn crust riding down the channel, glowing round their edges.
+        float raftNoise = storms_fbm(vec3(uv.x * 7.0, uv.y * 0.7 - run, seed + 21.0), 3);
+        float raft = smoothstep(0.66, 0.7, raftNoise + (n - 0.5) * 0.1);
+        float raftRim = smoothstep(0.62, 0.66, raftNoise + (n - 0.5) * 0.1) - raft;
+        melt = mix(melt, crust(p * 2.0, n) * light + incandescence(0.22) * 0.25, raft * 0.92) + incandescence(0.6) * raftRim * 0.5;
+        // Bright seams of melt where the channel shears past the levees.
+        float m = (edge - channelHalf + 0.05) / 0.035;
+        float margin = exp(-m * m) * smoothstep(0.1, 0.4, heat) * (0.6 + 0.4 * streaks);
+        // The levees: dark crust in plates of all sizes, glowing through some of the cracks.
         vec2 warp = vec2(n, storms_noise(vec3(p * 1.9, seed + 3.0))) - 0.5;
-        vec2 plates = storms_cells((p + warp * 0.9) * vec2(1.3, 0.95) + vec2(0.0, part == 1 ? t * 0.02 : 0.0) + seed);
-        float glowing = mix(smoothstep(0.35, 0.62, storms_fbm(vec3(p * 1.2, seed + 5.0), 3)), 1.0, 0.4 * heat);
-        float crack = (1.0 - smoothstep(0.0, 0.05 + 0.1 * open, plates.y - plates.x)) * glowing;
-        float melt = smoothstep(0.3, 0.7, open + 0.3 * (n - 0.5));
-        // The melt itself: hottest in the middle, oozing along in streaks drawn out by the flow,
-        // swirling slowly, with darker skins forming and tearing on it.
-        float swirl = storms_fbm(vec3(p * 3.1 + vec2(0.0, -t * 0.12), seed * 1.7 + t * 0.03), 4);
-        float streaks = part == 1 ? swirl : storms_fbm(vec3(p.x * 5.0, p.y * 0.9 - t * 0.25 * (0.3 + speed), seed + 4.0), 4);
-        float skin = smoothstep(0.55, 0.75, storms_fbm(vec3(p * 2.2 - vec2(0.0, t * 0.08), seed + 9.0), 3));
-        float temp = clamp(0.38 + 0.5 * melt * (0.5 + 0.35 * swirl + 0.35 * streaks) * (0.8 + 0.2 * centre) - 0.2 * skin * melt, 0.0, 1.0);
-        vec3 molten = incandescence(temp);
-        // Rafts of crust riding down the channel, glowing round their edges.
-        float raftNoise = storms_fbm(vec3(p * vec2(1.5, 0.8) + vec2(0.0, part == 1 ? t * 0.015 : 0.0), seed + 21.0), 3);
-        float raft = smoothstep(0.6, 0.66, raftNoise) * melt;
-        float rim = (smoothstep(0.55, 0.6, raftNoise) - smoothstep(0.6, 0.66, raftNoise)) * melt;
-        molten = mix(molten, crust(p, n) * light, raft * 0.9) + incandescence(0.75) * rim * 0.6;
-        // Cracks glow redder as the lava cools; cold rock's cracks barely at all.
-        vec3 cracks = incandescence(0.25 + 0.5 * heat) * crack * smoothstep(0.02, 0.4, heat + open * 0.5);
-        float covered = 1.0 - melt;
-        vec3 rock = crust(p, n);
-        glow = mix(molten, cracks, covered);
-        rgb = rock * light * covered + glow;
+        vec2 plates = storms_cells((p + warp * 0.9) * vec2(1.3, 0.95) + seed);
+        float gap = plates.y - plates.x;
+        float seam = 1.0 - smoothstep(0.0, 0.03 + 0.05 * heat, gap);
+        float seamHalo = 1.0 - smoothstep(0.0, 0.16, gap);
+        float lit = mix(smoothstep(0.35, 0.62, storms_fbm(vec3(p * 1.2, seed + 5.0), 3)), 1.0, 0.5 * heat);
+        vec3 rock = crust(p * 1.5, n) * light;
+        vec3 cracks = incandescence(0.32 + 0.28 * heat) * seam * lit * smoothstep(0.02, 0.35, heat)
+            + incandescence(0.16) * seamHalo * 0.3 * heat;
+        rgb = mix(rock + cracks, melt, channel) + incandescence(0.62) * margin * 0.8;
         // The front: a skin cracking open as it bulges forward.
-        rgb += incandescence(0.6) * front * crack * heat * 0.8;
-        // Toward the banks the crust thickens into a levee of cooled rock.
-        rgb = mix(rgb, crust(p, n) * light + cracks * 0.35, smoothstep(0.82, 1.0, edge) * (1.0 - 0.5 * heat));
+        rgb += incandescence(0.55) * front * seam * heat * 0.7;
+        // Toward its very edge the levee is cooled, dark rock.
+        rgb = mix(rgb, rock + cracks * 0.35, smoothstep(0.86, 1.0, edge));
+        glow = cracks + melt * channel;
     }
 
     float fog = storms_fog(sphericalVertexDistance, cylindricalVertexDistance);

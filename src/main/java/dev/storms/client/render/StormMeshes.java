@@ -41,6 +41,17 @@ public final class StormMeshes {
     private static final MeshBuffer LAVA = new MeshBuffer();
     private static final MeshBuffer COASTS = new MeshBuffer();
     private static final CoastMesh COAST = new CoastMesh();
+    private static final SurgeMesh SURGE = new SurgeMesh();
+
+    /** Whether a hurricane is near enough that its storm surge may be flooding the land round here. */
+    private static boolean hurricaneNear(double x, double z) {
+        for (StormState s : ClientStormManager.storms()) {
+            if (s.isHurricane() && Math.hypot(s.x - x, s.z - z) < s.radius * 1.5 + 100.0) {
+                return true;
+            }
+        }
+        return false;
+    }
     private static int lastCoastQuads;
 
     /** For tests: real flood water the simulated tsunami's surface left uncovered last frame. */
@@ -134,6 +145,8 @@ public final class StormMeshes {
         dev.storms.sim.CoastWater coast = dev.storms.client.ClientCoast.coast();
         if (coast != null) {
             COAST.build(COASTS, mc.level, coast, partial, cam.x, cam.y, cam.z);
+        } else if (hurricaneNear(cam.x, cam.z)) {
+            SURGE.build(COASTS, mc.level, cam.x, cam.y, cam.z);
         }
         lastCoastQuads = COASTS.quads();
         if (!COASTS.isEmpty()) {

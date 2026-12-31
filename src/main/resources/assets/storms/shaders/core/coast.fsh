@@ -49,7 +49,9 @@ void main() {
 
     vec3 deepCol = vec3(0.09, 0.2, 0.33);
     vec3 shelfCol = vec3(0.13, 0.32, 0.36);
-    vec3 mudCol = vec3(0.27, 0.22, 0.15) * (0.8 + 0.4 * h0);
+    // Muddy water swirls, darker and lighter as the silt boils up in it.
+    float swirl = storms_fbm(vec3(p * 0.12 + dir * run * 0.08, t * 0.12), 4);
+    vec3 mudCol = vec3(0.27, 0.22, 0.15) * (0.7 + 0.35 * h0 + 0.35 * swirl);
     vec3 body = mix(shelfCol, deepCol, smoothstep(0.0, 1.0, deep));
     body = mix(body, mudCol, mud);
     vec3 sky = mix(FogColor.rgb, vec3(0.55, 0.62, 0.7), 0.3);
@@ -65,7 +67,7 @@ void main() {
     float churn = storms_fbm(vec3(p * 0.5 + dir * run * 0.3, t * 1.1), 4);
     float cover = clamp(foam, 0.0, 1.0);
     float white = smoothstep(1.05 - cover, 1.2 - cover, 0.5 * churn + 0.55 * lines + 0.2 * h0);
-    float lace = lines * smoothstep(0.03, 0.3, speed + 0.4 * cover) * (1.0 - white) * smoothstep(0.35, 0.6, churn);
+    float lace = lines * smoothstep(0.03, 0.3, speed + 0.4 * cover) * (1.0 - white) * smoothstep(0.35, 0.6, churn) * (1.0 - 0.8 * mud);
     vec3 foamCol = vec3(0.9, 0.92, 0.93) * (0.82 + 0.25 * churn) * light;
     col = mix(col, foamCol, white);
     col = mix(col, foamCol * 0.85, lace * 0.35);

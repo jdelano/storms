@@ -2384,7 +2384,10 @@ public final class AutoTest {
             moveTo(level, coast);
             dev.storms.server.QuakeManager.get(level).startTsunami(coast.getX() + Math.cos(coastSeaward) * 220.0,
                 coast.getZ() + Math.sin(coastSeaward) * 220.0, 10.0);
-        }), atTick(295, m -> onServer(m, level -> logQuakes(level, "tsunami coming")), m -> {
+        }), atTick(295, m -> onServer(m, level -> {
+            logQuakes(level, "tsunami coming");
+            coastReport(level, "coming");
+        }), m -> {
             BlockPos c = coast;
             if (c == null) {
                 return null;
@@ -2395,7 +2398,10 @@ public final class AutoTest {
             double cy = Math.max(ground(m, cx, cz), 63) + 8.0;
             return new double[]{cx, cy, cz, cx + Math.cos(coastSeaward) * 100.0, 63.0, cz + Math.sin(coastSeaward) * 100.0};
         })));
-        STEPS.add(new Step("storms_19q_tsunami_ashore", 240, null, atTick(235, m -> onServer(m, level -> {
+        STEPS.add(new Step("storms_19q_tsunami_ashore", 240, null, atTick(60, coastShot("storms_19q_tsunami_ashore_60"),
+            atTick(120, coastShot("storms_19q_tsunami_ashore_120"), atTick(180, coastShot("storms_19q_tsunami_ashore_180"),
+            atTick(235, m -> onServer(m, level -> {
+            coastReport(level, "ashore");
             logQuakes(level, "tsunami ashore");
             logTsunamiSite(level, "ashore");
             if (coast != null) {
@@ -2416,7 +2422,21 @@ public final class AutoTest {
             double cx = c.getX() + 0.5 - sx * 30.0 + sz * 40.0;
             double cz = c.getZ() + 0.5 - sz * 30.0 - sx * 40.0;
             return new double[]{cx, 63 + 34.0, cz, c.getX() - sx * 10.0 - sz * 30.0, 63.0, c.getZ() - sz * 10.0 + sx * 30.0};
-        })));
+        }))))));
+        // The first wave comes ashore and runs up over the land.
+        STEPS.add(new Step("storms_19q_tsunami_wave", 480, null, atTick(100, coastShot("storms_19q_tsunami_wave_100"),
+            atTick(200, coastShot("storms_19q_tsunami_wave_200"), atTick(300, coastShot("storms_19q_tsunami_wave_300"),
+            atTick(420, coastShot("storms_19q_tsunami_wave_420"), m -> {
+                BlockPos c = coast;
+                if (c == null) {
+                    return null;
+                }
+                double sx = Math.cos(coastSeaward);
+                double sz = Math.sin(coastSeaward);
+                double cx = c.getX() + 0.5 - sx * 30.0 + sz * 40.0;
+                double cz = c.getZ() + 0.5 - sz * 30.0 - sx * 40.0;
+                return new double[]{cx, 63 + 26.0, cz, c.getX() + sx * 20.0 - sz * 30.0, 63.0, c.getZ() + sz * 20.0 + sx * 30.0};
+            }))))));
         STEPS.add(new Step("storms_19q_tsunami_drain", 400, m -> command(m, "storms clear"), atTick(150, m -> onServer(m, level -> {
             if (coast != null) {
                 LOG.info("[autotest] tsunami draining: flood water left {}, water above sea level {}",
@@ -4975,6 +4995,38 @@ public final class AutoTest {
         }
         return new double[]{volcanoCam.getX() + 0.5, volcanoCam.getY() + 30.0, volcanoCam.getZ() + 0.5, volcanoSite.getX() + 0.5,
             volcanoSite.getY() + 30.0 + lift, volcanoSite.getZ() + 0.5};
+    }
+
+    /** A screenshot and a report on the simulated coast. */
+    private static Consumer<Minecraft> coastShot(String name) {
+        return m -> {
+            Screenshot.grab(m.gameDirectory, name + ".png", m.getMainRenderTarget(), 1, msg -> LOG.info("[autotest] {}", msg.getString()));
+            onServer(m, level -> coastReport(level, name));
+        };
+    }
+
+    /** What the simulated tsunami is doing round the coast, on both sides. */
+    private static void coastReport(ServerLevel level, String when) {
+        var fm = dev.storms.server.FloodManager.get(level);
+        var cc = dev.storms.client.ClientCoast.coast();
+        String water = "none";
+        if (cc != null && coast != null) {
+            int i = cc.water.column(coast.getX() + 0.5);
+            int j = cc.water.row(coast.getZ() + 0.5);
+            double sx = Math.cos(coastSeaward);
+            double sz = Math.sin(coastSeaward);
+            StringBuilder sb = new StringBuilder();
+            for (int k = -40; k <= 40; k += 10) {
+                double x = coast.getX() + 0.5 + sx * k;
+                double z = coast.getZ() + 0.5 + sz * k;
+                double s = cc.water.surfaceAt(x, z);
+                sb.append(String.format(" %d:%s", k, Double.isNaN(s) ? "dry" : String.format("%.1f", s - level.getSeaLevel())));
+            }
+            water = "tick " + cc.water.ticks() + ", sea vs its level along the shore (seaward +)" + sb;
+        }
+        LOG.info("[autotest] coast {}: server coasts {}, flood water {}, sea drawn back {} blocks; client coast {}, water drawn {} quads ({}); {}",
+            when, fm.coastCount(), fm.floodedBlocks(), fm.loweredBlocks(), cc != null, dev.storms.client.render.StormMeshes.coastQuads(),
+            dev.storms.client.render.StormMeshes.coastUncovered(), water);
     }
 
     /** Flood water standing above the sea surface over deep sea, within 120 blocks of a point. */

@@ -8,6 +8,7 @@ import dev.storms.registry.ModBlocks;
 import dev.storms.registry.ModDamageTypes;
 import dev.storms.registry.ModTags;
 import dev.storms.sim.Earthquake;
+import dev.storms.sim.ShallowWater;
 import dev.storms.sim.Tsunami;
 import it.unimi.dsi.fastutil.longs.LongArrayFIFOQueue;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
@@ -874,6 +875,44 @@ public final class QuakeManager {
      * as it pours in, about as fast as the water runs for its depth, and dragged back out to sea as
      * it drains. The front itself knocks people and animals off their feet, once a wave.
      */
+    /**
+     * Carries something along with the current where the tsunami is worked out as water really
+     * moves: in with the surge, round the houses, back out with the backwash; knocked off its feet
+     * by a fast, deep rush of water, once a wave.
+     */
+    private void sweepWithCurrent(Entity e, dev.storms.sim.CoastWater coast, Tsunami t) {
+        ShallowWater w = coast.water;
+        int i = w.column(e.getX());
+        int j = w.row(e.getZ());
+        double depth = w.depth(i, j);
+        if (depth < 0.4) {
+            return;
+        }
+        double[] vel = new double[2];
+        w.velocity(i, j, vel);
+        double speed = Math.hypot(vel[0], vel[1]);
+        if (speed < 0.02) {
+            return;
+        }
+        // Carried along about as fast as the water runs, a little slower the deeper it floats.
+        double carry = Math.min(1.0, speed > 0.7 ? 0.7 / speed : 1.0);
+        double tx = vel[0] * carry;
+        double tz = vel[1] * carry;
+        Vec3 v = e.getDeltaMovement();
+        double up = v.y;
+        if (e instanceof LivingEntity living && speed > 0.22 && depth >= 1.0) {
+            java.util.Set<java.util.UUID> hit = struckBy.computeIfAbsent(t.id * 64L + w.ticks() / 400, k -> new java.util.HashSet<>());
+            if (hit.add(e.getUUID())) {
+                up += 0.25 + 0.03 * depth;
+                living.hurtServer(level, level.damageSources().source(ModDamageTypes.TSUNAMI), (float) Math.min(10.0, 0.5 * depth));
+            }
+        }
+        e.setDeltaMovement(v.x + (tx - v.x) * 0.45, up, v.z + (tz - v.z) * 0.45);
+        if (e instanceof ServerPlayer) {
+            e.hurtMarked = true;
+        }
+    }
+
     private void sweepAlong(Tsunami t) {
         int radius = StormsConfig.SERVER.floodRadius.get();
         java.util.Set<Entity> done = new java.util.HashSet<>();
@@ -886,6 +925,11 @@ public final class QuakeManager {
                 player.getX() + radius, player.getY() + 32.0, player.getZ() + radius);
             for (Entity e : level.getEntities((Entity) null, box, e -> !e.isSpectator() && e.isInWater())) {
                 if (!done.add(e) || e instanceof ServerPlayer sp && (sp.isCreative() || !EntityWindPhysics.windCatches(sp))) {
+                    continue;
+                }
+                dev.storms.sim.CoastWater coast = FloodManager.get(level).coastAt(e.getX(), e.getZ());
+                if (coast != null) {
+                    sweepWithCurrent(e, coast, t);
                     continue;
                 }
                 double dx = e.getX() - t.x;

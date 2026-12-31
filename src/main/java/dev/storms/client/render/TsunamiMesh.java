@@ -146,6 +146,12 @@ final class TsunamiMesh {
             double along = ang * front;
             double peaks = 1.0 + 0.2 * Noise.fractal(t.seed, along / 45.0 + t.age * 0.004) + 0.07 * Noise.smooth(t.seed ^ 77L, along / 9.0);
             s.height[k] = sea + h - base < 0.8 ? 0.0 : h * (0.4 + 0.6 * fade) * peaks;
+            // Where the coast's water is worked out as it really moves, that's drawn instead.
+            dev.storms.sim.CoastWater coast = dev.storms.client.ClientCoast.coast();
+            if (coast != null && coast.water.contains(t.x + cos * front, t.z + sin * front)) {
+                s.height[k] = 0.0;
+                s.stopAt[k] = 0.0;
+            }
         }
     }
 

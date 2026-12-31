@@ -97,9 +97,15 @@ swirling dust cloud.
 - **Tsunamis.** An earthquake of 6.5 or more in or near the sea sends a tsunami ashore, with a
   warning of when it will arrive and how high it will be.
   - Its front races in across the sea as a line of white water, with a roar.
-  - Then the sea rises, a couple of blocks for a 7 and twenty or more for a 9. It pours inland
-    through doorways and under trees and up rivers, holds for a while, and drains back out to sea.
-    A second, smaller wave follows.
+  - Near the coast it's worked out as water really moves, with 2D shallow-water physics over the
+    real sea bed and land. First the sea draws back off the shore, baring the sea bed (the water
+    really goes). Then three waves come in, each smaller than the last. Each slows and grows as
+    the sea shallows, breaks into a churning front of white water, and runs up the land as far as
+    its momentum carries it: a couple of blocks for a 7 and twenty or more for a 9. It pours inland
+    through doorways, under trees and round houses, fills the hollows, and drains back out to sea.
+  - It's drawn as real water: a rolling surface that reflects the sky, deep blue-green over the
+    sea, greener in the shallows and a brown torrent of mud over the land, laced with foam that
+    streams along with the current.
   - It hits everything in its way harder the deeper the water over it: plants, leaves and glass
     go first, then fences, doors and wooden walls in two or three blocks of water, tree trunks in
     four (the whole tree goes), and a lone stone wall only in seven or eight. Whatever stood on a

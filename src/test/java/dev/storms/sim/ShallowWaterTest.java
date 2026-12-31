@@ -139,7 +139,7 @@ class ShallowWaterTest {
         assertTrue(lowest[shallow] < SEA - 0.8, "the sea draws back off the shore first");
         assertTrue(shoreCrest > deepCrest * 1.05, "the wave grows as the sea shallows");
         assertTrue(shallowArrives > deepArrives, "it slows in shallow water");
-        assertTrue(runUp > 3.0 && runUp < 12.0, "it runs up the land about as high as the tsunami: " + runUp);
+        assertTrue(runUp > 4.0 && runUp < 12.0, "it runs up the land about as high as the tsunami: " + runUp);
         // Long after, the land has drained.
         for (int t = 0; t < 1500; t++) {
             w.tick(null);

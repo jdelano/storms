@@ -39,6 +39,19 @@ public final class StormMeshes {
     private static final FireMesh FIRE = new FireMesh();
     private static int lastFireQuads;
     private static final MeshBuffer LAVA = new MeshBuffer();
+    private static final MeshBuffer COASTS = new MeshBuffer();
+    private static final CoastMesh COAST = new CoastMesh();
+    private static int lastCoastQuads;
+
+    /** For tests: real flood water the simulated tsunami's surface left uncovered last frame. */
+    public static String coastUncovered() {
+        return COAST.uncovered;
+    }
+
+    /** How many quads of simulated tsunami water were drawn in the last frame. */
+    public static int coastQuads() {
+        return lastCoastQuads;
+    }
     private static final VolcanoMesh VOLCANO = new VolcanoMesh();
     private static int lastLavaQuads;
     private static final HazardMesh HAZARD = new HazardMesh();
@@ -116,6 +129,18 @@ public final class StormMeshes {
         }
         lastFunnelQuads = FUNNELS.quads();
         draw(mc, FUNNELS, StormRenderPipelines.FUNNEL_DEPTH_TYPE, StormRenderPipelines.FUNNEL_TYPE, FunnelMesh.CORE);
+
+        COASTS.clear();
+        dev.storms.sim.CoastWater coast = dev.storms.client.ClientCoast.coast();
+        if (coast != null) {
+            COAST.build(COASTS, mc.level, coast, partial, cam.x, cam.y, cam.z);
+        }
+        lastCoastQuads = COASTS.quads();
+        if (!COASTS.isEmpty()) {
+            MultiBufferSource.BufferSource buffers = mc.renderBuffers().bufferSource();
+            COASTS.emit(buffers.getBuffer(StormRenderPipelines.COAST_TYPE), -1, 0.0F);
+            buffers.endBatch(StormRenderPipelines.COAST_TYPE);
+        }
 
         WAVES.clear();
         TSUNAMI_IDS.clear();

@@ -20,6 +20,8 @@ public final class FloodSavedData extends SavedData {
 
     /** Positions ({@link net.minecraft.core.BlockPos#asLong}) of the water blocks floods placed. */
     final LongOpenHashSet placed = new LongOpenHashSet();
+    /** Positions of the sea's own water a tsunami's drawback took away, to put back. */
+    final LongOpenHashSet lowered = new LongOpenHashSet();
 
     public FloodSavedData() {
     }
@@ -29,12 +31,16 @@ public final class FloodSavedData extends SavedData {
         for (long p : tag.getLongArray("placed").orElse(new long[0])) {
             data.placed.add(p);
         }
+        for (long p : tag.getLongArray("lowered").orElse(new long[0])) {
+            data.lowered.add(p);
+        }
         return data;
     }
 
     CompoundTag save() {
         CompoundTag tag = new CompoundTag();
         tag.putLongArray("placed", placed.toLongArray());
+        tag.putLongArray("lowered", lowered.toLongArray());
         return tag;
     }
 }

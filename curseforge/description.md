@@ -15,7 +15,7 @@ funnel that never quite reaches the ground.
 Storms has its own graphics shaders, so it looks the part without a shader pack. Funnels are
 solid, turning columns of cloud with a churning debris cloud at their foot. Lightning is a thin,
 branching, blinding channel that lights up the clouds. Storm winds whip the sea into whitecaps,
-a tsunami comes in as a curling wave that breaks into foam, and out in the rain, drops land on
+a tsunami draws the sea back off the shore and comes in as real moving water, and out in the rain, drops land on
 your screen and run down it like rain on a windshield. Flames lick up in tongues of glowing gas
 under boiling columns of smoke that the fire lights orange from below, and lava pours down a
 volcano's flanks as a smooth, oozing river of orange melt under drifting black crust, cooled dark
@@ -85,9 +85,12 @@ Transparency too.
 - **Shaken sand.** Every earthquake you feel settles some of the sand around you into shaken
   sand: the top block here and there in light shaking, more of it and deeper the harder it shakes.
 - **Tsunamis** follow big earthquakes at sea, with a warning of when the wave will arrive and how
-  high it will be. The front races in as a curling wave, white water pouring off its crest and
-  boiling at its foot, then the sea rises and pours inland, churning white, up to twenty blocks or
-  more for a magnitude 9.
+  high it will be. Near the coast it runs on 2D shallow-water physics over the real sea bed: the
+  sea draws back off the shore first, baring the bottom, then three waves come in, slowing and
+  growing in the shallows, breaking into churning white water and running up the land, up to
+  twenty blocks or more for a magnitude 9, pouring round houses and draining back out to sea. The
+  water is drawn as real water: a rolling surface reflecting the sky, laced with foam streaming
+  along the current, a brown torrent of mud over the land.
 - **Flood water knocks things down** harder the deeper it is: plants and glass first, then fences,
   doors and wooden walls, then whole trees, and stone only in deep water. It stops at higher
   ground and at walls too strong for it. People and animals caught in it are swept inland.

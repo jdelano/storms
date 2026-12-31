@@ -4,6 +4,7 @@ import dev.storms.StormsConfig;
 import dev.storms.registry.ModTags;
 import dev.storms.sim.StormState;
 import dev.storms.sim.StormSurge;
+import dev.storms.sim.ShallowWater;
 import dev.storms.sim.Tsunami;
 import it.unimi.dsi.fastutil.ints.IntArrayFIFOQueue;
 import it.unimi.dsi.fastutil.longs.Long2DoubleOpenHashMap;
@@ -86,6 +87,10 @@ public final class FloodManager {
     private List<Tsunami> tsunamis = List.of();
     private final List<Anchor> anchors = new ArrayList<>();
     private final Map<UUID, double[]> seaward = new HashMap<>();
+    /** The stretches of coast round players where a tsunami is worked out as water really moves. */
+    private final Map<UUID, dev.storms.sim.CoastWater> coasts = new HashMap<>();
+    private long[] loweredList = new long[0];
+    private int loweredCursor;
 
     // Draining.
     private long[] drainList = new long[0];
@@ -144,6 +149,16 @@ public final class FloodManager {
         return m != null && !m.data.placed.isEmpty() && m.data.placed.contains(pos.asLong());
     }
 
+    /** How many blocks of the sea's own water a tsunami's drawback has taken away, still to put back. */
+    public int loweredBlocks() {
+        return data.lowered.size();
+    }
+
+    /** How many stretches of coast round players have a tsunami worked out as water really moves. */
+    public int coastCount() {
+        return coasts.size();
+    }
+
     /** How many water blocks floods have placed and not yet drained. */
     public int floodedBlocks() {
         return data.placed.size();
@@ -170,8 +185,9 @@ public final class FloodManager {
         hurricanes = h;
         QuakeManager quakes = QuakeManager.existing(level);
         tsunamis = quakes == null ? List.of() : quakes.tsunamis();
+        updateCoasts();
         boolean active = !hurricanes.isEmpty() || !tsunamis.isEmpty();
-        if (!active && data.placed.isEmpty() && mop.isEmpty() && drained.isEmpty()) {
+        if (!active && data.placed.isEmpty() && data.lowered.isEmpty() && mop.isEmpty() && drained.isEmpty()) {
             sweeping = false;
             return;
         }
@@ -191,6 +207,7 @@ public final class FloodManager {
             struck.clear();
         }
         drain(active);
+        restore(active);
         if (!active && data.placed.isEmpty()) {
             lookOver();
         }
@@ -199,6 +216,59 @@ public final class FloodManager {
             data.setDirty();
             changed = false;
         }
+    }
+
+    /**
+     * Sets up a stretch of coast around each player a tsunami is about to reach, runs the water on
+     * over each, and lets them go once the waves have been and gone.
+     */
+    private void updateCoasts() {
+        if (tsunamis.isEmpty()) {
+            coasts.clear();
+            return;
+        }
+        for (ServerPlayer p : level.players()) {
+            dev.storms.sim.CoastWater cw = coasts.get(p.getUUID());
+            if (cw != null && cw.covers(p.getX(), p.getZ())) {
+                continue;
+            }
+            boolean coming = false;
+            for (Tsunami t : tsunamis) {
+                coming |= dev.storms.sim.CoastWater.coming(t, p.getX(), p.getZ());
+            }
+            if (coming) {
+                coasts.put(p.getUUID(), dev.storms.sim.CoastWater.around(p.getX(), p.getZ(), seaLevel,
+                    (x, z) -> dev.storms.world.Seabed.floor(level, x, z)));
+            }
+        }
+        coasts.keySet().removeIf(id -> level.getPlayerByUUID(id) == null);
+        for (dev.storms.sim.CoastWater cw : coasts.values()) {
+            cw.tick(tsunamis);
+        }
+        coasts.values().removeIf(dev.storms.sim.CoastWater::done);
+    }
+
+    /** The stretch of coast where the water is worked out as it really moves at a point, if any. */
+    public @Nullable dev.storms.sim.CoastWater coastAt(double x, double z) {
+        for (dev.storms.sim.CoastWater cw : coasts.values()) {
+            if (cw.covers(x, z)) {
+                return cw;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * The highest block of water the simulated tsunami fills in a column, or {@link #NONE}: a block
+     * is water if the surface stands over its middle.
+     */
+    private static int simulatedTop(dev.storms.sim.CoastWater cw, int x, int z) {
+        int i = cw.water.column(x + 0.5);
+        int j = cw.water.row(z + 0.5);
+        if (cw.water.depth(i, j) < 0.35) {
+            return NONE;
+        }
+        return (int) Math.floor(cw.water.surface(i, j) - 0.5);
     }
 
     private void updateAnchors() {
@@ -304,11 +374,28 @@ public final class FloodManager {
             return NONE;
         }
         double fade = Math.max(0.0, r - (radius - EDGE)) * 0.35;
-        double height = rise(x, z) - LOSS * inlandDist - fade;
-        if (height < 1.0) {
-            return NONE;
+        dev.storms.sim.CoastWater cw = coastAt(x + 0.5, z + 0.5);
+        int simulated = cw == null ? NONE : simulatedTop(cw, x, z);
+        // Where the tsunami is worked out as water really moves, only a storm surge comes from
+        // the simple model: the water's own run up the land does the rest.
+        double height = (cw == null ? rise(x, z) : surgeRise(x, z)) - LOSS * inlandDist - fade;
+        int simple = height < 1.0 ? NONE : seaLevel - 1 + (int) Math.floor(height);
+        return Math.max(simulated, simple);
+    }
+
+    /** Height a hurricane's storm surge raises the sea to near (x, z), blocks above sea level. */
+    private double surgeRise(int x, int z) {
+        if (hurricanes.isEmpty()) {
+            return 0.0;
         }
-        return seaLevel - 1 + (int) Math.floor(height);
+        Anchor a = nearest(x + 0.5, z + 0.5);
+        double sx = a == null ? 0 : a.seaX;
+        double sz = a == null ? 0 : a.seaZ;
+        double best = 0.0;
+        for (StormState s : hurricanes) {
+            best = Math.max(best, StormSurge.at(s, x + 0.5, z + 0.5, sx, sz));
+        }
+        return best;
     }
 
     // ------------------------------------------------------------------------------------------
@@ -405,13 +492,23 @@ public final class FloodManager {
         if (!LoadedChunks.around(level, x, z)) {
             return true;
         }
-        boolean sea = isSeaSurface(x, z, pos);
+        boolean sea = isSeaSurface(x, z, pos) || data.lowered.contains(BlockPos.asLong(x, seaLevel - 1, z));
         if (sea) {
             d = 0;
         }
         inlandNext.put(c, d);
+        if (sea && !lowerSea(x, z, pos)) {
+            return false;
+        }
         int top = floodTop(x, z, d);
         if (top == NONE) {
+            if (sea) {
+                // Drawn back: still sea, for spreading the flood on from.
+                enqueue(column(x + 1, z), d + 1);
+                enqueue(column(x - 1, z), d + 1);
+                enqueue(column(x, z + 1), d + 1);
+                enqueue(column(x, z - 1), d + 1);
+            }
             return true;
         }
         boolean wet = sea;
@@ -614,6 +711,87 @@ public final class FloodManager {
             for (int yy = high; yy >= y; yy--) {
                 pos.set(x, yy, z);
                 remove(pos);
+            }
+        }
+    }
+
+    /**
+     * The tsunami's drawback: where the simulated sea has drawn back below its level over the
+     * shallows, takes away the sea's own water above it, baring the sea bed; it's remembered and
+     * put back as the waves come in again (see {@link #restore}). Returns false if it ran out of
+     * this tick's budget part way.
+     */
+    private boolean lowerSea(int x, int z, BlockPos.MutableBlockPos pos) {
+        dev.storms.sim.CoastWater cw = coastAt(x + 0.5, z + 0.5);
+        if (cw == null || isDeepSea(x, z, pos)) {
+            return true;
+        }
+        int i = cw.water.column(x + 0.5);
+        int j = cw.water.row(z + 0.5);
+        double surface = cw.water.depth(i, j) < ShallowWater.DRY ? cw.water.bed(i, j) : cw.water.surface(i, j);
+        if (surface > seaLevel - 0.6) {
+            return true;
+        }
+        for (int y = seaLevel - 1; y + 0.5 > surface; y--) {
+            pos.set(x, y, z);
+            long key = pos.asLong();
+            if (data.placed.contains(key) || data.lowered.contains(key)) {
+                continue;
+            }
+            BlockState state = level.getBlockState(pos);
+            if (!state.is(Blocks.WATER) || !state.getFluidState().isSource()) {
+                break;
+            }
+            if (budget <= 0) {
+                return false;
+            }
+            // Without telling the water round it, or it would pour straight back in.
+            level.setBlock(pos, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
+            data.lowered.add(key);
+            budget--;
+            changed = true;
+        }
+        return true;
+    }
+
+    /**
+     * Puts back the sea's water a drawback took away, where the simulated sea has come back up
+     * over it, or all of it once the tsunami is over or no one is near to see.
+     */
+    private void restore(boolean active) {
+        if (data.lowered.isEmpty()) {
+            loweredList = new long[0];
+            loweredCursor = 0;
+            return;
+        }
+        if (loweredCursor >= loweredList.length) {
+            loweredList = data.lowered.toLongArray();
+            loweredCursor = 0;
+        }
+        BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+        for (int n = 0; n < DRAIN_CHECKS_PER_TICK && budget > 0 && loweredCursor < loweredList.length; n++) {
+            long key = loweredList[loweredCursor++];
+            if (!data.lowered.contains(key)) {
+                continue;
+            }
+            pos.set(key);
+            if (!LoadedChunks.has(level, pos.getX() >> 4, pos.getZ() >> 4)) {
+                continue;
+            }
+            dev.storms.sim.CoastWater cw = active ? coastAt(pos.getX() + 0.5, pos.getZ() + 0.5) : null;
+            if (cw != null) {
+                int i = cw.water.column(pos.getX() + 0.5);
+                int j = cw.water.row(pos.getZ() + 0.5);
+                if (cw.water.depth(i, j) > ShallowWater.DRY && cw.water.surface(i, j) < pos.getY() + 0.5) {
+                    continue;
+                }
+            }
+            data.lowered.remove(key);
+            changed = true;
+            BlockState state = level.getBlockState(pos);
+            if (state.isAir() || state.is(Blocks.WATER)) {
+                level.setBlock(pos, Blocks.WATER.defaultBlockState(), Block.UPDATE_CLIENTS);
+                budget--;
             }
         }
     }

@@ -163,6 +163,7 @@ public final class StormsClient {
         StormEffects.tick(mc);
         StormSounds.tick(mc);
         ClientQuakes.tick(mc);
+        ClientCoast.tick(mc);
         ClientFires.tick(mc);
         ClientVolcanoes.tick(mc);
         ClientHazards.tick(mc);
@@ -186,6 +187,7 @@ public final class StormsClient {
     private static void onLoggingOut(ClientPlayerNetworkEvent.LoggingOut event) {
         ClientStormManager.clear();
         ClientQuakes.clear();
+        ClientCoast.clear();
         ClientFires.clear();
         ClientVolcanoes.clear();
         ClientHazards.clear();

@@ -115,6 +115,10 @@ public final class StormRenderPipelines {
     public static final RenderType WAVE_DEPTH_TYPE = meshType("storms_wave_depth", WAVE_DEPTH, false);
     public static final RenderType WAVE_TYPE = meshType("storms_wave", WAVE, true);
 
+    /** A tsunami's water as worked out moving over the coast (see CoastMesh). */
+    public static final RenderPipeline COAST = mesh("coast", false);
+    public static final RenderType COAST_TYPE = meshType("storms_coast", COAST, true);
+
     /**
      * A wildfire's flames, smoke and steam. Premultiplied alpha: flames mostly add light, while
      * smoke hides what's behind it.
@@ -193,6 +197,7 @@ public final class StormRenderPipelines {
         event.registerPipeline(BOLT);
         event.registerPipeline(SEA);
         event.registerPipeline(WAVE_DEPTH);
+        event.registerPipeline(COAST);
         event.registerPipeline(FIRE);
         event.registerPipeline(LAVA);
     }

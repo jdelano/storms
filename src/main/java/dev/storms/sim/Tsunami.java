@@ -183,7 +183,7 @@ public final class Tsunami {
      * as the sea shallows under it (and runs up the land further still), so out at sea it's lower
      * than the height it reaches ashore.
      */
-    public static final double DEEP_SHARE = 0.72;
+    public static final double DEEP_SHARE = 0.9;
     /** Heights of the three waves of the train, as shares of the first. */
     private static final double[] TRAIN = {1.0, 0.75, 0.5};
 

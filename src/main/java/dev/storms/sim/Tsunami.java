@@ -178,6 +178,74 @@ public final class Tsunami {
         return Noise.clamp(0.5 + (force - strength) / 10.0, 0.0, 1.0);
     }
 
+    /**
+     * Share of the waves' full height the open sea carries, before they shoal: a long wave grows
+     * as the sea shallows under it (and runs up the land further still), so out at sea it's lower
+     * than the height it reaches ashore.
+     */
+    public static final double DEEP_SHARE = 0.72;
+    /** Heights of the three waves of the train, as shares of the first. */
+    private static final double[] TRAIN = {1.0, 0.75, 0.5};
+
+    /** Seconds the sea spends drawing back off the shore before the first wave comes in. */
+    public double drawbackSeconds() {
+        return 12.0 + 0.3 * height;
+    }
+
+    /** Seconds from one wave of the train to the next. */
+    public double trainPeriod() {
+        return riseSeconds() + holdSeconds() + recedeSeconds() + 4.0;
+    }
+
+    /** Seconds from the sea first drawing back at a place until the last wave has drained away there. */
+    public double trainSeconds() {
+        return drawbackSeconds() + TRAIN.length * trainPeriod();
+    }
+
+    /**
+     * The train of waves passing a place out at sea, {@code t} seconds after it first reaches it, as
+     * a share of the waves' height there: the sea draws back first, as far below its level as half
+     * the wave will stand above it, then three waves come in, each smaller than the last, and
+     * between them the sea drains back a little below its level.
+     */
+    public double train(double t) {
+        if (t <= 0.0) {
+            return 0.0;
+        }
+        double draw = drawbackSeconds();
+        if (t < draw) {
+            return -0.5 * Math.sin(Math.PI * t / draw);
+        }
+        double u = t - draw;
+        double period = trainPeriod();
+        int k = (int) (u / period);
+        if (k >= TRAIN.length) {
+            return 0.0;
+        }
+        double v = u - k * period;
+        double amp = TRAIN[k];
+        double rise = riseSeconds();
+        double hold = holdSeconds() * (1.0 - 0.2 * k);
+        double recede = recedeSeconds() * (1.0 - 0.15 * k);
+        double crest = amp * shape(v, rise, hold, recede);
+        double after = v - rise - hold - recede;
+        if (after > 0.0) {
+            // Draining back below its level before the next wave.
+            double gap = period - rise - hold - recede;
+            crest -= 0.18 * amp * Math.sin(Math.PI * Math.min(1.0, after / Math.max(1.0, gap)));
+        }
+        return crest;
+    }
+
+    /**
+     * The sea's height above its level out at sea, at a point now, as a shallow-water simulation
+     * takes the waves in at its edges (see {@link ShallowWater}), blocks.
+     */
+    public double farField(double px, double pz) {
+        double d = Math.hypot(px - x, pz - z);
+        return heightAt(d) * DEEP_SHARE * train(secondsSinceArrival(d, age));
+    }
+
     /** Seconds since the first wave reached a point {@code distance} blocks from the source. */
     public double secondsSinceArrival(double distance, double ageTicks) {
         return (ageTicks - distance / SPEED) / 20.0;

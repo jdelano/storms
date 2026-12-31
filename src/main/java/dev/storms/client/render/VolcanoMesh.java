@@ -312,7 +312,8 @@ public final class VolcanoMesh {
             double width = Noise.lerp(t, f.widths[i], f.widths[j]) * Math.sqrt(toe) * start;
             double left = width * (0.85 + 0.3 * Noise.smooth(f.seed + 11, s / 3.0)) * 0.5;
             double right = width * (0.85 + 0.3 * Noise.smooth(f.seed + 13, s / 3.0)) * 0.5;
-            double bulge = (0.15 + 0.4 * Math.min(1.0, width / 5.0)) * Math.sqrt(toe);
+            // A real flow stands a block or two thick, its sides and front steep banks of rubble.
+            double bulge = (0.5 + 1.3 * Math.min(1.0, width / 6.0)) * Math.sqrt(toe) * (0.55 + 0.45 * Math.min(1.0, s / 6.0));
             heat = (float) f.heat(i);
             double drop = f.ys[i] - f.ys[j];
             speed = (float) Math.max(0.1, Math.min(1.0, drop * 0.8 + 0.15)) * (f.advancing() ? 1.0F : 0.2F);
@@ -327,7 +328,10 @@ public final class VolcanoMesh {
                 vz[k] = z;
                 // Never far above the ground the flow found: not up onto an island or overhang over it.
                 double ground = Math.min(envelope(level, x, z), Noise.lerp(t, f.ys[i], f.ys[j]) + 4.0);
-                vy[k] = ground + 0.06 + bulge * (1.0 - o * o * o * o);
+                // Its top is lumpy with clinker and pressure ridges, roughest toward the edges where
+                // the crust has piled up.
+                double lump = Noise.fractal2(f.seed + 5, x * 0.42, z * 0.42) * (0.18 + 0.3 * Math.abs(o)) * Math.min(1.0, bulge);
+                vy[k] = ground + 0.06 + bulge * (1.0 - o * o * o * o * o * o) + lump;
                 vg[k] = Math.min(top(level, (int) Math.floor(x), (int) Math.floor(z)), ground) - 0.9;
                 vu[k] = (o + 1.0) * 0.5;
             }

@@ -178,7 +178,7 @@ void main() {
         float edge = across + (n - 0.5) * 0.35 + front * 0.25 * storms_noise(vec3(uv * vec2(3.0, 1.5), seed));
         edge = min(edge, 1.0);
         // The open channel, narrowing as the flow cools.
-        float channelHalf = 0.08 + 0.4 * heat;
+        float channelHalf = 0.05 + 0.27 * heat;
         float channel = (1.0 - smoothstep(channelHalf - 0.12, channelHalf, edge)) * step(0.06, heat);
         // The melt moves fastest in the middle, and the shear draws it out into streaks.
         float centre = 1.0 - across * across;
@@ -203,12 +203,16 @@ void main() {
         vec2 warp = vec2(n, storms_noise(vec3(p * 1.9, seed + 3.0))) - 0.5;
         vec2 plates = storms_cells((p + warp * 0.9) * vec2(1.3, 0.95) + seed);
         float gap = plates.y - plates.x;
-        float seam = 1.0 - smoothstep(0.0, 0.03 + 0.05 * heat, gap);
-        float seamHalo = 1.0 - smoothstep(0.0, 0.16, gap);
-        float lit = mix(smoothstep(0.35, 0.62, storms_fbm(vec3(p * 1.2, seed + 5.0), 3)), 1.0, 0.5 * heat);
-        vec3 rock = crust(p * 1.5, n) * light;
-        vec3 cracks = incandescence(0.32 + 0.28 * heat) * seam * lit * smoothstep(0.02, 0.35, heat)
-            + incandescence(0.16) * seamHalo * 0.3 * heat;
+        float seam = 1.0 - smoothstep(0.0, 0.02 + 0.03 * heat, gap);
+        float seamHalo = 1.0 - smoothstep(0.0, 0.12, gap);
+        // Only some of the cracks glow, more of them near the channel where the crust is thin.
+        float lit = smoothstep(0.5, 0.68, storms_fbm(vec3(p * 1.2, seed + 5.0), 3) + 0.25 * (1.0 - smoothstep(channelHalf, channelHalf + 0.35, edge)));
+        // The levee's crust is rubbly clinker: lumps of dark, glassy rock, lit on their tops.
+        vec2 clinker = storms_cells(p * vec2(2.6, 1.8) + seed * 1.3);
+        float lumpTop = 1.0 - smoothstep(0.0, 0.5, clinker.x);
+        vec3 rock = crust(p * 1.5, n) * light * (0.55 + 0.75 * lumpTop) + vec3(0.03) * light * smoothstep(0.75, 1.0, lumpTop);
+        vec3 cracks = incandescence(0.28 + 0.24 * heat) * seam * lit * smoothstep(0.02, 0.35, heat)
+            + incandescence(0.14) * seamHalo * lit * 0.25 * heat;
         rgb = mix(rock + cracks, melt, channel) + incandescence(0.62) * margin * 0.8;
         // The front: a skin cracking open as it bulges forward.
         rgb += incandescence(0.55) * front * seam * heat * 0.7;

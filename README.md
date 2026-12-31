@@ -165,10 +165,11 @@ swirling dust cloud.
     ash falls thick, settling over the land in layers of volcanic ash like snow that never melts.
   - Lava flows break out on the flanks one after another and creep down the mountain, quickly on
     the steep slopes and slowly on the flat, and on across the land. They're drawn by Storms' own
-    shader, not as Minecraft lava: a channel of orange melt down the middle, drawn out into streaks
+    shader, not as Minecraft lava. A flow stands a block or two thick, lumpy with clinker and
+    pressure ridges, its sides and front steep banks of rubble: a channel of orange melt down the middle, drawn out into streaks
     along the flow, dark skins streaming on it and torn rafts of crust riding down, with thin bright
-    seams where it shears past its levees, and levees of near-black crust in plates of every size
-    glowing through the cracks between them. The cooler it gets, the narrower the channel, and
+    seams where it shears past its levees, and levees of near-black, rubbly crust glowing red
+    through only some of their cracks, most of them near the channel. The cooler it gets, the narrower the channel, and
     banks of dark, cooled rock go down to the ground. It's one smooth surface that pours over the land, not blocks: over a
     stepped slope it runs as a sheet, not down the steps. The front bulges forward, its skin
     cracking open. Lava ponds up behind a low rise and spills over it, and a flow that stops cools

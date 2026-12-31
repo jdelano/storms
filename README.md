@@ -142,10 +142,16 @@ swirling dust cloud.
     170 across, its middle first, carrying anyone on it up with it. Soil and grass ride up on its
     lower slopes; higher up it's bare gravel, tuff and andesite, and black basalt and blackstone
     near the top. At the end its summit caves in to a caldera, a lava lake in its floor. Where there
-    is a mountain, it erupts from the top of it, blowing out a caldera there.
-  - It wakes, venting steam and ash, then erupts for four minutes. A fountain of magma plays over
-    the lava lake in the caldera, lava bombs fly out on their arcs trailing smoke and land all
-    around, and an ash column climbs nearly 300 blocks, lit by lightning inside it, spreading at
+    is a mountain, it erupts from the top of it, blowing out a caldera there. It goes by the ground
+    held up from below, so a floating island or an overhang overhead isn't taken for a mountain.
+  - It wakes, venting steam and ash, then erupts for four minutes. The lava lake in the caldera is
+    a skin of near-black crust broken into drifting plates, their seams glowing orange-red, with
+    patches of churning melt where the crust has foundered and a bright, spattering band where it
+    meets the shore. A lava fountain plays over it: hundreds of clots of incandescent lava flung up
+    on their own arcs, densest and hottest at the root, cooling from yellow-orange to deep red as
+    they rise and fall back, each blurred into a streak along its flight, lighting the air around
+    it. Lava bombs fly out on their arcs, crusted dark over their glow and trailing smoke, and burst
+    in sparks where they land. An ash column climbs nearly 300 blocks, lit by lightning inside it, spreading at
     its top into a cloud of ash that drifts downwind over the land for hundreds of blocks. Under
     it the day turns to a dim, dirty grey-brown gloom, you can see only a few dozen blocks, and
     ash falls thick, settling over the land in layers of volcanic ash like snow that never melts.
@@ -169,6 +175,8 @@ swirling dust cloud.
   small ones fall naturally now and then, a safe way off.
   - It lights up high in the sky and streaks in over eight seconds: a blinding fireball shedding
     sparks, a glowing train of plasma behind it and a long smoke trail that lingers and spreads.
+    It's seen from the moment it lights up, a thousand blocks off and more, far beyond your render
+    distance and through the haze, by day as well as by night.
     A big one breaks up as it comes in, and the fragments strike around it on their own trails.
   - It strikes in a flash that whites out the view, a fireball that rises into a column of dust
     and smoke with a billowing head, and a ring of dust racing out over the ground. Glowing debris
@@ -199,9 +207,11 @@ swirling dust cloud.
 - **Effects.**
   - A tornado's funnel and debris cloud are 3D shapes drawn with Storms' own shaders, which need
     no shader pack. The funnel's cloud turns with the vortex and creeps up it in billows, bands
-    and fine striations, thinning to a ragged edge. Its foot is stained by the dust it raises, and
-    the debris cloud churns around it in the colour of the ground it's tearing up. Both stay
-    visible on the horizon past your render distance.
+    and fine striations, thinning to a ragged edge. Its top is lost up inside the wall cloud, a
+    broad, lowered collar of cloud turning slowly under the storm's base, so there's no line where
+    the funnel ends and the cloud begins. Its foot is stained by the dust it raises, and the debris
+    cloud churns around it in the colour of the ground it's tearing up. Both stay visible on the
+    horizon past your render distance.
   - Lightning is a thin, jagged channel from the cloud base to the ground, with a blinding core,
     a soft glow and branches that die out in mid-air. It flickers through its return strokes,
     lights up the cloud above it, and can be seen from as far away as the bolt is sent to you,
@@ -472,9 +482,11 @@ The mod has to be installed on both the client and the server.
 shader pack's program for translucent particles. A shader pack makes each of those sprites far
 costlier to draw, so while one is on, storms are drawn with half as many sprites, each more
 opaque so they look about as dense (`shaderPackDetail` in the client settings). Funnels, tsunami
-waves, the stormy sea and lightning are drawn with Storms' own shaders. The pack's
-own fog applies to storms too, so far-off storms fade at your render distance instead of staying
-visible on the horizon. Storms also look right with **Video Settings → Improved Transparency**:
+waves, the stormy sea, lightning, fire, lava, meteors, slides and sinkholes are drawn with Storms'
+own shaders, which a shader pack knows nothing of: with one on they're drawn after the pack has
+drawn the world, onto its finished picture, hidden behind what's in front of them by the depth it
+leaves. The pack's own fog applies to the storm clouds too, so far-off storms fade at your render
+distance instead of staying visible on the horizon. Storms also look right with **Video Settings → Improved Transparency**:
 water is no longer drawn over a tornado out at sea.
 
 ## Commands
@@ -859,10 +871,13 @@ That runs an automated in-game check:
     from down in its smoke, logging how far it spread, the haze and the ash falling. It counts the
     charred logs it left, photographs a pile of smouldering ones, and checks that a cow penned on
     one is hurt. Then it rains on the fire and photographs the plumes as it goes out.
-16. On flat land it wakes a volcano and photographs the mountain rising, the eruption, a lava flow
-    close up by day and by night, a pyroclastic flow and the gloom under the ash cloud, logging
-    how far the mountain has risen, the lava flows, the fires they set and what was left behind.
-17. It sends down meteors on open land, a small one and an 8-block one with a cow 60 blocks off,
+16. On flat land it wakes a volcano and photographs the mountain rising, the eruption, the lava
+    lake and fountain from the caldera's rim, a lava flow close up by day and by night, a
+    pyroclastic flow and the gloom under the ash cloud, logging how far the mountain has risen, the
+    lava flows, the fires they set and what was left behind. It builds a floating island over the
+    plains and checks that a volcano woken under it takes the ground beneath for its base.
+17. It watches a meteor come in across the sky from the ground, then sends down meteors on open
+    land, a small one and an 8-block one with a cow 60 blocks off,
     photographing the big one coming in, its impact and fragments, and the dust column after, then
     one at night and the crater, logging how deep the crater is, the meteorite in it and what
     became of the cow. It sends a 6-block meteor into the sea and checks a tsunami follows. It

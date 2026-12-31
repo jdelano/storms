@@ -22,6 +22,8 @@ public final class FireMesh {
     public static final int BILLOW = 5;
     /** The fire's light in the smoke over it. */
     public static final int HAZE = 6;
+    /** Incandescent lava, spatter or a bomb, blurred into a streak along its flight (or, colour b 1, the glow around a fountain). */
+    public static final int SPATTER = 9;
     /** Smoke columns rise from patches of the front this many cells across. */
     private static final int PLUME_CELLS = 4;
     private static final int SEGMENTS = 9;
@@ -289,6 +291,48 @@ public final class FireMesh {
         out.vertex(x + rx * h - ux * h - camX, y - uy * h - camY, z + rz * h - uz * h - camZ, 1, 1, r, g, b, a, 0, 1, 0, part, seed);
         out.vertex(x + rx * h + ux * h - camX, y + uy * h - camY, z + rz * h + uz * h - camZ, 1, 0, r, g, b, a, 0, 1, 0, part, seed);
         out.vertex(x - rx * h + ux * h - camX, y + uy * h - camY, z - rz * h + uz * h - camZ, 0, 0, r, g, b, a, 0, 1, 0, part, seed);
+    }
+
+    /**
+     * A sheet facing the eye, drawn out from a head at (x, y, z) back along (dx, dy, dz): a glowing
+     * clot blurred along its flight. UV x runs across it, y from the head's front (0) to the tail
+     * (1); colour b carries the share of its length the round head takes.
+     */
+    static void streak(MeshBuffer out, double x, double y, double z, double dx, double dy, double dz, double width, float r, float g, float a,
+                       int part, float seed, double camX, double camY, double camZ) {
+        double hw = width * 0.5;
+        double len = Math.sqrt(dx * dx + dy * dy + dz * dz);
+        double tx = camX - x;
+        double ty = camY - y;
+        double tz = camZ - z;
+        double ax = len > 1e-4 ? dx / len : 0.0;
+        double ay = len > 1e-4 ? dy / len : 1.0;
+        double az = len > 1e-4 ? dz / len : 0.0;
+        double sx = ay * tz - az * ty;
+        double sy = az * tx - ax * tz;
+        double sz = ax * ty - ay * tx;
+        double sl = Math.sqrt(sx * sx + sy * sy + sz * sz);
+        double tl = Math.sqrt(tx * tx + ty * ty + tz * tz);
+        if (sl < 1e-3 * tl || len < 1e-4) {
+            // Coming straight at the eye (or not moving): only its round head shows.
+            sprite(out, x, y, z, width, r, g, 0.97F, a, part, seed, camX, camY, camZ);
+            return;
+        }
+        sx = sx / sl * hw;
+        sy = sy / sl * hw;
+        sz = sz / sl * hw;
+        double total = len + width;
+        float head = (float) Math.min(0.97, width / total);
+        double fx = x + ax * hw;
+        double fy = y + ay * hw;
+        double fz = z + az * hw;
+        double bx = fx - ax * total;
+        double by = fy - ay * total;
+        double bz = fz - az * total;
+        out.vertex(fx - sx - camX, fy - sy - camY, fz - sz - camZ, 0, 0, r, g, head, a, 0, 1, 0, part, seed);
+        out.vertex(fx + sx - camX, fy + sy - camY, fz + sz - camZ, 1, 0, r, g, head, a, 0, 1, 0, part, seed);
+        out.vertex(bx + sx - camX, by + sy - camY, bz + sz - camZ, 1, 1, r, g, head, a, 0, 1, 0, part, seed);
+        out.vertex(bx - sx - camX, by - sy - camY, bz - sz - camZ, 0, 1, r, g, head, a, 0, 1, 0, part, seed);
     }
 
     private static long hash(int cx, int cz) {

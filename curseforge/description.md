@@ -22,13 +22,16 @@ volcano's flanks as a smooth, oozing river of orange melt under drifting black c
 at the edges.
 
 **Requirements:** NeoForge for Minecraft 26.1.2. Install the mod on the client **and** on the
-server. It needs no other mods. Storms show with shader packs (through Iris), drawn with fewer
-particles there to keep the frame rate up, and with Improved Transparency.
+server. It needs no other mods. Storms show with shader packs (through Iris): the funnels, fire,
+lava, lightning and the rest are drawn with Storms' own shaders on top of the pack's picture, and
+storm clouds with fewer particles there to keep the frame rate up. They show with Improved
+Transparency too.
 
 ## Tornadoes
 
 - **Rated EF0 to EF5** by their winds, on the Enhanced Fujita scale. They form under the storm's
-  rotating wall cloud, mature, then rope out and fade.
+  rotating wall cloud, mature, then rope out and fade. The funnel rises up into the lowered,
+  slowly turning wall cloud with no line where funnel ends and cloud begins.
 - **The funnel is condensed air.** It's drawn wherever the vortex's pressure drop cools the air
   enough, so it's wide at the cloud base, narrow toward the ground, and only reaches the ground in
   strong tornadoes. Its cloud turns with the vortex and creeps up it in billows and fine
@@ -102,8 +105,11 @@ particles there to keep the frame rate up, and with Improved Transparency.
 - **Rain puts a fire out** in huge plumes of white-grey steam and smoke, rising a hundred blocks
   and more, spreading into a cloud of ash over the burn.
 - **Volcanoes.** On flat land the ground shakes like a great earthquake and a mountain 60 blocks
-  high heaves up out of it, its summit caving in to a caldera full of magma. Then it erupts: a
-  fountain of magma, lava bombs flying out on their arcs, an ash column nearly 300 blocks high
+  high heaves up out of it, its summit caving in to a caldera full of magma. Then it erupts. The
+  lava lake is near-black crust in drifting plates with glowing orange seams, churning where the
+  crust founders. Over it plays a lava fountain of hundreds of incandescent clots, each on its own
+  arc, cooling from yellow-orange to deep red as they fall back. Lava bombs fly out on their arcs,
+  crusted dark over their glow and trailing smoke, and an ash column nearly 300 blocks high
   crackling with lightning, and a cloud of ash spreading over the land, turning the day to a grey
   gloom and burying it in layers of volcanic ash.
 - **Lava flows** creep down the flanks and on across the land as one smooth surface, not blocks:
@@ -116,7 +122,7 @@ particles there to keep the frame rate up, and with Improved Transparency.
 ## Meteors, landslides, avalanches and sinkholes
 
 - **Meteors** from half a block to sixteen across streak in as blinding fireballs with glowing
-  trails, breaking up as they come, and strike in a flash, a fireball and a column of dust, a ring
+  trails, seen from a thousand blocks off by day or night, breaking up as they come, and strike in a flash, a fireball and a column of dust, a ring
   of dust racing out over the ground. They blast out craters with the meteorite at the bottom,
   still glowing hot (smelt it into iron), set the land around alight and set off earthquakes: the
   bigger the meteor, the louder the boom, the further it's heard and the stronger the quake. A big

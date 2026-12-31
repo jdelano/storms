@@ -601,10 +601,11 @@ public final class LocalWeather {
         double fireSky = ClientFires.skyGlow();
         if (fireSky >= 0.01) {
             // A big fire lights the smoky air orange-red for miles around, most of all at night,
-            // when it's the only light there is.
-            float brightest = Math.max(event.getRed(), Math.max(event.getGreen(), event.getBlue()));
-            float dark = 1.0F - Math.min(1.0F, brightest * 1.6F);
-            float g = (float) fireSky * (0.25F + 0.75F * dark);
+            // when it's the only light there is. By day its glow is lost in the sunlight. How dark
+            // it is goes by the sky, not the fog's colour, which ash or smoke may already have dimmed.
+            net.minecraft.client.multiplayer.ClientLevel lvl = net.minecraft.client.Minecraft.getInstance().level;
+            float dark = lvl == null ? 0.0F : Math.min(1.0F, lvl.getSkyDarken() / 11.0F);
+            float g = (float) fireSky * (0.06F + 0.94F * dark * dark);
             event.setRed(Math.min(1.0F, Noise.lerpF(event.getRed(), 0.85F, g * 0.75F)));
             event.setGreen(Noise.lerpF(event.getGreen(), 0.28F, g * 0.75F));
             event.setBlue(Noise.lerpF(event.getBlue(), 0.06F, g * 0.75F));

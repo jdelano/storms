@@ -107,6 +107,62 @@ void main() {
         glow = incandescence(temp) * 1.3;
         rgb = mix(vec3(0.05, 0.03, 0.02), glow, smoothstep(0.1, 0.4, m));
         alpha *= smoothstep(0.05, 0.35, m);
+    } else if (part == 1) {
+        // A lava lake, as the real ones look: a skin of dark, cooling crust broken into plates that
+        // drift slowly across it, their seams glowing orange-red, wider and brighter where the plates
+        // pull apart; patches of open, churning melt where the crust has foundered, more of them the
+        // hotter it is; and a ragged band of bright lava fretting and spattering against the shore.
+        // UV: blocks (offset by 50). Colour g: heat; b: how far out toward the shore, 0..1.
+        vec2 q = uv - 50.0;
+        float rf = front;
+        vec2 driftDir = vec2(cos(seed * 2.3), sin(seed * 2.3));
+        vec2 p = q * 0.2 + driftDir * t * 0.012;
+        float n = storms_fbm(vec3(p * 1.3, seed), 4);
+        vec2 warp = vec2(n, storms_noise(vec3(p * 1.7, seed + 3.0))) - 0.5;
+        vec2 plates = storms_cells((p + warp * 0.8) * 1.1 + seed);
+        // Some plates are big rafts, cut only by the larger seams.
+        vec2 rafts = storms_cells((p + warp * 1.2) * 0.45 + seed + 17.0);
+        float big = smoothstep(0.45, 0.6, storms_fbm(vec3(p * 0.5, seed + 31.0), 2));
+        float gap = mix(plates.y - plates.x, rafts.y - rafts.x, big);
+        // Spreading zones, where the plates pull apart and the seams open wide.
+        float spread = smoothstep(0.55, 0.75, storms_fbm(vec3(p * 0.7, seed + 8.0), 3));
+        float seamWidth = 0.025 + 0.09 * spread * heat;
+        float seam = 1.0 - smoothstep(0.0, seamWidth, gap);
+        float seamHalo = 1.0 - smoothstep(0.0, seamWidth * 3.0 + 0.06, gap);
+        // Foundered crust: open melt, mostly toward the middle where the lava wells up.
+        float openNoise = storms_fbm(vec3(q * 0.07 + driftDir * t * 0.004, seed + 13.0 + t * 0.01), 4);
+        float openAmount = heat * heat * (0.35 + 0.45 * (1.0 - smoothstep(0.0, 0.6, rf)));
+        float open = smoothstep(0.74 - 0.3 * openAmount, 0.79 - 0.3 * openAmount, openNoise + (n - 0.5) * 0.08) * step(0.12, heat);
+        // The melt churns, with dark skins forming and tearing on it.
+        float swirl = storms_fbm(vec3(q * 0.18 + vec2(t * 0.05, -t * 0.03), seed * 1.7 + t * 0.06), 4);
+        float skinNoise = storms_ridged(vec3(q * 0.22 - vec2(0.0, t * 0.04), seed + 9.0 + t * 0.03), 3);
+        float skin = smoothstep(0.55, 0.8, skinNoise);
+        float meltTemp = 0.4 + 0.38 * swirl + 0.1 * heat - 0.18 * skin;
+        vec3 melt = mix(incandescence(meltTemp), crust(p, n) * light * 0.8 + incandescence(0.28) * 0.35, skin * 0.8);
+        // Where crust tears open the edge of the hole is brightest.
+        float tear = smoothstep(0.66 - 0.3 * openAmount, 0.74 - 0.3 * openAmount, openNoise) - open;
+        melt += incandescence(0.7) * max(0.0, tear) * 0.6;
+        // The crust: near black basalt, a dull sheen on its folds, faintly red through its thinnest
+        // parts beside the seams.
+        float age = storms_fbm(vec3(p * 0.9, seed + 41.0), 2);
+        vec3 rock = crust(p * 3.0, n) * light * (0.8 + 0.5 * age);
+        vec3 seamGlow = incandescence(0.42 + 0.18 * heat + 0.15 * spread * heat) * seam;
+        vec3 throughCrust = incandescence(0.2) * (seamHalo * 0.35 + 0.08 * age) * heat;
+        vec3 surface = rock + seamGlow + throughCrust;
+        surface = mix(surface, melt, open);
+        // The shore: lava pushing against the rock, bright and spattering, under a ragged rim of
+        // spatter cooled onto the edge.
+        float ragged = (storms_noise(vec3(q * 0.35, seed + 2.0)) - 0.5) * 0.12 + (n - 0.5) * 0.06;
+        float shore = smoothstep(0.84, 0.95, rf + ragged) * smoothstep(0.1, 0.5, heat);
+        float fret = storms_fbm(vec3(q * 0.6, t * 0.9 + seed), 3);
+        surface = mix(surface, incandescence(0.55 + 0.2 * fret * heat), shore * (0.55 + 0.45 * fret));
+        float rim = smoothstep(0.95, 1.0, rf + ragged);
+        surface = mix(surface, crust(p * 4.0, n) * light + incandescence(0.35) * 0.3 * heat * fret, rim);
+        if (rf + ragged * 0.5 > 1.02) {
+            discard;
+        }
+        rgb = surface;
+        glow = seamGlow + melt * open;
     } else {
         // Lava: a glowing river in the middle, crusting over toward the edges as it cools, the
         // crust breaking into plates that drift with the flow, glowing between them; the edges

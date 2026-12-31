@@ -159,40 +159,48 @@ public final class HazardMesh {
         float seed = (float) (Math.floorMod(m.seed, 900L) / 10.0);
         double[] dir = m.direction();
         double fall = Math.min(t, Meteor.FALL_TICKS);
+        double limit = skyLimit();
         // The smoke trail: left along the track behind it, spreading and fading as it lingers.
         int n = 0;
         for (int i = 0; i <= SMOKE_POINTS; i++) {
             double ti = fall * i / SMOKE_POINTS;
             double since = t - ti;
             double[] p = m.position(ti);
-            double spread = 1.0 + 0.4 * m.size + since * (0.04 + 0.01 * m.size);
+            double spread = 2.0 + 1.0 * m.size + since * (0.05 + 0.012 * m.size);
             rx[n] = p[0] + Noise.smooth(m.seed + 3, ti / 20.0) * since * 0.03;
             ry[n] = p[1] - since * 0.01;
             rz[n] = p[2] + Noise.smooth(m.seed + 5, ti / 20.0) * since * 0.03;
             rw[n] = spread;
-            ra[n] = (float) (Math.min(1.0, since / 6.0) * Math.exp(-since / 500.0) * 0.8 * Math.min(1.0, ti / 45.0 + 0.05));
+            ra[n] = (float) (Math.min(1.0, since / 4.0) * Math.exp(-since / 500.0) * 0.85 * Math.min(1.0, ti / 15.0 + 0.35));
             n++;
         }
         if (n > 1) {
+            pullIn(n, camX, camY, camZ, limit, 0.004);
             ribbon(out, n, FireMesh.SMOKE, 0.0F, 0.75F, seed, camX, camY, camZ);
         }
         if (t < Meteor.FALL_TICKS) {
             double[] head = m.position(t);
             // The plasma train, bright behind the head and fading.
-            double len = 30.0 + 22.0 * m.size;
+            double len = Math.min(t * Meteor.SPEED, 120.0 + 90.0 * m.size);
             int k = 0;
-            for (int i = 0; i <= 12; i++) {
-                double back = len * i / 12.0;
+            for (int i = 0; i <= 16; i++) {
+                double back = len * i / 16.0;
                 rx[k] = head[0] - dir[0] * back;
                 ry[k] = head[1] - dir[1] * back;
                 rz[k] = head[2] - dir[2] * back;
-                rw[k] = (1.5 + 1.2 * m.size) * (1.0 - 0.75 * i / 12.0);
+                rw[k] = (3.0 + 2.2 * m.size) * (1.0 - 0.7 * i / 16.0);
                 ra[k] = 1.0F;
                 k++;
             }
+            pullIn(k, camX, camY, camZ, limit, 0.0035);
             trail(out, k, seed, camX, camY, camZ);
-            // The head: a blinding fireball.
-            FireMesh.sprite(out, head[0], head[1], head[2], 8.0 + 6.0 * m.size, 1.0F, 0.0F, 0.0F, 1.0F, FIREBALL, seed, camX, camY, camZ);
+            // The head: a blinding fireball, never smaller than a spark to the eye.
+            rx[0] = head[0];
+            ry[0] = head[1];
+            rz[0] = head[2];
+            rw[0] = 14.0 + 10.0 * m.size;
+            pullIn(1, camX, camY, camZ, limit, 0.032);
+            FireMesh.sprite(out, rx[0], ry[0], rz[0], rw[0], 1.0F, 0.0F, 0.0F, 1.0F, FIREBALL, seed, camX, camY, camZ);
             return;
         }
         double since = t - Meteor.FALL_TICKS;
@@ -245,6 +253,35 @@ public final class HazardMesh {
         }
     }
 
+    /**
+     * How far out things in the sky can be drawn: inside the far clip plane, which is only a few
+     * times the render distance, while a meteor is first seen a thousand blocks off and more.
+     */
+    private static double skyLimit() {
+        net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
+        double far = Math.max(mc.options.getEffectiveRenderDistance() * 16 * 4.0, mc.options.cloudRange().get() * 16.0);
+        return far * 0.8;
+    }
+
+    /**
+     * Brings the points in rx..rw that are beyond {@code limit} in along their lines of sight to it,
+     * shrinking their widths by as much, so they look just the same but aren't clipped away; and
+     * keeps every width at least {@code minAngle} radians across as seen from the eye.
+     */
+    private void pullIn(int n, double camX, double camY, double camZ, double limit, double minAngle) {
+        for (int i = 0; i < n; i++) {
+            double dx = rx[i] - camX;
+            double dy = ry[i] - camY;
+            double dz = rz[i] - camZ;
+            double d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+            double f = d > limit ? limit / d : 1.0;
+            rx[i] = camX + dx * f;
+            ry[i] = camY + dy * f;
+            rz[i] = camZ + dz * f;
+            rw[i] = Math.max(rw[i] * f, d * f * minAngle);
+        }
+    }
+
     /** A ribbon of smoke along the points set up in rx..ra, facing the camera. */
     private void ribbon(MeshBuffer out, int n, int part, float burn, float pale, float seed, double camX, double camY, double camZ) {
         double prx = 0;
@@ -276,13 +313,13 @@ public final class HazardMesh {
                 int j = i - 1;
                 double v0 = 0.12 + 0.43 * j / (n - 1);
                 double v1 = 0.12 + 0.43 * i / (n - 1);
-                out.vertex(rx[j] - prx * rw[j] - camX, ry[j] - pry * rw[j] - camY, rz[j] - prz * rw[j] - camZ, 0, v0, burn, pale, 0, ra[j],
+                out.vertex(rx[j] - prx * rw[j] - camX, ry[j] - pry * rw[j] - camY, rz[j] - prz * rw[j] - camZ, 0, v0, burn, pale, 1, ra[j],
                     0, 1, 0, part, seed);
-                out.vertex(rx[j] + prx * rw[j] - camX, ry[j] + pry * rw[j] - camY, rz[j] + prz * rw[j] - camZ, 1, v0, burn, pale, 0, ra[j],
+                out.vertex(rx[j] + prx * rw[j] - camX, ry[j] + pry * rw[j] - camY, rz[j] + prz * rw[j] - camZ, 1, v0, burn, pale, 1, ra[j],
                     0, 1, 0, part, seed);
-                out.vertex(rx[i] + cx * rw[i] - camX, ry[i] + cy * rw[i] - camY, rz[i] + cz * rw[i] - camZ, 1, v1, burn, pale, 0, ra[i],
+                out.vertex(rx[i] + cx * rw[i] - camX, ry[i] + cy * rw[i] - camY, rz[i] + cz * rw[i] - camZ, 1, v1, burn, pale, 1, ra[i],
                     0, 1, 0, part, seed);
-                out.vertex(rx[i] - cx * rw[i] - camX, ry[i] - cy * rw[i] - camY, rz[i] - cz * rw[i] - camZ, 0, v1, burn, pale, 0, ra[i],
+                out.vertex(rx[i] - cx * rw[i] - camX, ry[i] - cy * rw[i] - camY, rz[i] - cz * rw[i] - camZ, 0, v1, burn, pale, 1, ra[i],
                     0, 1, 0, part, seed);
             }
             prx = cx;

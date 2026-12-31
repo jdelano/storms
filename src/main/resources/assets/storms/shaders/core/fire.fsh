@@ -75,11 +75,12 @@ void main() {
         if (vertexColor.g < 0.5) {
             float n = storms_fbm(vec3(p * 6.0 + seed, t * 4.0), 4);
             float rr = r * (0.85 + 0.3 * n);
-            float core = exp(-rr * rr * 22.0);
-            float glow = exp(-rr * rr * 4.5);
+            float core = exp(-rr * rr * 14.0);
+            float glow = exp(-rr * rr * 4.0);
             vec3 c = mix(vec3(1.0, 0.45, 0.12), vec3(1.0, 0.97, 0.88), clamp(core * 1.6, 0.0, 1.0));
-            rgb = c * (core * 2.2 + glow * 0.75) * opacity;
-            alpha = clamp(core * 0.6, 0.0, 1.0) * opacity;
+            rgb = c * (core * 2.2 + glow * (0.75 + 0.5 * day)) * opacity;
+            // Brighter than the daytime sky: its core hides the sky behind it, and its glow too by day.
+            alpha = clamp(core * (0.6 + 0.4 * day) + glow * 0.35 * day, 0.0, 1.0) * opacity;
         } else {
             float n = storms_fbm(vec3(p * 3.2 + seed, t * 0.7), 5);
             float lumps = storms_fbm(vec3(p * 7.0 - seed, t * 1.3), 3);
@@ -94,6 +95,54 @@ void main() {
             alpha = shape * opacity * (0.55 + 0.4 * (1.0 - burn));
             rgb = c * shape * opacity;
         }
+    } else if (part == 9) {
+        // Incandescent lava: a clot of spatter or a lava bomb, blurred into a streak along its
+        // flight as the eye sees it, or (colour b 1) the glow its light makes in the air around a
+        // fountain. Colour r: how hot it still is; g: 1 for a bomb, a dark skin cracked over its
+        // glow; b: the share of the streak's length its round head takes.
+        float headShare = vertexColor.b;
+        if (headShare > 0.99) {
+            // The glow around a fountain: added light, far stronger at night.
+            vec2 p = uv - 0.5;
+            float g = exp(-dot(p, p) * 14.0);
+            rgb = flameColor(0.45 + 0.35 * burn) * g * (0.05 + 0.55 * night) * opacity;
+            alpha = 0.0;
+        } else {
+            // In half-widths: the head's centre at v = 1, the tail's end at vEnd.
+            float vEnd = 2.0 / max(headShare, 0.02);
+            float u = (uv.x - 0.5) * 2.0;
+            float v = uv.y * vEnd;
+            float n = storms_fbm(vec3(uv.x * 3.0, uv.y * 6.0, seed + t * 2.0), 3);
+            float d;
+            float coverage;
+            if (v < 1.0 || vEnd <= 2.0) {
+                d = length(vec2(u, v - 1.0));
+                coverage = 1.0;
+            } else {
+                float k = (v - 1.0) / max(0.01, vEnd - 1.0);
+                d = abs(u) / mix(1.0, 0.35, k);
+                // Blurred along its flight, the tail is the clot's passing: thinner and fainter.
+                coverage = mix(0.85, 0.08, k);
+            }
+            float body = 1.0 - smoothstep(0.55, 1.0, d + (n - 0.5) * 0.35);
+            if (body < 0.02) {
+                discard;
+            }
+            float temp = clamp(burn * (0.82 + 0.3 * n) * (1.0 - 0.3 * smoothstep(0.3, 1.0, d)), 0.0, 1.0);
+            vec3 hot = flameColor(temp) * (0.45 + 1.0 * temp);
+            // Cooling, it skins over dark red, then near black.
+            vec3 cold = vec3(0.07, 0.04, 0.03) * light + flameColor(0.0) * 0.25 * temp;
+            vec3 c = mix(cold, hot, smoothstep(0.18, 0.5, temp));
+            if (vertexColor.g > 0.5) {
+                // A bomb: a crust of dark lava cracking open over the glow inside as it flies.
+                vec2 cells = storms_cells(vec2(u, v) * 1.7 + seed);
+                float crack = 1.0 - smoothstep(0.0, 0.12 + 0.25 * burn, cells.y - cells.x);
+                c = mix(vec3(0.08, 0.06, 0.05) * light, hot, clamp(crack + (burn - 0.6) * 1.5, 0.0, 1.0));
+            }
+            float a = body * coverage * opacity;
+            rgb = c * a;
+            alpha = a;
+        }
     } else if (part == 8) {
         // A meteor's train: glowing ionised air, white behind the head, orange, fading to red.
         // UV y runs from the head (0) to the tail (1).
@@ -103,7 +152,8 @@ void main() {
         float glow = exp(-across * across * 1.6) * pow(1.0 - uv.y, 2.6);
         vec3 c = mix(vec3(1.0, 0.38, 0.08), vec3(1.0, 0.92, 0.75), clamp(core * 1.4, 0.0, 1.0));
         rgb = c * (core * 1.5 + glow * 0.6) * (0.65 + 0.6 * n) * opacity;
-        alpha = 0.0;
+        // By day the sky is as bright as its glow: its hot core hides the sky behind, so it shows.
+        alpha = clamp(core * (0.25 + 0.5 * day), 0.0, 1.0) * opacity;
     } else if (part == 5) {
         // A billow of a pyroclastic flow: a boiling, cauliflower-headed puff of ash, lit from
         // above, glowing red-hot low down where it's fresh.
@@ -181,7 +231,10 @@ void main() {
         rgb *= alpha;
     }
 
-    float fog = storms_fog(sphericalVertexDistance, cylindricalVertexDistance);
+    // A meteor and its trails are high in the sky, above the haze near the ground that the fog is.
+    bool high = part == 8 || (part == 7 && vertexColor.g < 0.5) || (part == 1 && vertexColor.b > 0.5);
+    float thin = high ? 0.03 : 1.0;
+    float fog = storms_fog(sphericalVertexDistance * thin, cylindricalVertexDistance * thin);
     float keep = part == 0 ? 1.0 - fog * 0.6 : 1.0;
     fragColor = vec4(mix(rgb, FogColor.rgb * alpha, part == 0 ? 0.0 : fog * FogColor.a) * keep, alpha * keep);
 }

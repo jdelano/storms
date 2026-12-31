@@ -203,6 +203,9 @@ public final class AutoTest {
         }
     }
 
+    /** For runs with a shader pack: no dropped items (see onServerTick). */
+    private static final boolean NO_ITEMS = System.getenv("STORMS_AUTOTEST_NO_ITEMS") != null;
+
     /** The far end of the atmospheric fog as last drawn, after every mod had its say. */
     private static String lastFogEnd = "?";
 
@@ -3029,6 +3032,7 @@ public final class AutoTest {
             }
             return volcanoView(m, 70.0);
         }));
+        STEPS.add(new Step("storms_29d_fountain_close", 80, null, AutoTest::calderaView));
         STEPS.add(new Step("storms_29e_lava_flow", 200, null, m -> {
             if (stepTick == 199) {
                 logVolcano(m, "lava close up");
@@ -3043,6 +3047,7 @@ public final class AutoTest {
             return lavaView(m);
         }));
         STEPS.add(new Step("storms_29g_volcano_night", 120, null, m -> volcanoView(m, 60.0)));
+        STEPS.add(new Step("storms_29g_fountain_night", 60, null, AutoTest::calderaView));
         STEPS.add(new Step("storms_29h_pyroclastic", 160, m -> {
             command(m, "time set 6000");
             onServer(m, AutoTest::startPyroclastic);
@@ -3075,6 +3080,45 @@ public final class AutoTest {
             onServer(m, level -> hazardSite = findHazardSite(level, b -> b.is(net.minecraft.world.level.biome.Biomes.PLAINS)
                 || b.is(net.minecraft.world.level.biome.Biomes.SAVANNA), -500, 7, 120.0));
         }, m -> siteView(m, 0.0, 30.0)));
+        STEPS.add(new Step("storms_30b_meteor_entry", 200, m -> onServer(m, level -> {
+            if (hazardSite != null) {
+                run(level, String.format(java.util.Locale.ROOT, "storms meteor 3 %d %d %d", hazardSite.getX() + 150, hazardSite.getY(),
+                    hazardSite.getZ() + 150));
+            }
+        }), m -> {
+            // On the ground, watching it come in across the sky.
+            if (hazardSite == null) {
+                return null;
+            }
+            var ms = dev.storms.client.ClientHazards.meteors();
+            double cx = hazardSite.getX() + 0.5;
+            double cz = hazardSite.getZ() + 0.5;
+            if (!ms.isEmpty()) {
+                // Off to the side of its track, so it crosses the sky rather than coming head on.
+                double[] dir = ms.get(0).direction();
+                double hl = Math.max(1e-3, Math.hypot(dir[0], dir[2]));
+                cx = ms.get(0).x - dir[2] / hl * 320.0;
+                cz = ms.get(0).z + dir[0] / hl * 320.0;
+            }
+            double cy = hazardSite.getY() + 40.0;
+            double[] look = {cx + 150.0, cy + 30.0, cz + 150.0};
+            if (!ms.isEmpty()) {
+                var met = ms.get(0);
+                double t = Math.min(met.age, dev.storms.sim.Meteor.FALL_TICKS - 1);
+                look = met.position(Math.max(0, t));
+                if (stepTick == 30 || stepTick == 80 || stepTick == 130) {
+                    double d = Math.sqrt((look[0] - cx) * (look[0] - cx) + (look[1] - cy) * (look[1] - cy) + (look[2] - cz) * (look[2] - cz));
+                    LOG.info("[autotest] meteor entry at tick {}: head {} blocks off, {} up; hazard quads {}", stepTick, (int) d,
+                        (int) (look[1] - cy), dev.storms.client.render.StormMeshes.hazardQuads());
+                }
+            }
+            if (stepTick == 30 || stepTick == 80 || stepTick == 130) {
+                Screenshot.grab(m.gameDirectory, "storms_30b_meteor_entry_" + stepTick + ".png", m.getMainRenderTarget(), 1,
+                    msg -> LOG.info("[autotest] {}", msg.getString()));
+            }
+            // Keep the head a little off-centre so the trail behind it shows.
+            return new double[]{cx, cy, cz, look[0], look[1] - 25.0, look[2]};
+        }));
         STEPS.add(new Step("storms_30b_meteor_small", 240, m -> onServer(m, level -> {
             if (hazardSite != null) {
                 run(level, String.format(java.util.Locale.ROOT, "storms meteor 1 %d %d %d", hazardSite.getX() - 40, hazardSite.getY(), hazardSite.getZ()));
@@ -4449,6 +4493,17 @@ public final class AutoTest {
 
     @SubscribeEvent
     public static void onServerTick(net.neoforged.neoforge.event.tick.ServerTickEvent.Post event) {
+        if (ENABLED && NO_ITEMS && event.getServer().getTickCount() % 5 == 0) {
+            // Iris 1.11.4 with Complementary crashes drawing dropped items (vanilla's item_cutout
+            // pipeline lacks the overlay sampler its program wants), so shader-pack runs clear them.
+            for (ServerLevel level : event.getServer().getAllLevels()) {
+                for (net.minecraft.world.entity.Entity e : level.getAllEntities()) {
+                    if (e instanceof net.minecraft.world.entity.item.ItemEntity) {
+                        e.discard();
+                    }
+                }
+            }
+        }
         if (ENABLED && trackNatural) {
             for (StormState s : StormManager.get(event.getServer().overworld()).storms()) {
                 SEEN_STORMS.add(s.id);
@@ -4903,6 +4958,26 @@ public final class AutoTest {
         }
         return new double[]{volcanoCam.getX() + 0.5, volcanoCam.getY() + 30.0, volcanoCam.getZ() + 0.5, volcanoSite.getX() + 0.5,
             volcanoSite.getY() + 30.0 + lift, volcanoSite.getZ() + 0.5};
+    }
+
+    /** Above the caldera's rim, looking down across the lava lake at the fountain. */
+    private static double[] calderaView(Minecraft m) {
+        var vs = dev.storms.client.ClientVolcanoes.volcanoes();
+        if (vs.isEmpty()) {
+            return volcanoView(m, 40.0);
+        }
+        var v = vs.get(0);
+        double lake = v.lakeY();
+        double back = v.calderaRadius * 2.2 + 25.0;
+        double dx = volcanoCam == null ? 1.0 : volcanoCam.getX() - v.x;
+        double dz = volcanoCam == null ? 0.0 : volcanoCam.getZ() - v.z;
+        double d = Math.max(1e-3, Math.hypot(dx, dz));
+        if (stepTick == 40) {
+            LOG.info("[autotest] caldera view: lake at y {}, caldera radius {}, eruption {}, spatter and bombs in flight {}, fire quads {}",
+                (int) lake, (int) v.calderaRadius, String.format("%.2f", v.eruption()), dev.storms.client.particle.LavaBombParticle.live().size(),
+                dev.storms.client.render.StormMeshes.fireQuads());
+        }
+        return new double[]{v.x + dx / d * back, lake + back * 0.95, v.z + dz / d * back, v.x, lake + 8.0, v.z};
     }
 
     /** Beside the front of the longest lava flow, looking at it. */

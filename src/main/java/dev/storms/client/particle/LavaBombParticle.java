@@ -17,7 +17,36 @@ import net.minecraft.world.level.levelgen.Heightmap;
  */
 public final class LavaBombParticle extends SingleQuadParticle {
     private static final int FULL_BRIGHT = 15728880;
+    /** The bombs and spatter in flight: drawn by the volcano's mesh as glowing streaks, not as sprites. */
+    private static final java.util.List<LavaBombParticle> LIVE = new java.util.ArrayList<>();
     private final boolean bomb;
+    private final float size;
+
+    /** The bombs and spatter in flight now. */
+    public static java.util.List<LavaBombParticle> live() {
+        LIVE.removeIf(p -> !p.isAlive());
+        return LIVE;
+    }
+
+    /** Whether this is a lava bomb rather than a blob of spatter. */
+    public boolean bomb() {
+        return bomb;
+    }
+
+    /** How big it is across, in blocks. */
+    public float size() {
+        return size;
+    }
+
+    /** How hot it still is: 1 just thrown, falling toward 0.3 as its skin cools in flight. */
+    public float heat() {
+        return 1.0F - 0.7F * Math.min(1.0F, age / (bomb ? 160.0F : 50.0F));
+    }
+
+    /** Where it is between ticks, and how fast it's going (blocks a tick). */
+    public double[] at(float partial) {
+        return new double[] {xo + (x - xo) * partial, yo + (y - yo) * partial, zo + (z - zo) * partial, xd, yd, zd};
+    }
 
     public LavaBombParticle(ClientLevel level, double x, double y, double z, double vx, double vy, double vz, boolean bomb,
                             TextureAtlasSprite sprite) {
@@ -30,9 +59,18 @@ public final class LavaBombParticle extends SingleQuadParticle {
         this.friction = 1.0F;
         this.hasPhysics = false;
         this.lifetime = 600;
-        this.quadSize = bomb ? 0.9F + random.nextFloat() * 1.4F : 0.25F + random.nextFloat() * 0.45F;
+        this.size = bomb ? 0.5F + random.nextFloat() * 0.9F : 0.18F + random.nextFloat() * 0.35F;
+        this.quadSize = size;
         setSize(0.1F, 0.1F);
         setColor(1.0F, 0.75F, 0.3F);
+        if (LIVE.size() < 1500) {
+            LIVE.add(this);
+        }
+    }
+
+    /** Drawn as a streak by VolcanoMesh instead. */
+    @Override
+    public void extract(net.minecraft.client.renderer.state.level.QuadParticleRenderState state, net.minecraft.client.Camera camera, float partial) {
     }
 
     @Override
@@ -66,27 +104,19 @@ public final class LavaBombParticle extends SingleQuadParticle {
             }
         }
         setPos(nx, ny, nz);
-        // Cooling as it flies: yellow-orange to a deep red skin.
-        float cool = Math.min(1.0F, age / (bomb ? 120.0F : 40.0F));
-        rCol = 1.0F;
-        gCol = 0.75F - 0.55F * cool;
-        bCol = 0.3F - 0.28F * cool;
-        alpha = 1.0F;
-        if (bomb && age % 2 == 0) {
-            level.addParticle(random.nextInt(3) == 0 ? ParticleTypes.LARGE_SMOKE : ParticleTypes.SMOKE, x, y, z, xd * 0.1, 0.02, zd * 0.1);
-        }
     }
 
     private void land(double x, double y, double z) {
         remove();
-        int sparks = bomb ? 10 : 2;
-        for (int i = 0; i < sparks; i++) {
-            level.addParticle(ParticleTypes.LAVA, x, y + 0.2, z, 0, 0, 0);
+        // It splashes apart in a burst of sparks.
+        int sparks = bomb ? 14 : 2;
+        TextureAtlasSprite ember = dev.storms.client.particle.StormSprites.ember(random);
+        for (int i = 0; ember != null && i < sparks; i++) {
+            net.minecraft.client.Minecraft.getInstance().particleEngine.add(new EmberParticle(level, x + random.nextGaussian() * 0.3, y + 0.2,
+                z + random.nextGaussian() * 0.3, random.nextGaussian() * 0.08, random.nextGaussian() * 0.08, 0.04 + random.nextDouble() * 0.12,
+                ember));
         }
         if (bomb) {
-            for (int i = 0; i < 4; i++) {
-                level.addParticle(ParticleTypes.LARGE_SMOKE, x + random.nextGaussian() * 0.5, y + 0.5, z + random.nextGaussian() * 0.5, 0, 0.06, 0);
-            }
             level.playLocalSound(BlockPos.containing(x, y, z), random.nextBoolean() ? SoundEvents.LAVA_POP : SoundEvents.GENERIC_EXPLODE.value(),
                 SoundSource.BLOCKS, random.nextBoolean() ? 2.0F : 0.6F, 0.5F + random.nextFloat() * 0.4F, false);
         }

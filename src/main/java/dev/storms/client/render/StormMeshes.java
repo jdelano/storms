@@ -42,6 +42,12 @@ public final class StormMeshes {
     private static final MeshBuffer COASTS = new MeshBuffer();
     private static final CoastMesh COAST = new CoastMesh();
     private static final SurgeMesh SURGE = new SurgeMesh();
+    private static final LeakMesh LEAKS = new LeakMesh();
+
+    /** How many jets of water through cracked walls were drawn in the last frame. */
+    public static int leakQuads() {
+        return LEAKS.quads();
+    }
 
     /** Whether a hurricane is near enough that its storm surge may be flooding the land round here. */
     private static boolean hurricaneNear(double x, double z) {
@@ -198,6 +204,9 @@ public final class StormMeshes {
         }
         int before = FIRES.quads();
         HAZARD.build(FIRES, mc.level, cam.x, cam.y, cam.z, partial);
+        if (!dev.storms.client.ClientLeaks.leaks().isEmpty()) {
+            LEAKS.build(FIRES, time, cam.x, cam.y, cam.z);
+        }
         lastHazardQuads = FIRES.quads() - before;
         lastFireQuads = FIRES.quads();
         if (!FIRES.isEmpty()) {

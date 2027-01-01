@@ -169,6 +169,11 @@ public final class Tsunami {
      * wooden wall in two to three, a tree trunk in four, a lone stone wall in five or six. A block
      * with something solid behind it, holding it up against the water, is half as strong again.
      */
+    /** The push of water {@code depth} blocks deep (or as deep, counting its current), on the scale block strengths are on. */
+    public static double waterLoad(double depth) {
+        return 30.0 + 6.5 * Math.max(depth, 0.0);
+    }
+
     public static double failureChance(double depth, double threshold, boolean backed) {
         if (depth <= 0.0) {
             return 0.0;

@@ -63,9 +63,11 @@ void main() {
     // broken; and where it breaks, dense churning white water.
     float lines = smoothstep(0.52, 0.78, storms_fbm(vec3(q.x * 0.07 - run * 0.3, q.y * 0.55, 11.0), 4))
         * smoothstep(0.35, 0.65, storms_fbm(vec3(q.x * 0.25 - run * 0.5, q.y * 0.35, 17.0), 3));
+    // White water is froth: fine bubbles in churning clumps, never a solid sheet.
     float churn = storms_fbm(vec3(p * 0.5 + dir * run * 0.3, t * 1.1), 4);
-    float cover = clamp(foam, 0.0, 1.0);
-    float white = smoothstep(1.05 - cover, 1.2 - cover, 0.5 * churn + 0.55 * lines + 0.2 * h0);
+    float froth = storms_fbm(vec3(p * 2.2 + dir * run * 0.6, t * 2.3), 3);
+    float cover = clamp(foam, 0.0, 1.0) * 0.85;
+    float white = smoothstep(1.05 - cover, 1.25 - cover, 0.4 * churn + 0.35 * froth + 0.4 * lines + 0.15 * h0) * (0.75 + 0.25 * froth);
     float lace = lines * smoothstep(0.03, 0.3, speed + 0.4 * cover) * (1.0 - white) * smoothstep(0.35, 0.6, churn) * (1.0 - 0.8 * mud);
     vec3 foamCol = vec3(0.9, 0.92, 0.93) * (0.82 + 0.25 * churn) * light;
     col = mix(col, foamCol, white);

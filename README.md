@@ -111,8 +111,16 @@ swirling dust cloud.
     depth, as the pressure of water brought up short against a wall), so a fast, breaking rush
     hits far harder than still water as deep. Plants, leaves and glass go first, then fences,
     doors, planks and logs in a couple of blocks of fast water, brick, stone and iron only in deep,
-    fast water, and obsidian stands against anything. Whatever stood on a block that gives way
+    fast water, and a single wall of obsidian only under a wave of thirty blocks or so. How thick a
+    wall is counts as much as what it's made of: each layer behind a block, the way the water
+    runs, holds nearly as much again, so a wall three thick holds nearly three times the water,
+    and obsidian three thick stands against any tsunami. Whatever stood on a block that gives way
     comes down with it, and what's knocked down no longer holds the water back.
+  - A wall about to go cracks first: for a second or two the water forces its way through the
+    gaps between its blocks, spraying out on the dry side in jets as fast as the depth of water
+    behind drives them, then it gives way in a burst. A wall that holds, but only just, leaks too.
+  - The water is heavy: a floor only a block or two thick over a cave or cellar gives way under
+    it (a block of dirt or wood under a few blocks of water), and the flood pours in.
   - A tree hit hard enough snaps and goes over: its crown is stripped away and its trunk falls
     downstream, left lying on the ground as driftwood.
   - It stops at anything higher than itself: a hill, a cliff, or a wall too strong for it. A stone

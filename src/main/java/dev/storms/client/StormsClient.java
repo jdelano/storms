@@ -131,6 +131,7 @@ public final class StormsClient {
         event.register(dev.storms.network.FireSyncPayload.TYPE, (payload, context) -> ClientFires.apply(payload));
         event.register(dev.storms.network.VolcanoSyncPayload.TYPE, (payload, context) -> ClientVolcanoes.apply(payload));
         event.register(dev.storms.network.HazardSyncPayload.TYPE, (payload, context) -> ClientHazards.apply(payload));
+        event.register(dev.storms.network.LeakPayload.TYPE, (payload, context) -> ClientLeaks.apply(payload));
     }
 
     private static void onRegisterParticleGroups(RegisterParticleGroupsEvent event) {
@@ -188,6 +189,7 @@ public final class StormsClient {
         ClientStormManager.clear();
         ClientQuakes.clear();
         ClientCoast.clear();
+        ClientLeaks.clear();
         ClientFires.clear();
         ClientVolcanoes.clear();
         ClientHazards.clear();

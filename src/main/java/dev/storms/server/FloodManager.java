@@ -89,6 +89,21 @@ public final class FloodManager {
     private final Map<UUID, double[]> seaward = new HashMap<>();
     /** The stretches of coast round players where a tsunami is worked out as water really moves. */
     private final Map<UUID, dev.storms.sim.CoastWater> coasts = new HashMap<>();
+    /** Columns of blocks the water broke, cracking and spraying, and when they give way. */
+    private record Crack(long[] blocks, int landX, int landZ, long due) {
+    }
+
+    private final List<Crack> cracks = new ArrayList<>();
+
+    /** A block the water is forcing its way through, and until when. */
+    private record Leak(int dirX, int dirZ, float force, int head, long until) {
+    }
+
+    private final it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<Leak> leaks = new it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<>();
+    private boolean leaksSent;
+    /** Ticks a block the water broke cracks and sprays before it gives way, at least, and how much more at most. */
+    private static final int CRACK_MIN = 30;
+    private static final int CRACK_SPREAD = 40;
     private long[] loweredList = new long[0];
     private int loweredCursor;
 
@@ -208,6 +223,7 @@ public final class FloodManager {
         }
         drain(active);
         restore(active);
+        crumble();
         if (!active && data.placed.isEmpty()) {
             lookOver();
         }
@@ -604,6 +620,62 @@ public final class FloodManager {
      * The water pushes on what stands in the column, now that it is deeper there than when it last
      * did (see {@link FloodDamage}): a tsunami at full force, a storm surge less hard.
      */
+    /** What's knocked down no longer holds the water back: the simulation's ground there is looked at again. */
+    private void opened(int x, int z) {
+        dev.storms.sim.CoastWater cw = coastAt(x + 0.5, z + 0.5);
+        if (cw != null) {
+            int i = cw.water.column(x + 0.5);
+            int j = cw.water.row(z + 0.5);
+            int cx = (int) Math.floor(cw.water.originX + (i + 0.5) * ShallowWater.CELL);
+            int cz = (int) Math.floor(cw.water.originZ + (j + 0.5) * ShallowWater.CELL);
+            cw.water.setBed(i, j, (float) dev.storms.world.Seabed.floor(level, cx, cz));
+        }
+    }
+
+    /**
+     * Walls the water cracked give way when their time comes, in a burst of water; leaks dry up;
+     * and the leaks are sent to the players near them, for drawing.
+     */
+    private void crumble() {
+        long now = level.getGameTime();
+        if (!cracks.isEmpty()) {
+            java.util.Iterator<Crack> it = cracks.iterator();
+            while (it.hasNext()) {
+                Crack c = it.next();
+                if (c.due() > now) {
+                    continue;
+                }
+                it.remove();
+                if (damage.collapse(c.blocks(), c.landX(), c.landZ()) > 0) {
+                    for (long b : c.blocks()) {
+                        Leak was = leaks.get(b);
+                        leaks.put(b, new Leak(c.landX(), c.landZ(), 2.0F, was == null ? 3 : was.head(), now + 12));
+                    }
+                    opened(BlockPos.getX(c.blocks()[0]), BlockPos.getZ(c.blocks()[0]));
+                }
+            }
+        }
+        if (!leaks.isEmpty()) {
+            leaks.long2ObjectEntrySet().removeIf(e -> e.getValue().until() < now);
+        }
+        if ((now & 3) != 0 || leaks.isEmpty() && !leaksSent) {
+            return;
+        }
+        List<dev.storms.network.LeakPayload.Leak> out = new ArrayList<>();
+        for (var e : leaks.long2ObjectEntrySet()) {
+            Leak l = e.getValue();
+            out.add(new dev.storms.network.LeakPayload.Leak(e.getLongKey(), l.dirX(), l.dirZ(), l.force(), l.head()));
+            if (out.size() >= 512) {
+                break;
+            }
+        }
+        dev.storms.network.LeakPayload payload = new dev.storms.network.LeakPayload(out);
+        for (ServerPlayer p : level.players()) {
+            net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(p, payload);
+        }
+        leaksSent = !out.isEmpty();
+    }
+
     /**
      * The push of the current where the tsunami is worked out moving, as the depth of still water
      * that would push as hard: its velocity head u²/2g where it meets what stands in its way
@@ -686,19 +758,28 @@ public final class FloodManager {
         if (top - ground < 1) {
             return;
         }
-        int broken = damage.strike(x, z, ground, top, fx, fz, scale, head, level.getSeed());
-        if (broken > 0) {
-            // What's knocked down no longer holds the water back.
-            dev.storms.sim.CoastWater cw = coastAt(x + 0.5, z + 0.5);
-            if (cw != null) {
-                int i = cw.water.column(x + 0.5);
-                int j = cw.water.row(z + 0.5);
-                int cx = (int) Math.floor(cw.water.originX + (i + 0.5) * ShallowWater.CELL);
-                int cz = (int) Math.floor(cw.water.originZ + (j + 0.5) * ShallowWater.CELL);
-                cw.water.setBed(i, j, (float) dev.storms.world.Seabed.floor(level, cx, cz));
+        FloodDamage.Blow blow = damage.strike(x, z, ground, top, fx, fz, scale, head, level.getSeed());
+        long now = level.getGameTime();
+        if (!blow.failing.isEmpty()) {
+            // It cracks, the water spraying through, and gives way a moment later.
+            long[] blocks = blow.failing.toLongArray();
+            long due = now + CRACK_MIN + level.getRandom().nextInt(CRACK_SPREAD);
+            cracks.add(new Crack(blocks, blow.landX, blow.landZ, due));
+            for (long b : blocks) {
+                if (BlockPos.getY(b) <= top) {
+                    leaks.put(b, new Leak(blow.landX, blow.landZ, 1.0F, top - BlockPos.getY(b) + (int) head, due));
+                }
             }
         }
+        for (int k = 0; k < blow.straining.size(); k++) {
+            long b = blow.straining.getLong(k);
+            leaks.put(b, new Leak(blow.landX, blow.landZ, blow.strain.getFloat(k), top - BlockPos.getY(b) + (int) head, now + 240));
+        }
+        // The water's weight on a thin floor over a cave.
+        long[] through = damage.floor(x, z, top, level.getSeed());
+        int broken = through.length > 0 ? damage.breakFloor(through) : 0;
         if (broken > 0) {
+            opened(x, z);
             budget -= broken;
             changed = true;
         }

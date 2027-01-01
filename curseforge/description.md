@@ -93,8 +93,10 @@ Transparency too.
   along the current, a brown torrent of mud over the land.
 - **Flood water knocks things down** with its weight and the push of its current: a fast,
   breaking rush hits far harder than still water. Plants and glass go first, then planks, logs,
-  fences and doors, brick, stone and iron only in deep, fast water, and obsidian stands against
-  anything. Trees snap and go over, their trunks left lying downstream as driftwood. It stops at
+  fences and doors, brick, stone and iron only in deep, fast water, and single obsidian only
+  under a thirty-block wave. Thicker walls hold more: obsidian three thick holds back any
+  tsunami. A wall about to go sprays water through the cracks between its blocks, then bursts,
+  and a thin floor over a cave gives way under the water's weight. Trees snap and go over, their trunks left lying downstream as driftwood. It stops at
   higher ground and at walls too strong for it. People and animals caught in it are swept along.
 - **Flood water drains away** afterwards, so it never leaves new lakes behind.
 

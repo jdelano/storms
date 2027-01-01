@@ -15,5 +15,6 @@ public final class StormNetwork {
         registrar.playToClient(FireSyncPayload.TYPE, FireSyncPayload.CODEC);
         registrar.playToClient(VolcanoSyncPayload.TYPE, VolcanoSyncPayload.CODEC);
         registrar.playToClient(HazardSyncPayload.TYPE, HazardSyncPayload.CODEC);
+        registrar.playToClient(LeakPayload.TYPE, LeakPayload.CODEC);
     }
 }

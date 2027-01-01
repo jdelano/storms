@@ -95,18 +95,27 @@ void main() {
             alpha = shape * opacity * (0.55 + 0.4 * (1.0 - burn));
             rgb = c * shape * opacity;
         }
-    } else if (part == 9) {
+    } else if (part == 9 || part == 10) {
         // Incandescent lava: a clot of spatter or a lava bomb, blurred into a streak along its
         // flight as the eye sees it, or (colour b 1) the glow its light makes in the air around a
         // fountain. Colour r: how hot it still is; g: 1 for a bomb, a dark skin cracked over its
         // glow; b: the share of the streak's length its round head takes.
         float headShare = vertexColor.b;
+        bool water = part == 10;
         if (headShare > 0.99) {
-            // The glow around a fountain: added light, far stronger at night.
             vec2 p = uv - 0.5;
             float g = exp(-dot(p, p) * 14.0);
-            rgb = flameColor(0.45 + 0.35 * burn) * g * (0.05 + 0.55 * night) * opacity;
-            alpha = 0.0;
+            if (water) {
+                // Mist off the jets: fine spray hanging in the air.
+                float n = storms_fbm(vec3(uv * 3.0, seed + t * 1.5), 3);
+                float m = g * smoothstep(0.3, 0.7, n) * opacity * 0.45;
+                rgb = vec3(0.86, 0.9, 0.93) * light * m;
+                alpha = m;
+            } else {
+                // The glow around a fountain: added light, far stronger at night.
+                rgb = flameColor(0.45 + 0.35 * burn) * g * (0.05 + 0.55 * night) * opacity;
+                alpha = 0.0;
+            }
         } else {
             // In half-widths: the head's centre at v = 1, the tail's end at vEnd.
             float vEnd = 2.0 / max(headShare, 0.02);
@@ -138,6 +147,12 @@ void main() {
                 // A bomb: a skin of dark lava over the glow inside, torn open where it's hottest.
                 float skin = smoothstep(0.35, 0.65, n + (0.6 - burn) * 1.2 + d * 0.3);
                 c = mix(hot, vec3(0.08, 0.06, 0.05) * light + flameColor(0.0) * 0.15, skin);
+            }
+            if (water) {
+                // A jet of water forced through a crack: white where it's broken up into spray,
+                // clearer in its core.
+                c = mix(vec3(0.62, 0.74, 0.8), vec3(0.9, 0.93, 0.95), smoothstep(0.35, 0.8, d + n * 0.3)) * light;
+                coverage *= 0.8;
             }
             float a = body * coverage * opacity;
             rgb = c * a;

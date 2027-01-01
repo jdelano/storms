@@ -919,6 +919,7 @@ public final class AutoTest {
     }
 
     private static final java.util.Map<Block, List<BlockPos>> siteWalls = new java.util.LinkedHashMap<>();
+    private static BlockPos siteCellar;
 
     private static void buildTsunamiSite(ServerLevel level) {
         BlockState air = Blocks.AIR.defaultBlockState();
@@ -963,6 +964,19 @@ public final class AutoTest {
                 }
             }
             siteWalls.put(walls[w], blocks);
+        }
+        // A cellar under a floor of dirt a block thick, near the shore: the water's weight should
+        // break through it and pour in.
+        siteCellar = sitePos(level, 7, 3);
+        for (int dx = -2; dx <= 2; dx++) {
+            for (int dz = -2; dz <= 2; dz++) {
+                for (int dy = -4; dy <= 0; dy++) {
+                    boolean edge = Math.abs(dx) == 2 || Math.abs(dz) == 2;
+                    BlockPos b = siteCellar.offset(dx, dy - 1, dz);
+                    BlockState st = dy == 0 ? Blocks.DIRT.defaultBlockState() : dy == -4 || edge ? Blocks.STONE.defaultBlockState() : air;
+                    level.setBlock(b, st, Block.UPDATE_CLIENTS);
+                }
+            }
         }
         // Two oak trees, grown the way saplings grow them.
         siteTrees.clear();
@@ -1057,6 +1071,24 @@ public final class AutoTest {
                 .append(" (base y ").append(b0.getY()).append(", water ").append(wet).append(" deep by it)");
         }
         LOG.info("[autotest] tsunami site {}: lone walls standing:{}", when, wallReport);
+        if (siteCellar != null) {
+            int floorLeft = 0;
+            int wetBelow = 0;
+            for (int dx = -1; dx <= 1; dx++) {
+                for (int dz = -1; dz <= 1; dz++) {
+                    if (level.getBlockState(siteCellar.offset(dx, -1, dz)).is(Blocks.DIRT)) {
+                        floorLeft++;
+                    }
+                    for (int dy = -4; dy <= -2; dy++) {
+                        if (!level.getFluidState(siteCellar.offset(dx, dy, dz)).isEmpty()) {
+                            wetBelow++;
+                        }
+                    }
+                }
+            }
+            LOG.info("[autotest] tsunami site {}: cellar under a dirt floor at {}: floor left {}/9, water in the cellar {} blocks; column {}", when,
+                siteCellar, floorLeft, wetBelow, flood.describeColumn(siteCellar.getX(), siteCellar.getZ()));
+        }
         for (BlockPos t : siteTrees) {
             int lying = countIn(level, t, 16, t.getY() - 3, t.getY() + 3, st -> st.is(net.minecraft.tags.BlockTags.LOGS)
                 && st.hasProperty(net.minecraft.world.level.block.state.properties.BlockStateProperties.AXIS)
@@ -2470,6 +2502,21 @@ public final class AutoTest {
         STEPS.add(new Step("storms_19q_tsunami_wave", 480, null, atTick(100, coastShot("storms_19q_tsunami_wave_100"),
             atTick(200, coastShot("storms_19q_tsunami_wave_200"), atTick(300, coastShot("storms_19q_tsunami_wave_300"),
             atTick(420, coastShot("storms_19q_tsunami_wave_420"), m -> {
+                if (stepTick >= 310 && stepTick < 360 && !siteWalls.isEmpty()) {
+                    // From the dry side of the lone walls, watching the water force its way through.
+                    List<BlockPos> bricks = siteWalls.get(Blocks.BRICKS);
+                    BlockPos mid = bricks.get(bricks.size() / 2);
+                    double sx = Math.cos(coastSeaward);
+                    double sz = Math.sin(coastSeaward);
+                    if (stepTick == 320 || stepTick == 335 || stepTick == 350) {
+                        Screenshot.grab(m.gameDirectory, "storms_19q_tsunami_walls_" + stepTick + ".png", m.getMainRenderTarget(), 1,
+                            msg -> LOG.info("[autotest] {}", msg.getString()));
+                        LOG.info("[autotest] walls at {}: leaks {}, jets drawn {}", stepTick, dev.storms.client.ClientLeaks.leaks().size(),
+                            dev.storms.client.render.StormMeshes.leakQuads());
+                    }
+                    return new double[]{mid.getX() + 0.5 - sx * 9.0 + sz * 4.0, mid.getY() + 3.0, mid.getZ() + 0.5 - sz * 9.0 - sx * 4.0,
+                        mid.getX() + 0.5, mid.getY() + 1.5, mid.getZ() + 0.5};
+                }
                 BlockPos c = coast;
                 if (c == null) {
                     return null;
@@ -5044,7 +5091,14 @@ public final class AutoTest {
     private static Consumer<Minecraft> coastShot(String name) {
         return m -> {
             Screenshot.grab(m.gameDirectory, name + ".png", m.getMainRenderTarget(), 1, msg -> LOG.info("[autotest] {}", msg.getString()));
-            onServer(m, level -> coastReport(level, name));
+            onServer(m, level -> {
+                coastReport(level, name);
+                if (siteCellar != null) {
+                    LOG.info("[autotest] {}: cellar column {}, floor {}", name,
+                        dev.storms.server.FloodManager.get(level).describeColumn(siteCellar.getX(), siteCellar.getZ()),
+                        level.getBlockState(siteCellar.below()));
+                }
+            });
         };
     }
 
@@ -5067,9 +5121,11 @@ public final class AutoTest {
             }
             water = "tick " + cc.water.ticks() + ", sea vs its level along the shore (seaward +)" + sb;
         }
-        LOG.info("[autotest] coast {}: server coasts {}, flood water {}, sea drawn back {} blocks; client coast {}, water drawn {} quads ({}); {}",
+        LOG.info("[autotest] coast {}: server coasts {}, flood water {}, sea drawn back {} blocks; client coast {}, water drawn {} quads ({}); "
+                + "leaks {} ({} jets); {}",
             when, fm.coastCount(), fm.floodedBlocks(), fm.loweredBlocks(), cc != null, dev.storms.client.render.StormMeshes.coastQuads(),
-            dev.storms.client.render.StormMeshes.coastUncovered(), water);
+            dev.storms.client.render.StormMeshes.coastUncovered(), dev.storms.client.ClientLeaks.leaks().size(),
+            dev.storms.client.render.StormMeshes.leakQuads(), water);
     }
 
     /** Flood water standing above the sea surface over deep sea, within 120 blocks of a point. */

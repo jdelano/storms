@@ -175,13 +175,23 @@ final class CoastMesh {
                 float a11 = shown(h11, sea, land, seen);
                 float a10 = shown(h10, sea, land, seen);
                 int cw = nx + 1;
-                out.vertex(x0 - camX, h00 - camY, z0 - camZ, x0 - ox, z0 - oz, foamCorner[j * cw + i], mud, fast, a00, nxv, nyv, nzv, 0, angle);
-                out.vertex(x0 - camX, h01 - camY, z1 - camZ, x0 - ox, z1 - oz, foamCorner[(j + 1) * cw + i], mud, fast, a01, nxv, nyv, nzv, 0,
-                    angle);
-                out.vertex(x1 - camX, h11 - camY, z1 - camZ, x1 - ox, z1 - oz, foamCorner[(j + 1) * cw + i + 1], mud, fast, a11, nxv, nyv, nzv,
-                    0, angle);
-                out.vertex(x1 - camX, h10 - camY, z0 - camZ, x1 - ox, z0 - oz, foamCorner[j * cw + i + 1], mud, fast, a10, nxv, nyv, nzv, 0,
-                    angle);
+                float f00 = foamCorner[j * cw + i];
+                float f01 = foamCorner[(j + 1) * cw + i];
+                float f11 = foamCorner[(j + 1) * cw + i + 1];
+                float f10 = foamCorner[j * cw + i + 1];
+                double near = Math.hypot(x0 + 1.0 - camX, z0 + 1.0 - camZ);
+                // Close by, in quarters: smoother, and the foam follows the water more finely.
+                int split = near < 28.0 ? 2 : 1;
+                for (int sj = 0; sj < split; sj++) {
+                    for (int si = 0; si < split; si++) {
+                        double u0 = (double) si / split;
+                        double u1 = (double) (si + 1) / split;
+                        double v0 = (double) sj / split;
+                        double v1 = (double) (sj + 1) / split;
+                        quad(out, x0, z0, ox, oz, camX, camY, camZ, u0, u1, v0, v1, h00, h10, h11, h01, f00, f10, f11, f01, a00, a10, a11, a01,
+                            mud, fast, nxv, nyv, nzv, angle);
+                    }
+                }
                 quads++;
                 if (Float.isNaN(real) && s > sea + 0.5) {
                     realNoScan++;
@@ -300,6 +310,28 @@ final class CoastMesh {
             return Double.NEGATIVE_INFINITY;
         }
         return top - 1 + state.getFluidState().getHeight(level, new net.minecraft.core.BlockPos(bx, top - 1, bz)) + 0.03;
+    }
+
+    /** One piece of a column's surface, from u0..u1 across and v0..v1 along it, everything bilinear between its corners. */
+    private static void quad(MeshBuffer out, double x0, double z0, double ox, double oz, double camX, double camY, double camZ, double u0,
+                             double u1, double v0, double v1, double h00, double h10, double h11, double h01, float f00, float f10, float f11,
+                             float f01, float a00, float a10, float a11, float a01, float mud, float fast, float nxv, float nyv, float nzv,
+                             float angle) {
+        double[][] uv = {{u0, v0}, {u0, v1}, {u1, v1}, {u1, v0}};
+        for (double[] c : uv) {
+            double u = c[0];
+            double v = c[1];
+            double h = bl(h00, h10, h11, h01, u, v);
+            float f = (float) bl(f00, f10, f11, f01, u, v);
+            float a = (float) bl(a00, a10, a11, a01, u, v);
+            double x = x0 + u * ShallowWater.CELL;
+            double z = z0 + v * ShallowWater.CELL;
+            out.vertex(x - camX, h - camY, z - camZ, x - ox, z - oz, f, mud, fast, a, nxv, nyv, nzv, 0, angle);
+        }
+    }
+
+    private static double bl(double c00, double c10, double c11, double c01, double u, double v) {
+        return (c00 * (1.0 - u) + c10 * u) * (1.0 - v) + (c01 * (1.0 - u) + c11 * u) * v;
     }
 
     /** How solidly the surface is drawn at a corner of this height. */

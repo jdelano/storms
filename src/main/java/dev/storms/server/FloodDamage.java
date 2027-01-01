@@ -56,11 +56,10 @@ final class FloodDamage {
      *                   rush of water hits far harder than still water as deep
      * @param seed       which flood and wave this is, so each block is decided once
      */
-    int strike(int x, int z, int ground, int top, double fx, double fz, double depthScale, double head, long seed) {
+    Blow strike(int x, int z, int ground, int top, double fx, double fz, double depthScale, double head, long seed) {
         int landX = Math.abs(fx) >= Math.abs(fz) ? (int) Math.signum(fx) : 0;
         int landZ = landX == 0 ? (int) Math.signum(fz) : 0;
-        RandomSource random = level.getRandom();
-        int broken = 0;
+        Blow blow = new Blow(landX, landZ, top);
         // The block under this one was knocked out just now: this one falls with it.
         boolean unsupported = false;
         for (int y = ground + 1; y <= top + MAX_COLLAPSE; y++) {
@@ -77,28 +76,179 @@ final class FloodDamage {
             if (!fails && y <= top) {
                 double exposure = exposure(x, y, z, landX, landZ);
                 if (exposure > 0) {
-                    side.set(x + landX, y, z + landZ);
-                    boolean backed = level.getBlockState(side).blocksMotion();
-                    double threshold = TornadoDamage.threshold(state, level, pos);
-                    if (state.instrument() == NoteBlockInstrument.BASEDRUM) {
-                        threshold *= Tsunami.MASONRY;
-                    }
-                    double p = Tsunami.failureChance((top - y + 0.5 + head) * depthScale * exposure, threshold, backed);
+                    double strength = strength(state, x, y, z, landX, landZ);
+                    double load = Tsunami.waterLoad((top - y + 0.5 + head) * depthScale * exposure);
+                    double p = Tsunami.failureChance((top - y + 0.5 + head) * depthScale * exposure, strength, false);
                     fails = p > 0 && unit(seed, x, y, z) < p;
+                    if (!fails && load > STRAIN * strength) {
+                        // Holding, but only just: the water forces its way through the seams.
+                        blow.straining.add(BlockPos.asLong(x, y, z));
+                        blow.strain.add((float) Math.min(1.0, (load / strength - STRAIN) / (1.0 - STRAIN)));
+                    }
                 }
             }
             if (!fails) {
                 unsupported = false;
                 continue;
             }
+            blow.failing.add(BlockPos.asLong(x, y, z));
+            unsupported = true;
+        }
+        return blow;
+    }
+
+    /** Above this share of its strength, a block the water presses on leaks through its seams. */
+    private static final double STRAIN = 0.45;
+    /**
+     * The most a single block stands against water: even obsidian gives way under a wave of thirty
+     * blocks and more, a layer at a time. Thickness is what holds the sea back.
+     */
+    private static final double WATER_CAP = 240.0;
+    /** The deepest a wall is counted for holding the water back, blocks. */
+    private static final int MAX_THICKNESS = 4;
+
+    /**
+     * How hard a block in a wall is to push out: its own strength (capped, and masonry a little
+     * better against water than wind) times how thick the wall is behind it along the way the water
+     * runs, each layer behind it carrying nearly as much again: a wall three thick holds nearly
+     * three times the water.
+     */
+    private double strength(BlockState state, int x, int y, int z, int landX, int landZ) {
+        double threshold = Math.min(WATER_CAP, TornadoDamage.threshold(state, level, pos.set(x, y, z)));
+        if (state.instrument() == NoteBlockInstrument.BASEDRUM) {
+            threshold *= Tsunami.MASONRY;
+        }
+        int thick = 1;
+        for (int k = 1; k < MAX_THICKNESS; k++) {
+            side.set(x + landX * k, y, z + landZ * k);
+            if (!level.getBlockState(side).blocksMotion()) {
+                break;
+            }
+            thick++;
+        }
+        pos.set(x, y, z);
+        return threshold * (1.0 + 0.9 * (thick - 1));
+    }
+
+    /**
+     * Knocks down the blocks of a column the water broke, once they've cracked: each still there
+     * goes, and a tree snapped at its trunk goes over. Returns how many blocks went.
+     */
+    int collapse(long[] blocks, int landX, int landZ) {
+        RandomSource random = level.getRandom();
+        int broken = 0;
+        for (long key : blocks) {
+            pos.set(key);
+            BlockState state = level.getBlockState(pos);
+            if (!breakable(state)) {
+                continue;
+            }
+            int x = pos.getX();
+            int y = pos.getY();
+            int z = pos.getZ();
             TornadoDamage.breakBlock(level, pos.immutable(), state, random.nextInt(8) == 0, random);
             broken++;
-            unsupported = true;
             if (state.is(BlockTags.LOGS)) {
                 broken += fellTree(x, y, z, state, landX, landZ, random);
             }
         }
         return broken;
+    }
+
+    /**
+     * The water's weight on the floor it stands on: a floor only a block or two thick over an open
+     * space (a cave, a cellar) gives way under enough water, and the flood pours in. Returns the
+     * floor's blocks that give way, top down, or an empty array.
+     */
+    long[] floor(int x, int z, int top, long seed) {
+        int min = level.getMinY();
+        int y = top;
+        while (y > min) {
+            pos.set(x, y, z);
+            BlockState state = level.getBlockState(pos);
+            if (state.blocksMotion()) {
+                break;
+            }
+            y--;
+        }
+        double depth = top - y;
+        if (depth < 1.5) {
+            return new long[0];
+        }
+        // How thick the floor is, down to the space under it.
+        double strength = Double.MAX_VALUE;
+        int thick = 0;
+        int yy = y;
+        while (thick < 3) {
+            pos.set(x, yy, z);
+            BlockState state = level.getBlockState(pos);
+            if (!state.blocksMotion()) {
+                break;
+            }
+            if (!floorBreakable(state)) {
+                return new long[0];
+            }
+            strength = Math.min(strength, Math.min(WATER_CAP, TornadoDamage.threshold(state, level, pos)));
+            thick++;
+            yy--;
+        }
+        if (thick == 0 || thick >= 3) {
+            return new long[0];
+        }
+        for (int k = 0; k < 2; k++) {
+            pos.set(x, yy - k, z);
+            BlockState under = level.getBlockState(pos);
+            if (!under.isAir() && under.getFluidState().isEmpty()) {
+                return new long[0];
+            }
+        }
+        double p = Tsunami.failureChance(depth, strength * (1.0 + 0.9 * (thick - 1)), false);
+        if (p <= 0.0 || unit(seed ^ 0x5EEDL, x, y, z) >= p) {
+            return new long[0];
+        }
+        long[] out = new long[thick];
+        for (int k = 0; k < thick; k++) {
+            out[k] = BlockPos.asLong(x, y - k, z);
+        }
+        return out;
+    }
+
+    /** Breaks through a floor the water's weight gave way, ground or building alike. Returns how many blocks went. */
+    int breakFloor(long[] blocks) {
+        RandomSource random = level.getRandom();
+        int broken = 0;
+        for (long key : blocks) {
+            pos.set(key);
+            BlockState state = level.getBlockState(pos);
+            if (!state.blocksMotion() || !floorBreakable(state)) {
+                continue;
+            }
+            TornadoDamage.breakBlock(level, pos.immutable(), state, random.nextInt(8) == 0, random);
+            broken++;
+        }
+        return broken;
+    }
+
+    /** What the water's weight can break through: ground or building, but not bedrock or the like. */
+    private boolean floorBreakable(BlockState state) {
+        return !state.hasBlockEntity() && state.getDestroySpeed(level, pos) >= 0.0F && !state.is(ModTags.QUAKE_PROOF)
+            && !state.is(ModTags.TORNADO_PROOF);
+    }
+
+    /** What the water did to one column: blocks cracking, to give way shortly, and blocks straining but holding. */
+    static final class Blow {
+        final int landX;
+        final int landZ;
+        final int top;
+        final LongArrayList failing = new LongArrayList();
+        final LongArrayList straining = new LongArrayList();
+        final it.unimi.dsi.fastutil.floats.FloatArrayList strain = new it.unimi.dsi.fastutil.floats.FloatArrayList();
+
+        Blow(int landX, int landZ, int top) {
+            this.landX = landX;
+            this.landZ = landZ;
+            this.top = top;
+        }
     }
 
     /**

@@ -116,6 +116,7 @@ final class TsunamiMesh {
     private void sample(Samples s, ClientLevel level, Tsunami t, double camX, double camZ, double front, int sea) {
         s.front = front;
         s.bearing = Math.atan2(camZ - t.z, camX - t.x);
+        double toCamera = Math.hypot(camX - t.x, camZ - t.z);
         s.arc = Math.min(Math.PI, VIEW / front);
         int n = (int) Noise.clamp(2.0 * s.arc * front / SPACING, 2, MAX_SAMPLES);
         s.n = n;
@@ -123,20 +124,23 @@ final class TsunamiMesh {
             double ang = s.bearing - s.arc + 2.0 * s.arc * k / n;
             double cos = Math.cos(ang);
             double sin = Math.sin(ang);
-            double h = ClientQuakes.reach(level, t, cos, sin, front, sea, stop);
             s.stopAt[k] = 0.0;
-            if (Double.isNaN(h)) {
-                // Stopped short by something higher: a splash there, if it's near the front.
-                if (front - stop[0] < 18.0) {
-                    s.stopAt[k] = stop[0];
-                    s.height[k] = 0.0;
-                    s.base[k] = stop[1];
-                } else {
-                    s.height[k] = 0.0;
-                }
+            int surface = ClientQuakes.surfaceAt(level, t.x + cos * front, t.z + sin * front);
+            double bottom = dev.storms.world.Seabed.floor(level, (int) Math.floor(t.x + cos * front), (int) Math.floor(t.z + sin * front));
+            // Only the wave still on its way in, out over the open sea: what reaches the coast
+            // round the player is the simulated water, and a band running on over the land would
+            // run through hills and trees as if they weren't there.
+            if (!Double.isNaN(bottom) && bottom > sea - 3 || front > toCamera - 24.0) {
+                s.height[k] = 0.0;
+                s.base[k] = sea;
                 continue;
             }
-            int surface = ClientQuakes.surfaceAt(level, t.x + cos * front, t.z + sin * front);
+            double h = ClientQuakes.reach(level, t, cos, sin, front, sea, stop);
+            if (Double.isNaN(h)) {
+                s.height[k] = 0.0;
+                s.base[k] = sea;
+                continue;
+            }
             double base = surface > sea ? surface : sea;
             s.base[k] = base;
             // The ends of the band fade away, rather than stopping square, and the crest rises

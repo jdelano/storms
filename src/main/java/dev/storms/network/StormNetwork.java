@@ -16,5 +16,6 @@ public final class StormNetwork {
         registrar.playToClient(VolcanoSyncPayload.TYPE, VolcanoSyncPayload.CODEC);
         registrar.playToClient(HazardSyncPayload.TYPE, HazardSyncPayload.CODEC);
         registrar.playToClient(LeakPayload.TYPE, LeakPayload.CODEC);
+        registrar.playToClient(CoastBedPayload.TYPE, CoastBedPayload.CODEC);
     }
 }

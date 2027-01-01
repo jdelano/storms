@@ -583,6 +583,73 @@ public final class AutoTest {
 
     /** How many of the points a natural hurricane's coast check samples round (x, z) are ocean, as "n/37". */
     /** Water above sea level within {@code r} of a point: what a flood leaves behind, if anything. */
+    /** The simulated ground and water along a line inland through a place, for the client's and the server's coast water. */
+    private static String coastProfile(dev.storms.sim.CoastWater cw, BlockPos through) {
+        if (cw == null) {
+            return "none";
+        }
+        double sx = Math.cos(coastSeaward);
+        double sz = Math.sin(coastSeaward);
+        StringBuilder b = new StringBuilder();
+        int spikes = 0;
+        for (int j = 1; j < cw.water.nz - 1; j++) {
+            for (int i = 1; i < cw.water.nx - 1; i++) {
+                if (cw.water.depth(i, j) <= 0.03) {
+                    continue;
+                }
+                double s0 = cw.water.surface(i, j);
+                double sum = 0;
+                int n = 0;
+                int[][] nb = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+                for (int[] d : nb) {
+                    if (cw.water.depth(i + d[0], j + d[1]) > 0.03) {
+                        sum += cw.water.surface(i + d[0], j + d[1]);
+                        n++;
+                    }
+                }
+                if (n > 0 && Math.abs(s0 - sum / n) > 2.0) {
+                    spikes++;
+                }
+            }
+        }
+        b.append("corner ").append((int) cw.water.originX).append(',').append((int) cw.water.originZ).append(" ticks ").append(cw.water.ticks())
+            .append("; cells standing 2+ off their wet neighbours ").append(spikes).append(";");
+        for (int k = -6; k <= 24; k += 2) {
+            double x = through.getX() + 0.5 - sx * k;
+            double z = through.getZ() + 0.5 - sz * k;
+            int i = cw.water.column(x);
+            int j = cw.water.row(z);
+            if (i < 0 || j < 0 || i >= cw.water.nx || j >= cw.water.nz) {
+                continue;
+            }
+            b.append(String.format(" %d:%.0f+%.1f", k, cw.water.bed(i, j), cw.water.depth(i, j)));
+        }
+        return b.toString();
+    }
+
+    /** What the top of the land (above the sea) round a place is made of: for seeing how much a flood scoured. */
+    private static String groundReport(ServerLevel level, BlockPos c, int r) {
+        java.util.Map<String, Integer> counts = new java.util.TreeMap<>();
+        int sea = level.getSeaLevel();
+        for (int x = c.getX() - r; x <= c.getX() + r; x++) {
+            for (int z = c.getZ() - r; z <= c.getZ() + r; z++) {
+                if (!level.hasChunk(x >> 4, z >> 4)) {
+                    continue;
+                }
+                int y = level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z) - 1;
+                BlockState st = level.getBlockState(new BlockPos(x, y, z));
+                if (y < sea || !st.getFluidState().isEmpty()) {
+                    continue;
+                }
+                counts.merge(net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(st.getBlock()).getPath(), 1, Integer::sum);
+            }
+        }
+        StringBuilder b = new StringBuilder();
+        counts.entrySet().stream().sorted((a, d) -> d.getValue() - a.getValue()).limit(6)
+            .forEach(e -> b.append(e.getKey()).append(' ').append(e.getValue()).append(", "));
+        return b.toString();
+    }
+
     private static int waterAbove(ServerLevel level, BlockPos c, int r) {
         int n = 0;
         int sea = level.getSeaLevel();
@@ -987,6 +1054,19 @@ public final class AutoTest {
             level.setBlock(t.below(), Blocks.GRASS_BLOCK.defaultBlockState(), Block.UPDATE_ALL);
             boolean grew = oak.value().place(level, level.getChunkSource().getGenerator(), level.getRandom(), t);
             LOG.info("[autotest] tsunami site: oak tree at {} grew={}", t, grew);
+            siteTrees.add(t);
+        }
+        // And two great dark oaks, their trunks two blocks across, as in a dark forest.
+        var darkOak = level.registryAccess().lookupOrThrow(Registries.CONFIGURED_FEATURE)
+            .getOrThrow(net.minecraft.data.worldgen.features.TreeFeatures.DARK_OAK);
+        for (BlockPos t : List.of(sitePos(level, -4, 11), sitePos(level, 12, 9))) {
+            for (int dx = 0; dx <= 1; dx++) {
+                for (int dz = 0; dz <= 1; dz++) {
+                    level.setBlock(t.offset(dx, -1, dz), Blocks.GRASS_BLOCK.defaultBlockState(), Block.UPDATE_ALL);
+                }
+            }
+            boolean grew = darkOak.value().place(level, level.getChunkSource().getGenerator(), level.getRandom(), t);
+            LOG.info("[autotest] tsunami site: dark oak at {} grew={}", t, grew);
             siteTrees.add(t);
         }
         // Cows and sheep between the house and the yard, just in from the shore.
@@ -2462,7 +2542,10 @@ public final class AutoTest {
             }
             moveTo(level, coast);
             buildTsunamiSite(level);
-        }), atTick(35, m -> onServer(m, level -> logTsunamiSite(level, "before")), AutoTest::tsunamiSiteView)));
+        }), atTick(35, m -> onServer(m, level -> {
+            logTsunamiSite(level, "before");
+            LOG.info("[autotest] ground before the tsunami: {}", groundReport(level, coast, 48));
+        }), AutoTest::tsunamiSiteView)));
         // A tsunami 10 blocks high, from 220 blocks out to sea: its front racing in, and coming ashore.
         STEPS.add(new Step("storms_19q_tsunami_coming", 300, m -> onServer(m, level -> {
             if (coast == null) {
@@ -2515,12 +2598,46 @@ public final class AutoTest {
         STEPS.add(new Step("storms_19q_tsunami_wave", 480, null, atTick(100, coastShot("storms_19q_tsunami_wave_100"),
             atTick(200, coastShot("storms_19q_tsunami_wave_200"), atTick(300, coastShot("storms_19q_tsunami_wave_300"),
             atTick(420, coastShot("storms_19q_tsunami_wave_420"), m -> {
-                if (stepTick >= 280 && stepTick < 360 && !siteWalls.isEmpty()) {
+                if (stepTick >= 235 && stepTick < 360 && !siteWalls.isEmpty()) {
                     // From the dry side of the lone walls, watching the water force its way through.
                     List<BlockPos> bricks = siteWalls.get(Blocks.BRICKS);
                     BlockPos mid = bricks.get(bricks.size() / 2);
                     double sx = Math.cos(coastSeaward);
                     double sz = Math.sin(coastSeaward);
+                    if (stepTick == 240 || stepTick == 270 || stepTick == 300) {
+                        BlockPos at = mid;
+                        int tk = stepTick;
+                        var cc = dev.storms.client.ClientCoast.coast();
+                        var sc = m.getSingleplayerServer() == null ? null
+                            : dev.storms.server.FloodManager.get(m.getSingleplayerServer().overworld()).coastAt(at.getX() + 0.5, at.getZ() + 0.5);
+                        if (cc != null && sc != null && cc.water.originX == sc.water.originX && cc.water.originZ == sc.water.originZ) {
+                            int differ = 0;
+                            int wetDiffer = 0;
+                            StringBuilder where = new StringBuilder();
+                            for (int j = 0; j < cc.water.nz; j++) {
+                                for (int i = 0; i < cc.water.nx; i++) {
+                                    float a = cc.water.bed(i, j);
+                                    float b = sc.water.bed(i, j);
+                                    if (Math.abs(a - b) > 1.0F) {
+                                        differ++;
+                                        if (where.length() < 400) {
+                                            where.append(String.format(" (%d,%d) %.0f/%.0f", i, j, a, b));
+                                        }
+                                    }
+                                    if (Math.abs(cc.water.depth(i, j) - sc.water.depth(i, j)) > 1.0F) {
+                                        wetDiffer++;
+                                    }
+                                }
+                            }
+                            LOG.info("[autotest] profile at {}: ground differs (client/server) in {} columns, water by a block in {};{}; client {}, server {}",
+                                tk, differ, wetDiffer, where, cc.water.edges(), sc.water.edges());
+                        }
+                        LOG.info("[autotest] profile at {} client: {} (game time {}, ages {})", tk, coastProfile(dev.storms.client.ClientCoast.coast(), at),
+                            m.level.getGameTime(), dev.storms.client.ClientQuakes.tsunamis().stream().map(t -> t.age).toList());
+                        onServer(m, level -> LOG.info("[autotest] profile at {} server: {} (game time {}, ages {})", tk,
+                            coastProfile(dev.storms.server.FloodManager.get(level).coastAt(at.getX() + 0.5, at.getZ() + 0.5), at),
+                            level.getGameTime(), dev.storms.server.QuakeManager.get(level).tsunamis().stream().map(t -> t.age).toList()));
+                    }
                     if (stepTick == 290 || stepTick == 315 || stepTick == 340) {
                         Screenshot.grab(m.gameDirectory, "storms_19q_tsunami_walls_" + stepTick + ".png", m.getMainRenderTarget(), 1,
                             msg -> LOG.info("[autotest] {}", msg.getString()));
@@ -2540,6 +2657,54 @@ public final class AutoTest {
                 double cz = c.getZ() + 0.5 - sz * 30.0 - sx * 40.0;
                 return new double[]{cx, 63 + 26.0, cz, c.getX() + sx * 20.0 - sz * 30.0, 63.0, c.getZ() + sz * 20.0 + sx * 30.0};
             }))))));
+        // Left to run its course, with no clearing up: all three waves, the water draining away,
+        // and the coast water ending. Real water must never be left piled up on the land.
+        STEPS.add(new Step("storms_19q_tsunami_course", 1000, null, m -> {
+            if (stepTick % 125 == 0 || stepTick == 995) {
+                int at = stepTick;
+                onServer(m, level -> {
+                    if (coast == null) {
+                        return;
+                    }
+                    var fm = dev.storms.server.FloodManager.get(level);
+                    var qm = dev.storms.server.QuakeManager.get(level);
+                    LOG.info("[autotest] tsunami course at {}: tsunamis {}, server coasts {}, real water above sea level {} (placed {}), "
+                            + "simple model's rise at the shore {} (it used to flood wherever the coast water had ended)",
+                        at, qm.tsunamis().size(), fm.coastCount(), waterAbove(level, coast, 96), fm.floodedBlocks(),
+                        String.format("%.1f", fm.riseAt(coast.getX(), coast.getZ())));
+                    if (at == 995) {
+                        LOG.info("[autotest] ground after the tsunami: {} (blocks scoured away {})", groundReport(level, coast, 48),
+                            fm.erodedBlocks());
+                        var cw = fm.coastAt(coast.getX() + 0.5, coast.getZ() + 0.5);
+                        int wet = 0;
+                        if (cw != null) {
+                            for (int j = 0; j < cw.water.nz; j++) {
+                                for (int i = 0; i < cw.water.nx; i++) {
+                                    if (cw.water.bed(i, j) >= level.getSeaLevel() && cw.water.depth(i, j) > 0.03) {
+                                        wet++;
+                                    }
+                                }
+                            }
+                        }
+                        LOG.info("[autotest] tsunami course: land columns still wet in the simulation {}", wet);
+                    }
+                });
+            }
+            if (stepTick == 500 || stepTick == 750 || stepTick == 990) {
+                Screenshot.grab(m.gameDirectory, "storms_19q_tsunami_course_" + stepTick + ".png", m.getMainRenderTarget(), 1,
+                    msg -> LOG.info("[autotest] {}", msg.getString()));
+            }
+            BlockPos c = coast;
+            if (c == null) {
+                return null;
+            }
+            // High over the shore, looking down along it, as a player watching from the hills.
+            double sx = Math.cos(coastSeaward);
+            double sz = Math.sin(coastSeaward);
+            double cx = c.getX() + 0.5 - sx * 45.0 + sz * 35.0;
+            double cz = c.getZ() + 0.5 - sz * 45.0 - sx * 35.0;
+            return new double[]{cx, 63 + 40.0, cz, c.getX() + sx * 10.0 - sz * 20.0, 63.0, c.getZ() + sz * 10.0 + sx * 20.0};
+        }));
         STEPS.add(new Step("storms_19q_tsunami_drain", 400, m -> command(m, "storms clear"), atTick(150, m -> onServer(m, level -> {
             if (coast != null) {
                 LOG.info("[autotest] tsunami draining: flood water left {}, water above sea level {}",

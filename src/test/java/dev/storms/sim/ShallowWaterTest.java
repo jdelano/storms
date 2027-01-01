@@ -74,7 +74,7 @@ class ShallowWaterTest {
     @Test
     void aWaveSlowsAndGrowsAsTheSeaShallowsRunsUpTheBeachAndDrainsAway() {
         // Wide enough that its middle is clear of the band along the edges held to the far-off sea.
-        ShallowWater w = beach(240, 2 * ShallowWater.SPONGE + 4);
+        ShallowWater w = beach(240, 2 * ShallowWater.SPONGE + 32);
         int mid = w.nz / 2;
         int shore = shore(w);
         // A tsunami 6 high coming from far off to the low-x side.
@@ -147,5 +147,74 @@ class ShallowWaterTest {
         for (int i = shore + 2; i < w.nx; i++) {
             assertTrue(w.depth(i, mid) < 0.2, "drained at column " + i + ": " + w.depth(i, mid));
         }
+    }
+
+    /**
+     * Sea on the side the wave comes from, then a ridge of land higher than the wave, then a bay
+     * running off the far edge of the grid: the wave must not come in from behind the ridge.
+     */
+    @Test
+    void theWaveOnlyComesInFromTheOpenSeaItCrosses() {
+        int nx = 120;
+        int nz = 40;
+        float[] ground = new float[nx * nz];
+        for (int j = 0; j < nz; j++) {
+            for (int i = 0; i < nx; i++) {
+                double h = i < 50 ? SEA - 20.0 : i < 64 ? SEA + 20.0 : SEA - 15.0;
+                ground[j * nx + i] = (float) h;
+            }
+        }
+        ShallowWater w = new ShallowWater(nx, nz, 0.0, 0.0, SEA, ground);
+        // A wave 6 high travelling +x, everywhere at once far out, as the forcing would have it.
+        ShallowWater.Forcing f = new ShallowWater.Forcing() {
+            @Override
+            public double elevation(double x, double z) {
+                return w.ticks() > 20 ? 6.0 : 0.0;
+            }
+
+            @Override
+            public void direction(double x, double z, double[] out) {
+                out[0] = 1.0;
+                out[1] = 0.0;
+            }
+        };
+        double nearHigh = 0.0;
+        double farHigh = 0.0;
+        for (int t = 0; t < 900; t++) {
+            w.tick(f);
+            nearHigh = Math.max(nearHigh, w.surface(40, nz / 2) - SEA);
+            farHigh = Math.max(farHigh, w.surface(90, nz / 2) - SEA);
+        }
+        assertTrue(nearHigh > 4.0, "the wave came in over the open sea: " + nearHigh);
+        assertTrue(farHigh < 0.5, "no wave from behind the ridge: " + farHigh);
+    }
+
+    /** Moving the grid on keeps the water where the old and new grids overlap. */
+    @Test
+    void aGridMovedOnCarriesOnTheWater() {
+        int n = 40;
+        float[] ground = new float[n * n];
+        java.util.Arrays.fill(ground, (float) (SEA - 10.0));
+        ShallowWater a = new ShallowWater(n, n, 0.0, 0.0, SEA, ground);
+        ShallowWater b = new ShallowWater(n, n, 16.0 * ShallowWater.CELL, 0.0, SEA, ground);
+        ShallowWater.Forcing f = new ShallowWater.Forcing() {
+            @Override
+            public double elevation(double x, double z) {
+                return 3.0;
+            }
+
+            @Override
+            public void direction(double x, double z, double[] out) {
+                out[0] = 0.0;
+                out[1] = 0.0;
+            }
+        };
+        for (int t = 0; t < 400; t++) {
+            a.tick(f);
+        }
+        b.continueFrom(a);
+        assertEquals(a.surface(20, 20), b.surface(4, 20), 1e-4);
+        assertEquals(a.surface(39, 5), b.surface(23, 5), 1e-4);
+        assertEquals(SEA, b.surface(30, 20), 1e-4);
     }
 }

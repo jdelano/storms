@@ -19,9 +19,34 @@ public final class CoastWater {
     /** How long before the drawback reaches its edge it's set up, seconds. */
     public static final double LEAD_SECONDS = 6.0;
 
-    /** The ground over (or under the water at) a column: the top of its highest solid block. */
+    /** The ground over (or under the water at) a column: the top of its highest solid block, or NaN where it isn't known. */
     public interface Ground {
         double floor(int x, int z);
+    }
+
+    /**
+     * The ground of one column of the grid, from the four blocks it covers: the second highest, so
+     * a wall or a bank that runs across it holds the water back, but a lone post doesn't. NaN if
+     * none of them is known.
+     */
+    public static double cellFloor(Ground g, double originX, double originZ, int i, int j) {
+        int x0 = (int) Math.floor(originX + i * ShallowWater.CELL);
+        int z0 = (int) Math.floor(originZ + j * ShallowWater.CELL);
+        double hi = Double.NaN;
+        double second = Double.NaN;
+        for (int c = 0; c < 4; c++) {
+            double v = g.floor(x0 + (c & 1), z0 + (c >> 1));
+            if (Double.isNaN(v)) {
+                continue;
+            }
+            if (Double.isNaN(hi) || v > hi) {
+                second = hi;
+                hi = v;
+            } else if (Double.isNaN(second) || v > second) {
+                second = v;
+            }
+        }
+        return Double.isNaN(second) ? hi : second;
     }
 
     public final ShallowWater water;
@@ -62,17 +87,76 @@ public final class CoastWater {
 
     /** Sets one up around a player, reading the ground over it. */
     public static CoastWater around(double px, double pz, double sea, Ground ground) {
+        return around(px, pz, sea, ground, null);
+    }
+
+    /**
+     * Sets one up around a player, reading the ground over it, carrying on the water of the one
+     * it takes over from (the player moved on) where the two overlap.
+     */
+    public static CoastWater around(double px, double pz, double sea, Ground ground, CoastWater previous) {
         double ox = corner(px);
         double oz = corner(pz);
         float[] bed = new float[SIZE * SIZE];
         for (int j = 0; j < SIZE; j++) {
             for (int i = 0; i < SIZE; i++) {
-                int x = (int) Math.floor(ox + (i + 0.5) * ShallowWater.CELL);
-                int z = (int) Math.floor(oz + (j + 0.5) * ShallowWater.CELL);
-                bed[j * SIZE + i] = (float) ground.floor(x, z);
+                bed[j * SIZE + i] = (float) cellFloor(ground, ox, oz, i, j);
             }
         }
-        return new CoastWater(new ShallowWater(SIZE, SIZE, ox, oz, sea, bed));
+        fillUnknown(bed, sea);
+        return fromBed(ox, oz, sea, bed, previous);
+    }
+
+    /**
+     * Sets one up with its corner at (ox, oz) over the given ground (a column's height each, row by
+     * row, as the server read it), carrying on the water of the one it takes over from.
+     */
+    public static CoastWater fromBed(double ox, double oz, double sea, float[] bed, CoastWater previous) {
+        CoastWater cw = new CoastWater(new ShallowWater(SIZE, SIZE, ox, oz, sea, bed));
+        if (previous != null) {
+            cw.water.continueFrom(previous.water);
+        }
+        return cw;
+    }
+
+    /** The ground under every column, row by row, as whole blocks: for sending to the client. */
+    public short[] beds() {
+        short[] out = new short[SIZE * SIZE];
+        for (int j = 0; j < SIZE; j++) {
+            for (int i = 0; i < SIZE; i++) {
+                out[j * SIZE + i] = (short) Math.round(water.bed(i, j));
+            }
+        }
+        return out;
+    }
+
+    /**
+     * Ground that isn't loaded is taken to be like the nearest ground that is: land beyond land,
+     * sea beyond sea. (Taking it all as open sea let waves in from behind the hills.)
+     */
+    private static void fillUnknown(float[] bed, double sea) {
+        java.util.ArrayDeque<Integer> queue = new java.util.ArrayDeque<>();
+        for (int c = 0; c < bed.length; c++) {
+            if (!Float.isNaN(bed[c])) {
+                queue.add(c);
+            }
+        }
+        if (queue.isEmpty()) {
+            java.util.Arrays.fill(bed, (float) (sea - 20.0));
+            return;
+        }
+        while (!queue.isEmpty()) {
+            int c = queue.poll();
+            int i = c % SIZE;
+            int j = c / SIZE;
+            int[] next = {i > 0 ? c - 1 : -1, i < SIZE - 1 ? c + 1 : -1, j > 0 ? c - SIZE : -1, j < SIZE - 1 ? c + SIZE : -1};
+            for (int n : next) {
+                if (n >= 0 && Float.isNaN(bed[n])) {
+                    bed[n] = bed[c];
+                    queue.add(n);
+                }
+            }
+        }
     }
 
     /** Whether one set up for a player at (px, pz) now would be this one. */
@@ -117,9 +201,14 @@ public final class CoastWater {
      * piled up by these hurricanes' storm surge.
      */
     public void tick(List<Tsunami> now, List<StormState> storms) {
+        follow(now, storms);
+        water.tick(forcing);
+    }
+
+    /** Which tsunamis and hurricanes are about now, without running the water on. */
+    public void follow(List<Tsunami> now, List<StormState> storms) {
         tsunamis = now;
         hurricanes = storms;
-        water.tick(forcing);
     }
 
     /** Whether a world position is well inside, clear of the band along the edges held to the far-off sea. */

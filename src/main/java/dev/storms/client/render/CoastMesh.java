@@ -17,8 +17,6 @@ final class CoastMesh {
     private float[] foamAt = new float[0];
     private float[] foamCorner = new float[0];
     /** The top of real flood water over each land column (NaN where there's none), looked at every few ticks. */
-    private float[] realTop = new float[0];
-    private long scanned = -1000L;
     private int quads;
     /** For tests: real flood water columns left uncovered last frame, and why. */
     String uncovered = "";
@@ -61,9 +59,7 @@ final class CoastMesh {
         double[] vel = new double[2];
         if (foamAt.length != nx * nz) {
             foamAt = new float[nx * nz];
-            realTop = new float[nx * nz];
             foamCorner = new float[(nx + 1) * (nz + 1)];
-            scanned = -1000L;
         }
         for (int j = 0; j < nz; j++) {
             for (int i = 0; i < nx; i++) {
@@ -87,45 +83,15 @@ final class CoastMesh {
                 foamCorner[j * (nx + 1) + i] = n == 0 ? 0.0F : sum / n;
             }
         }
-        long now = level.getGameTime();
-        if (now - scanned >= 3 || now < scanned) {
-            scanned = now;
-            for (int j = 0; j < nz; j++) {
-                for (int i = 0; i < nx; i++) {
-                    // The highest real water in any of the cell's columns.
-                    double top = Double.NEGATIVE_INFINITY;
-                    if (w.bed(i, j) >= sea - 7.0) {
-                        double bx = w.originX + i * ShallowWater.CELL;
-                        double bz = w.originZ + j * ShallowWater.CELL;
-                        for (int c = 0; c < 4; c++) {
-                            top = Math.max(top, realWaterTop(level, bx + 0.5 + (c & 1), bz + 0.5 + (c >> 1), sea));
-                        }
-                    }
-                    realTop[j * nx + i] = top == Double.NEGATIVE_INFINITY ? Float.NaN : (float) top;
-                }
-            }
-        }
         quads = 0;
-        int skippedSea = 0;
-        int realNoScan = 0;
-        int realTotal = 0;
-        for (int c = 0; c < nx * nz; c++) {
-            if (!Float.isNaN(realTop[c])) {
-                realTotal++;
-            }
-        }
+        int wetLand = 0;
         int edge = ShallowWater.SPONGE / 2;
         double ox = Math.floor(w.originX / 512.0) * 512.0;
         double oz = Math.floor(w.originZ / 512.0) * 512.0;
         for (int j = edge; j < nz - edge; j++) {
             for (int i = edge; i < nx - edge; i++) {
                 float d = w.depth(i, j, partial);
-                float real = realTop[j * nx + i];
                 if (d <= ShallowWater.DRY) {
-                    if (!Float.isNaN(real)) {
-                        // Real flood water this run of the water has dry: drawn as the same torrent.
-                        flat(out, w, i, j, real, (float) Math.max(0.15, foamAt[j * nx + i]), camX, camY, camZ);
-                    }
                     continue;
                 }
                 double bed = w.bed(i, j);
@@ -133,10 +99,7 @@ final class CoastMesh {
                 boolean land = bed >= sea - 0.5;
                 // Over the sea, only where it differs from the calm sea the blocks already show;
                 // a drawn-back sea only over the shallows, where the server bares the bottom.
-                if (!land && !Float.isNaN(real)) {
-                    skippedSea++;
-                }
-                if (!land && Math.abs(s - sea) < 0.04 && Float.isNaN(real)) {
+                if (!land && Math.abs(s - sea) < 0.04) {
                     continue;
                 }
                 if (!land && s < sea && bed < sea - 7.0) {
@@ -156,16 +119,6 @@ final class CoastMesh {
                 double h10 = height(i + 1, j, nx, s, sea);
                 double h11 = height(i + 1, j + 1, nx, s, sea);
                 double h01 = height(i, j + 1, nx, s, sea);
-                if (s > sea - 0.1) {
-                    // Over real flood water (the server's water may stand a little differently
-                    // from this one's, and spills), ride just above the water blocks' tops: each
-                    // corner over the highest of the cells that meet there, so no water shows
-                    // between them.
-                    h00 = Math.max(h00, realAround(i, j, nx, nz));
-                    h10 = Math.max(h10, realAround(i + 1, j, nx, nz));
-                    h11 = Math.max(h11, realAround(i + 1, j + 1, nx, nz));
-                    h01 = Math.max(h01, realAround(i, j + 1, nx, nz));
-                }
                 // The normal from the surface's slope across the column.
                 double gx = ((h10 + h11) - (h00 + h01)) * 0.5 / ShallowWater.CELL;
                 double gz = ((h01 + h11) - (h00 + h10)) * 0.5 / ShallowWater.CELL;
@@ -175,8 +128,7 @@ final class CoastMesh {
                 float nzv = (float) (-gz / nl);
                 // Over the sea it fades into the calm sea the blocks show as it comes back to its
                 // level, so there's no edge where it stops.
-                // Over real flood water it's solid, hiding the blocks.
-                double seen = Float.isNaN(real) ? d : Math.max(d, 1.0);
+                double seen = d;
                 float a00 = shown(h00, sea, land, seen);
                 float a01 = shown(h01, sea, land, seen);
                 float a11 = shown(h11, sea, land, seen);
@@ -200,16 +152,15 @@ final class CoastMesh {
                     }
                 }
                 quads++;
-                if (Float.isNaN(real) && s > sea + 0.5) {
-                    realNoScan++;
+                if (land) {
+                    wetLand++;
                 }
                 if (land) {
                     skirts(out, w, i, j, Math.min(Math.min(h00, h01), Math.min(h10, h11)), foamAt[j * nx + i], ox, oz, camX, camY, camZ);
                 }
             }
         }
-        uncovered = "real water columns " + realTotal + ", of them over sea columns " + skippedSea + "; raised water with no real water seen "
-            + realNoScan;
+        uncovered = "water over land in " + wetLand + " columns";
     }
 
     /**
@@ -225,7 +176,7 @@ final class CoastMesh {
             if (ni < 0 || nj < 0 || ni >= nx || nj >= w.nz) {
                 continue;
             }
-            if (w.depth(ni, nj) > ShallowWater.DRY || !Float.isNaN(realTop[nj * nx + ni])) {
+            if (w.depth(ni, nj) > ShallowWater.DRY) {
                 continue;
             }
             double bottom = Math.max(w.bed(i, j), w.bed(ni, nj)) - 0.05;
@@ -288,60 +239,6 @@ final class CoastMesh {
         return (float) Noise.clamp(Noise.smoothstep(0.15, 0.5, slope) + 0.45 * shallowFast + (land && d < 0.5 ? 0.08 : 0.0), 0.0, 1.0);
     }
 
-    /** A column of real flood water drawn flat at its top, muddy, as the rest of the flood. */
-    private void flat(MeshBuffer out, ShallowWater w, int i, int j, float top, float foam, double camX, double camY, double camZ) {
-        double x0 = w.originX + i * ShallowWater.CELL;
-        double z0 = w.originZ + j * ShallowWater.CELL;
-        double x1 = x0 + ShallowWater.CELL;
-        double z1 = z0 + ShallowWater.CELL;
-        double ox = Math.floor(w.originX / 512.0) * 512.0;
-        double oz = Math.floor(w.originZ / 512.0) * 512.0;
-        int nx = w.nx;
-        int nz = w.nz;
-        double y00 = Math.max(top, realAround(i, j, nx, nz)) - camY;
-        double y01 = Math.max(top, realAround(i, j + 1, nx, nz)) - camY;
-        double y11 = Math.max(top, realAround(i + 1, j + 1, nx, nz)) - camY;
-        double y10 = Math.max(top, realAround(i + 1, j, nx, nz)) - camY;
-        out.vertex(x0 - camX, y00, z0 - camZ, x0 - ox, z0 - oz, foam, 1.0F, 0.1F, 1.0F, 0, 1, 0, 0, 0);
-        out.vertex(x0 - camX, y01, z1 - camZ, x0 - ox, z1 - oz, foam, 1.0F, 0.1F, 1.0F, 0, 1, 0, 0, 0);
-        out.vertex(x1 - camX, y11, z1 - camZ, x1 - ox, z1 - oz, foam, 1.0F, 0.1F, 1.0F, 0, 1, 0, 0, 0);
-        out.vertex(x1 - camX, y10, z0 - camZ, x1 - ox, z0 - oz, foam, 1.0F, 0.1F, 1.0F, 0, 1, 0, 0, 0);
-        quads++;
-    }
-
-    /** The highest real flood water in the cells meeting at a corner, or −∞. */
-    private double realAround(int ci, int cj, int nx, int nz) {
-        double best = Double.NEGATIVE_INFINITY;
-        for (int dj = -1; dj <= 0; dj++) {
-            for (int di = -1; di <= 0; di++) {
-                int i = ci + di;
-                int j = cj + dj;
-                if (i >= 0 && j >= 0 && i < nx && j < nz) {
-                    float r = realTop[j * nx + i];
-                    if (!Float.isNaN(r)) {
-                        best = Math.max(best, r);
-                    }
-                }
-            }
-        }
-        return best;
-    }
-
-    /** Just above the top of real water standing above the sea's level in a column, or −∞. */
-    private static double realWaterTop(net.minecraft.client.multiplayer.ClientLevel level, double x, double z, double sea) {
-        int bx = (int) Math.floor(x);
-        int bz = (int) Math.floor(z);
-        int top = level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING, bx, bz);
-        if (top <= sea) {
-            return Double.NEGATIVE_INFINITY;
-        }
-        var state = level.getBlockState(new net.minecraft.core.BlockPos(bx, top - 1, bz));
-        if (!state.getFluidState().is(net.minecraft.tags.FluidTags.WATER)) {
-            return Double.NEGATIVE_INFINITY;
-        }
-        return top - 1 + state.getFluidState().getHeight(level, new net.minecraft.core.BlockPos(bx, top - 1, bz)) + 0.03;
-    }
-
     /** One piece of a column's surface, from u0..u1 across and v0..v1 along it, everything bilinear between its corners. */
     private static void quad(MeshBuffer out, double x0, double z0, double ox, double oz, double camX, double camY, double camZ, double u0,
                              double u1, double v0, double v1, double h00, double h10, double h11, double h01, float f00, float f10, float f11,
@@ -367,7 +264,8 @@ final class CoastMesh {
     /** How solidly the surface is drawn at a corner of this height. */
     private static float shown(double h, double sea, boolean land, double depth) {
         if (land) {
-            return (float) Noise.smoothstep(0.02, 0.25, depth);
+            // A thin sheet left on the land as it drains fades away, not a film of mud.
+            return (float) Noise.smoothstep(0.06, 0.35, depth);
         }
         return (float) Noise.smoothstep(0.05, 0.9, Math.abs(h - sea));
     }

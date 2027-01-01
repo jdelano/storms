@@ -130,6 +130,14 @@ public final class FloodManager {
     private final FloodDamage damage;
     /** The deepest the water has been in each column since it last pushed on what's there. */
     private final Long2IntOpenHashMap struck = new Long2IntOpenHashMap();
+    /** Columns whose ground a flood has already scoured. */
+    private final LongOpenHashSet eroded = new LongOpenHashSet();
+    private int erodedBlocks;
+
+    /** Blocks of ground floods have scoured away since the server started: for tests. */
+    public int erodedBlocks() {
+        return erodedBlocks;
+    }
 
     /** A player the flood is worked out around, and which way the open sea is from them. */
     private record Anchor(double x, double z, double seaX, double seaZ) {
@@ -221,6 +229,7 @@ public final class FloodManager {
             inland.clear();
             inlandNext.clear();
             struck.clear();
+            eroded.clear();
         }
         drain(active);
         restore(active);
@@ -249,6 +258,12 @@ public final class FloodManager {
             if (cw != null && cw.covers(p.getX(), p.getZ())) {
                 continue;
             }
+            if (cw != null) {
+                // Moved on: a new stretch round the player, carrying on the water where they overlap.
+                coasts.put(p.getUUID(), dev.storms.sim.CoastWater.around(p.getX(), p.getZ(), seaLevel,
+                    (x, z) -> dev.storms.world.Seabed.floor(level, x, z), cw));
+                continue;
+            }
             boolean coming = false;
             for (Tsunami t : tsunamis) {
                 coming |= dev.storms.sim.CoastWater.coming(t, p.getX(), p.getZ());
@@ -266,7 +281,45 @@ public final class FloodManager {
             cw.tick(tsunamis, hurricanes);
         }
         coasts.values().removeIf(dev.storms.sim.CoastWater::done);
+        sendBeds();
         carryInDrawnWater();
+    }
+
+    /** Which coast each player's client was last sent the ground of. */
+    private final Map<ServerPlayer, dev.storms.sim.CoastWater> bedSent = new WeakHashMap<>();
+    /** Columns whose ground changed since, per coast: index → height. */
+    private final Map<dev.storms.sim.CoastWater, it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap> bedChanged = new HashMap<>();
+
+    /**
+     * Sends each player's client the ground under their coast water as the server reads it, when
+     * it's set up or moved on, and the columns that changed since: the client works out the same
+     * water over the same ground.
+     */
+    private void sendBeds() {
+        for (ServerPlayer p : level.players()) {
+            dev.storms.sim.CoastWater cw = coasts.get(p.getUUID());
+            if (cw == null) {
+                bedSent.remove(p);
+                continue;
+            }
+            if (bedSent.get(p) != cw) {
+                bedSent.put(p, cw);
+                net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(p, new dev.storms.network.CoastBedPayload(
+                    cw.water.originX, cw.water.originZ, cw.water.ticks(), true, new int[0], cw.beds()));
+                continue;
+            }
+            it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap changed = bedChanged.get(cw);
+            if (changed != null && !changed.isEmpty()) {
+                int[] cells = changed.keySet().toIntArray();
+                short[] beds = new short[cells.length];
+                for (int k = 0; k < cells.length; k++) {
+                    beds[k] = (short) changed.get(cells[k]);
+                }
+                net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(p, new dev.storms.network.CoastBedPayload(
+                    cw.water.originX, cw.water.originZ, cw.water.ticks(), false, cells, beds));
+            }
+        }
+        bedChanged.clear();
     }
 
     /**
@@ -465,13 +518,11 @@ public final class FloodManager {
             return NONE;
         }
         double fade = Math.max(0.0, r - (radius - EDGE)) * 0.35;
+        // Tsunamis and storm surges flood only where they're worked out as water really moves
+        // (around the players): there's no water of blocks piled up anywhere, and no flood that
+        // doesn't go round the hills.
         dev.storms.sim.CoastWater cw = coastAt(x + 0.5, z + 0.5);
-        int simulated = cw == null ? NONE : simulatedTop(cw, x, z);
-        // Where the tsunami is worked out as water really moves, only a storm surge comes from
-        // the simple model: the water's own run up the land does the rest.
-        double height = cw == null ? rise(x, z) - LOSS * inlandDist - fade : 0.0;
-        int simple = height < 1.0 ? NONE : seaLevel - 1 + (int) Math.floor(height);
-        return Math.max(simulated, simple);
+        return cw == null ? NONE : simulatedTop(cw, x, z);
     }
 
     /** Height a hurricane's storm surge raises the sea to near (x, z), blocks above sea level. */
@@ -624,6 +675,9 @@ public final class FloodManager {
             // drawn, not built of blocks: no blocky water, and far less work. It still strikes
             // what stands in it (above), and the flood still spreads on from here.
             boolean wetHere = sea || drawn.water.depth(drawn.water.column(x + 0.5), drawn.water.row(z + 0.5)) > 0.35;
+            if (wetHere && !sea && head >= 1.0) {
+                erode(x, z, head, pos);
+            }
             if (wetHere) {
                 enqueue(column(x + 1, z), d + 1);
                 enqueue(column(x - 1, z), d + 1);
@@ -710,6 +764,50 @@ public final class FloodManager {
      * did (see {@link FloodDamage}): a tsunami at full force, a storm surge less hard.
      */
     /**
+     * Fast water scours the ground it runs over, a little: now and then it strips away the top
+     * block of soft ground (sand, gravel, soil), more often the faster it runs, once a flood.
+     * Only above the sea, where the water is on the land, and never under a building.
+     */
+    private void erode(int x, int z, double head, BlockPos.MutableBlockPos pos) {
+        long c = column(x, z);
+        if (eroded.contains(c)) {
+            return;
+        }
+        eroded.add(c);
+        int top = level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z) - 1;
+        if (top < seaLevel) {
+            return;
+        }
+        double p = Math.min(0.25, 0.06 * (head - 0.5));
+        long h = (x * 341873128712L) ^ (z * 132897987541L) ^ (level.getGameTime() / 6000L);
+        h = (h ^ (h >>> 29)) * 0xBF58476D1CE4E5B9L;
+        if (((h >>> 11) & 0xFFFF) / 65536.0 >= p) {
+            return;
+        }
+        int depthOf = head >= 5.0 ? 2 : 1;
+        for (int k = 0; k < depthOf; k++) {
+            pos.set(x, top - k, z);
+            if (pos.getY() < seaLevel) {
+                break;
+            }
+            BlockState state = level.getBlockState(pos);
+            boolean soft = state.is(BlockTags.SAND) || state.is(BlockTags.DIRT) || state.is(Blocks.GRAVEL) || state.is(Blocks.CLAY)
+                || state.is(Blocks.DIRT_PATH) || state.is(Blocks.FARMLAND) || state.is(Blocks.SNOW_BLOCK);
+            if (!soft || state.hasBlockEntity()) {
+                break;
+            }
+            BlockPos above = pos.above();
+            BlockState over = level.getBlockState(above);
+            if (!over.isAir() && !over.blocksMotion() && over.getFluidState().isEmpty()) {
+                level.destroyBlock(above, false);
+            }
+            level.setBlock(pos, Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
+            erodedBlocks++;
+        }
+        opened(x, z);
+    }
+
+    /**
      * Water pours through a floor that gave way into the space under it, as real water that runs on
      * through the cave (remembered, and drained with the rest of the flood).
      */
@@ -717,6 +815,20 @@ public final class FloodManager {
         BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
         for (long key : through) {
             p.set(key);
+            // Only into what's under the ground: a cave or a cellar. A roof that gave way lets the
+            // drawn water into the house, not real water to run out of its door.
+            int ground = Integer.MAX_VALUE;
+            for (int dx = -4; dx <= 4; dx += 4) {
+                for (int dz = -4; dz <= 4; dz += 4) {
+                    if (dx != 0 || dz != 0) {
+                        ground = Math.min(ground, level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.OCEAN_FLOOR,
+                            p.getX() + dx, p.getZ() + dz));
+                    }
+                }
+            }
+            if (p.getY() >= ground - 1) {
+                continue;
+            }
             for (int k = 0; k < 5; k++) {
                 BlockState state = level.getBlockState(p);
                 if (!state.isAir() && !state.is(Blocks.WATER)) {
@@ -734,13 +846,19 @@ public final class FloodManager {
 
     /** What's knocked down no longer holds the water back: the simulation's ground there is looked at again. */
     private void opened(int x, int z) {
-        dev.storms.sim.CoastWater cw = coastAt(x + 0.5, z + 0.5);
-        if (cw != null) {
+        for (dev.storms.sim.CoastWater cw : coasts.values()) {
+            if (!cw.water.contains(x + 0.5, z + 0.5)) {
+                continue;
+            }
             int i = cw.water.column(x + 0.5);
             int j = cw.water.row(z + 0.5);
-            int cx = (int) Math.floor(cw.water.originX + (i + 0.5) * ShallowWater.CELL);
-            int cz = (int) Math.floor(cw.water.originZ + (j + 0.5) * ShallowWater.CELL);
-            cw.water.setBed(i, j, (float) dev.storms.world.Seabed.floor(level, cx, cz));
+            double f = dev.storms.sim.CoastWater.cellFloor((gx, gz) -> dev.storms.world.Seabed.floor(level, gx, gz),
+                cw.water.originX, cw.water.originZ, i, j);
+            if (!Double.isNaN(f) && Math.round(f) != Math.round(cw.water.bed(i, j))) {
+                cw.water.setBed(i, j, (float) Math.round(f));
+                bedChanged.computeIfAbsent(cw, k -> new it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap()).put(j * cw.water.nx + i,
+                    (int) Math.round(f));
+            }
         }
     }
 
@@ -854,6 +972,16 @@ public final class FloodManager {
             }
             fx = -a.seaX;
             fz = -a.seaZ;
+            dev.storms.sim.CoastWater cw = coastAt(x + 0.5, z + 0.5);
+            if (cw != null) {
+                double[] v = new double[2];
+                cw.water.velocity(cw.water.column(x + 0.5), cw.water.row(z + 0.5), v);
+                double sp = Math.hypot(v[0], v[1]);
+                if (sp > 0.02) {
+                    fx = v[0] / sp;
+                    fz = v[1] / sp;
+                }
+            }
             scale = SURGE_FORCE;
         }
         // The ground under the water: the first natural block down, or water that was there before.

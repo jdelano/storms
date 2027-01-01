@@ -132,6 +132,7 @@ public final class StormsClient {
         event.register(dev.storms.network.VolcanoSyncPayload.TYPE, (payload, context) -> ClientVolcanoes.apply(payload));
         event.register(dev.storms.network.HazardSyncPayload.TYPE, (payload, context) -> ClientHazards.apply(payload));
         event.register(dev.storms.network.LeakPayload.TYPE, (payload, context) -> ClientLeaks.apply(payload));
+        event.register(dev.storms.network.CoastBedPayload.TYPE, (payload, context) -> context.enqueueWork(() -> ClientCoast.onBed(payload)));
     }
 
     private static void onRegisterParticleGroups(RegisterParticleGroupsEvent event) {

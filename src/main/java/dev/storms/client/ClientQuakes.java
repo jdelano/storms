@@ -42,9 +42,19 @@ public final class ClientQuakes {
     private ClientQuakes() {
     }
 
+    /** The game time the tsunamis were last synced at, and their ages then. */
+    private static long tsunamiSyncTime = Long.MIN_VALUE;
+    private static int[] tsunamiBaseAges = new int[0];
+
     public static void onSync(QuakeSyncPayload payload) {
         quakes = payload.quakes();
         tsunamis = payload.tsunamis();
+        ClientLevel level = Minecraft.getInstance().level;
+        tsunamiSyncTime = level == null ? Long.MIN_VALUE : level.getGameTime();
+        tsunamiBaseAges = new int[tsunamis.size()];
+        for (int i = 0; i < tsunamis.size(); i++) {
+            tsunamiBaseAges[i] = tsunamis.get(i).age;
+        }
     }
 
     public static List<Earthquake> quakes() {
@@ -84,8 +94,17 @@ public final class ClientQuakes {
                     q.ruptureFront = Math.min(0.5 * q.faultLength(), q.ruptureFront + Earthquake.RUPTURE_SPEED);
                 }
             }
-            for (Tsunami t : tsunamis) {
-                t.age++;
+            // A tsunami's age follows the game's clock (which the server keeps in step), not the
+            // client's own ticks: when the server falls behind, the water seen here doesn't run
+            // on ahead of the water doing the damage.
+            long now = level.getGameTime();
+            for (int i = 0; i < tsunamis.size(); i++) {
+                Tsunami t = tsunamis.get(i);
+                if (tsunamiSyncTime != Long.MIN_VALUE && i < tsunamiBaseAges.length) {
+                    t.age = tsunamiBaseAges[i] + (int) Math.max(0L, now - tsunamiSyncTime);
+                } else {
+                    t.age++;
+                }
             }
         }
         Vec3 cam = mc.gameRenderer.getMainCamera().position();

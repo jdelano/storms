@@ -2,7 +2,6 @@ package dev.storms.client;
 
 import dev.storms.sim.CoastWater;
 import dev.storms.sim.Tsunami;
-import dev.storms.world.Seabed;
 import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -16,7 +15,9 @@ import org.jspecify.annotations.Nullable;
 public final class ClientCoast {
     private static @Nullable CoastWater coast;
     /** The next row of the grid whose ground is looked at again (walls knocked down let water through). */
-    private static int refreshRow;
+
+    /** The game time the water started being worked out at: it runs one tick for each tick of the clock since. */
+    private static long startTime;
 
     private ClientCoast() {
     }
@@ -42,40 +43,51 @@ public final class ClientCoast {
             }
             return;
         }
-        double px = mc.player.getX();
-        double pz = mc.player.getZ();
-        if (coast == null || !coast.covers(px, pz)) {
-            boolean coming = false;
-            for (Tsunami t : tsunamis) {
-                coming |= CoastWater.coming(t, px, pz);
-            }
-            for (dev.storms.sim.StormState s : hurricanes) {
-                coming |= CoastWater.surgeNear(s, px, pz);
-            }
-            coast = coming ? CoastWater.around(px, pz, level.getSeaLevel(), (x, z) -> Seabed.floor(level, x, z)) : null;
-        }
         if (coast != null) {
-            // Look over the ground again, a couple of rows a tick: what the water knocks down on
-            // the server no longer holds it back here either.
-            for (int r = 0; r < 2; r++) {
-                int j = refreshRow++ % CoastWater.SIZE;
-                for (int i = 0; i < CoastWater.SIZE; i++) {
-                    int x = (int) Math.floor(coast.water.originX + (i + 0.5) * dev.storms.sim.ShallowWater.CELL);
-                    int z = (int) Math.floor(coast.water.originZ + (j + 0.5) * dev.storms.sim.ShallowWater.CELL);
-                    if (level.hasChunk(x >> 4, z >> 4)) {
-                        // Only ever lower: a wall knocked down, a tree gone. A higher reading is
-                        // debris or a misread, not ground the water should stand on.
-                        float now = (float) Seabed.floor(level, x, z);
-                        float was = coast.water.bed(i, j);
-                        if (now < was - 0.5F && was - now < 16.0F) {
-                            coast.water.setBed(i, j, now);
-                        }
-                    }
-                }
+            // Worked out a step for each tick of the game's clock, which the server keeps in step:
+            // the same water as the server's, not running ahead of it when the server lags.
+            coast.follow(tsunamis, hurricanes);
+            int due = (int) Math.min(3L, level.getGameTime() - startTime - coast.water.ticks());
+            for (int k = 0; k < due; k++) {
+                coast.tick(tsunamis, hurricanes);
             }
-            coast.tick(tsunamis, hurricanes);
             if (coast.done()) {
                 coast = null;
+            }
+        }
+    }
+
+    /**
+     * The ground under the player's coast water, from the server: all of it when the server sets
+     * the water up round the player (or moves it on), the columns that changed since otherwise.
+     */
+    public static void onBed(dev.storms.network.CoastBedPayload p) {
+        Minecraft mc = Minecraft.getInstance();
+        ClientLevel level = mc.level;
+        if (level == null) {
+            return;
+        }
+        if (p.full()) {
+            int n = CoastWater.SIZE * CoastWater.SIZE;
+            if (p.beds().length != n) {
+                return;
+            }
+            float[] bed = new float[n];
+            for (int k = 0; k < n; k++) {
+                bed[k] = p.beds()[k];
+            }
+            coast = CoastWater.fromBed(p.originX(), p.originZ(), level.getSeaLevel(), bed, coast);
+            startTime = level.getGameTime() - coast.water.ticks();
+            return;
+        }
+        CoastWater c = coast;
+        if (c == null || c.water.originX != p.originX() || c.water.originZ != p.originZ()) {
+            return;
+        }
+        for (int k = 0; k < p.cells().length; k++) {
+            int cell = p.cells()[k];
+            if (cell >= 0 && cell < c.water.nx * c.water.nz) {
+                c.water.setBed(cell % c.water.nx, cell / c.water.nx, p.beds()[k]);
             }
         }
     }

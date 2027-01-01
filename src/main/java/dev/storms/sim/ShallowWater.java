@@ -30,6 +30,12 @@ public final class ShallowWater {
     private static final double FRICTION = 0.012;
     /** Steps a tick: keeps the fastest waves well within a column a step. */
     private static final int STEPS = 2;
+    /**
+     * How fast water standing on the land (above the still sea) soaks away into the ground, blocks
+     * a tick: a puddle a block deep in half a minute, a thin sheet in moments, so the land dries
+     * once the sea has gone back instead of staying under a film of water for ever.
+     */
+    public static final float SOAK = 0.0018F;
     /** Width of the band along the edges held to the arriving waves, in columns. */
     public static final int SPONGE = 8;
 
@@ -55,8 +61,21 @@ public final class ShallowWater {
     /** Flow across the face from column (i, j) to (i + 1, j), and to (i, j + 1): blocks² a tick. */
     private final float[] qx;
     private final float[] qz;
+    private final float[] oqx;
+    private final float[] oqz;
     private final float[] still;
     private final double[] dir = new double[2];
+    private final double[] mid = new double[2];
+    /** Along the edges, 1 where land lies between a column and where the waves come from (within the grid). */
+    private float[] shadow;
+    private double shadowX;
+    private double shadowZ;
+    /**
+     * No open water along the edges faces the waves straight on (a bay turned away from them, or
+     * behind a headland): they come in round the land, through whatever deep water runs off the
+     * edges.
+     */
+    private boolean roundabout;
     private int ticks;
 
     /**
@@ -79,6 +98,8 @@ public final class ShallowWater {
         this.still = new float[nx * nz];
         this.qx = new float[nx * nz];
         this.qz = new float[nx * nz];
+        this.oqx = new float[nx * nz];
+        this.oqz = new float[nx * nz];
         for (int c = 0; c < bed.length; c++) {
             depth[c] = (float) Math.max(0.0, sea - bed[c]);
             still[c] = depth[c];
@@ -89,6 +110,53 @@ public final class ShallowWater {
     /** Ticks it has run. */
     public int ticks() {
         return ticks;
+    }
+
+    /** For tests: whether the waves are let in round the land, and how many edge columns are in the lee of it. */
+    public String edges() {
+        int shaded = 0;
+        if (shadow != null) {
+            for (float f : shadow) {
+                if (f > 0.5F) {
+                    shaded++;
+                }
+            }
+        }
+        return (roundabout ? "round the land" : "straight in") + ", " + shaded + " edge columns in the lee";
+    }
+
+    /**
+     * Takes over the water of another grid on the same lattice where the two overlap: the height
+     * of its surface and its flow. What this one covers and the other didn't starts as still sea.
+     */
+    public void continueFrom(ShallowWater o) {
+        double di = (o.originX - originX) / CELL;
+        double dj = (o.originZ - originZ) / CELL;
+        int oi = (int) Math.round(di);
+        int oj = (int) Math.round(dj);
+        if (Math.abs(di - oi) > 1e-6 || Math.abs(dj - oj) > 1e-6) {
+            return;
+        }
+        for (int j = 0; j < nz; j++) {
+            int j2 = j - oj;
+            if (j2 < 0 || j2 >= o.nz) {
+                continue;
+            }
+            for (int i = 0; i < nx; i++) {
+                int i2 = i - oi;
+                if (i2 < 0 || i2 >= o.nx) {
+                    continue;
+                }
+                int c = j * nx + i;
+                int c2 = j2 * o.nx + i2;
+                float s = o.depth[c2] > DRY ? o.bed[c2] + o.depth[c2] : Math.min(o.bed[c2], (float) sea);
+                depth[c] = Math.max(0.0F, s - bed[c]);
+                prev[c] = depth[c];
+                qx[c] = o.qx[c2];
+                qz[c] = o.qz[c2];
+            }
+        }
+        ticks = o.ticks;
     }
 
     /** The ground's height under a column. */
@@ -210,21 +278,41 @@ public final class ShallowWater {
             limit(dt);
             transport(dt);
         }
+        for (int c = 0; c < depth.length; c++) {
+            if (depth[c] > 0.0F && bed[c] >= sea) {
+                depth[c] = Math.max(0.0F, depth[c] - SOAK);
+            }
+        }
         ticks++;
     }
 
+    /**
+     * How much of each face's own flow it keeps, step to step, the rest blended from the faces on
+     * either side of it along the flow: a touch of numerical diffusion that stops the flow breaking
+     * up into a zigzag from column to column at a steep front (de Almeida et al., 2012), which
+     * otherwise shows as spikes of water standing up out of the flood.
+     */
+    private static final double KEEP = 0.8;
+
     private void fluxes(double dt) {
+        System.arraycopy(qx, 0, oqx, 0, qx.length);
+        System.arraycopy(qz, 0, oqz, 0, qz.length);
+        double side = 0.5 * (1.0 - KEEP);
         for (int j = 0; j < nz; j++) {
             for (int i = 0; i < nx; i++) {
                 int c = j * nx + i;
                 double ea = bed[c] + depth[c];
                 if (i + 1 < nx) {
-                    qx[c] = (float) face(qx[c], c, c + 1, ea, dt);
+                    double before = i > 0 ? oqx[c - 1] : oqx[c];
+                    double after = i + 2 < nx ? oqx[c + 1] : oqx[c];
+                    qx[c] = (float) face(KEEP * oqx[c] + side * (before + after), c, c + 1, ea, dt);
                 } else {
                     qx[c] = 0.0F;
                 }
                 if (j + 1 < nz) {
-                    qz[c] = (float) face(qz[c], c, c + nx, ea, dt);
+                    double before = j > 0 ? oqz[c - nx] : oqz[c];
+                    double after = j + 2 < nz ? oqz[c + nx] : oqz[c];
+                    qz[c] = (float) face(KEEP * oqz[c] + side * (before + after), c, c + nx, ea, dt);
                 } else {
                     qz[c] = 0.0F;
                 }
@@ -302,10 +390,67 @@ public final class ShallowWater {
     }
 
     /**
+     * Works out which columns along the edges are in the lee of land, looking back the way waves
+     * travelling (dx, dz) come from, as far as the grid goes.
+     */
+    private void shade(double dx, double dz) {
+        if (shadow == null) {
+            shadow = new float[nx * nz];
+        }
+        shadowX = dx;
+        shadowZ = dz;
+        int entries = 0;
+        for (int j = 0; j < nz; j++) {
+            int ej = Math.min(j, nz - 1 - j);
+            for (int i = 0; i < nx; i++) {
+                int e = Math.min(ej, Math.min(i, nx - 1 - i));
+                int c = j * nx + i;
+                shadow[c] = 0.0F;
+                if (e >= SPONGE || still[c] < 1.0) {
+                    continue;
+                }
+                double fi = i + 0.5;
+                double fj = j + 0.5;
+                while (true) {
+                    fi -= dx;
+                    fj -= dz;
+                    int ii = (int) Math.floor(fi);
+                    int jj = (int) Math.floor(fj);
+                    if (ii < 0 || jj < 0 || ii >= nx || jj >= nz) {
+                        break;
+                    }
+                    if (bed[jj * nx + ii] > sea + 1.0) {
+                        shadow[c] = 1.0F;
+                        break;
+                    }
+                }
+                double ex = (i == e ? -1.0 : 0.0) + (nx - 1 - i == e ? 1.0 : 0.0);
+                double ez = (j == e ? -1.0 : 0.0) + (nz - 1 - j == e ? 1.0 : 0.0);
+                if (shadow[c] == 0.0F && still[c] >= 6.0 && -(ex * dx + ez * dz) > 0.2) {
+                    entries++;
+                }
+            }
+        }
+        roundabout = entries < 6;
+        if (roundabout) {
+            java.util.Arrays.fill(shadow, 0.0F);
+        }
+    }
+
+    /**
      * Along the edges, over what's open sea when still, pulls the water toward the waves arriving
      * from far out: the sea's height there and the current a long wave of that height carries.
+     * Only where the waves come in: over deep water on the side they come from. Everywhere else
+     * along the edges (the far side, shallow water, a lake or river that runs off the edge) the
+     * water is only let out and settled back to the still sea, so no wave comes in from behind
+     * the land, or from where there's no open sea for it to cross.
      */
     private void force(Forcing forcing, double dt) {
+        forcing.direction(originX + nx * CELL * 0.5, originZ + nz * CELL * 0.5, mid);
+        boolean travelling = mid[0] != 0.0 || mid[1] != 0.0;
+        if (travelling && (shadow == null || mid[0] * shadowX + mid[1] * shadowZ < 0.985)) {
+            shade(mid[0], mid[1]);
+        }
         for (int j = 0; j < nz; j++) {
             int ej = Math.min(j, nz - 1 - j);
             for (int i = 0; i < nx; i++) {
@@ -322,11 +467,24 @@ public final class ShallowWater {
                 double w = 0.25 * s * s * dt;
                 double x = originX + (i + 0.5) * CELL;
                 double z = originZ + (j + 0.5) * CELL;
-                double eta = forcing.elevation(x, z);
+                // The nearest edge's outward normal.
+                double ex = (i == e ? -1.0 : 0.0) + (nx - 1 - i == e ? 1.0 : 0.0);
+                double ez = (j == e ? -1.0 : 0.0) + (nz - 1 - j == e ? 1.0 : 0.0);
+                double el = Math.hypot(ex, ez);
+                forcing.direction(x, z, dir);
+                double facing = 1.0;
+                if (el > 0.0 && (dir[0] != 0.0 || dir[1] != 0.0) && !roundabout) {
+                    // Where they leave the grid, they're only let out.
+                    facing = Math.clamp((-(ex * dir[0] + ez * dir[1]) / el + 0.35) / 0.35, 0.0, 1.0);
+                }
+                double open = Math.clamp((h0 - 2.0) / 4.0, 0.0, 1.0);
+                if (travelling) {
+                    open *= 1.0 - shadow[c];
+                }
+                double eta = forcing.elevation(x, z) * facing * open;
                 double target = Math.max(0.0, h0 + eta);
                 depth[c] += (float) ((target - depth[c]) * w);
                 // A long wave carries a current u = η·√(g/h) the way it travels.
-                forcing.direction(x, z, dir);
                 double q = eta * Math.sqrt(G * Math.max(h0, 1.0));
                 qx[c] += (float) ((q * dir[0] - qx[c]) * w);
                 qz[c] += (float) ((q * dir[1] - qz[c]) * w);

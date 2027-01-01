@@ -89,7 +89,9 @@ Transparency too.
   high it will be. Near the coast it runs on 2D shallow-water physics over the real sea bed: the
   sea draws back off the shore first, baring the bottom, then three waves come in, slowing and
   growing in the shallows, breaking into churning white water and running up the land, up to
-  twenty blocks or more for a magnitude 9, pouring round houses and draining back out to sea. The
+  twenty blocks or more for a magnitude 9, pouring round houses, between the trees and round
+  headlands and hills (never through them), scouring the shore a little and draining back out to
+  sea. The
   water is drawn as real water: a rolling surface reflecting the sky, laced with foam streaming
   along the current, a brown torrent of mud over the land. It's drawn, not built of blocks, so
   it never looks blocky and hardly lags, yet it sweeps you along, drowns you if you're held

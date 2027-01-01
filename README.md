@@ -102,7 +102,17 @@ swirling dust cloud.
     really goes). Then three waves come in, each smaller than the last. Each slows and grows as
     the sea shallows, breaks into a churning front of white water, and runs up the land as far as
     its momentum carries it: a couple of blocks for a 7 and twenty or more for a 9. It pours inland
-    through doorways, under trees and round houses, fills the hollows, and drains back out to sea.
+    through doorways, between the trees (and knocks them down) and round houses, fills the hollows,
+    and drains back out to sea; what's left on the land soaks away.
+  - The waves come in only across open sea, from the side the tsunami comes from: they go round
+    headlands, islands and hills, never through them, and a bay or lake behind the land isn't
+    flooded from behind. A bay turned away from the wave still gets it, coming in round the land
+    through its mouth. Fast water scours the land a little as it goes, stripping the odd block
+    of sand, gravel or soil.
+  - The water is worked out round each player, over the ground as the server sees it (sent to the
+    client), so the water you see is the water that strikes, and it keeps in step with the server
+    even when the server is busy. Flying off a long way moves the stretch worked out along with
+    you, the water carrying on where the old and new stretches overlap.
   - It's drawn as real water: a rolling surface that reflects the sky, deep blue-green over the
     sea, greener in the shallows and a brown torrent of mud over the land, laced with foam that
     streams along with the current. Over the land and the shallows it's drawn only, not built of

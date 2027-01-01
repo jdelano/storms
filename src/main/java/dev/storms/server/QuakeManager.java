@@ -957,7 +957,10 @@ public final class QuakeManager {
                 }
                 dev.storms.sim.CoastWater coast = FloodManager.get(level).coastAt(e.getX(), e.getZ());
                 if (coast != null) {
-                    sweepWithCurrent(e, coast, t);
+                    if (e.isInWater()) {
+                        sweepWithCurrent(e, coast, t);
+                    }
+                    // In the drawn water the flood itself carries it (FloodManager).
                     continue;
                 }
                 double dx = e.getX() - t.x;

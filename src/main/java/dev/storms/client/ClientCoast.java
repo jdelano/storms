@@ -30,8 +30,14 @@ public final class ClientCoast {
     public static void tick(Minecraft mc) {
         ClientLevel level = mc.level;
         List<Tsunami> tsunamis = ClientQuakes.tsunamis();
-        if (level == null || mc.player == null || tsunamis.isEmpty() || mc.isPaused()) {
-            if (level == null || tsunamis.isEmpty()) {
+        List<dev.storms.sim.StormState> hurricanes = new java.util.ArrayList<>();
+        for (dev.storms.sim.StormState s : ClientStormManager.storms()) {
+            if (s.isHurricane()) {
+                hurricanes.add(s);
+            }
+        }
+        if (level == null || mc.player == null || tsunamis.isEmpty() && hurricanes.isEmpty() || mc.isPaused()) {
+            if (level == null || tsunamis.isEmpty() && hurricanes.isEmpty()) {
                 coast = null;
             }
             return;
@@ -42,6 +48,9 @@ public final class ClientCoast {
             boolean coming = false;
             for (Tsunami t : tsunamis) {
                 coming |= CoastWater.coming(t, px, pz);
+            }
+            for (dev.storms.sim.StormState s : hurricanes) {
+                coming |= CoastWater.surgeNear(s, px, pz);
             }
             coast = coming ? CoastWater.around(px, pz, level.getSeaLevel(), (x, z) -> Seabed.floor(level, x, z)) : null;
         }
@@ -64,7 +73,7 @@ public final class ClientCoast {
                     }
                 }
             }
-            coast.tick(tsunamis);
+            coast.tick(tsunamis, hurricanes);
             if (coast.done()) {
                 coast = null;
             }

@@ -109,7 +109,7 @@ swirling dust cloud.
     water blocks, so it never looks blocky and costs little: it still sweeps you along, knocks
     things down and breaks through floors, and you float up in it, run out of air if you're held
     under, and can hardly see under its muddy water. The sea's drawback is real, and water that
-    pours through a broken floor into a cave is real water.
+    pours through a broken floor into a cave is real water. Storm surge is drawn the same way.
   - It hits everything in its way with the weight of the water over it and the push of its
     current: the faster the water runs, the harder it strikes (its speed counts as so much more
     depth, as the pressure of water brought up short against a wall), so a fast, breaking rush
@@ -135,10 +135,13 @@ swirling dust cloud.
   blocks for a Category 1, six or seven for a Category 5, highest on the storm's right-hand side
   where its wind blows onshore. Its water knocks things down the way a tsunami's does, a little
   less hard, and carries you along.
-  - Flood water is real water. It is all remembered and drains away afterwards, so it never leaves
-    new lakes behind. Like a real tsunami, it builds up only in the shallows and on land: out over
-    the open sea the wave is drawn, not built from water, so it costs little and leaves nothing
-    standing in the sea.
+  - The surge runs on the same shallow-water simulation as a tsunami: the raised sea pours in
+    over the low ground, round what stands in its way, into hollows and up valleys, and drains back
+    out when the storm moves on. Like a tsunami's, its water is drawn, not built of water blocks, a
+    muddy brown over the land: it never looks blocky, it floats you up and carries you along, you
+    run out of air under it, and it cracks walls and breaks through thin floors, pouring real water
+    into what lies below. Far from any player it floods with real water blocks, all remembered and
+    drained away afterwards.
 - **Firestorms.** Wildfires break out in hot, dry country (savanna, badlands and the like), now and
   then elsewhere that's warm, and where a storm's lightning strikes dry ground out of the rain.
   - A fire runs before the wind: fast downwind, slowly against it, and not at all across water,

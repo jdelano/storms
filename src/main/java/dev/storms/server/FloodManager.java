@@ -1,6 +1,7 @@
 package dev.storms.server;
 
 import dev.storms.StormsConfig;
+import dev.storms.registry.ModDamageTypes;
 import dev.storms.registry.ModTags;
 import dev.storms.sim.StormState;
 import dev.storms.sim.StormSurge;
@@ -239,7 +240,7 @@ public final class FloodManager {
      * over each, and lets them go once the waves have been and gone.
      */
     private void updateCoasts() {
-        if (tsunamis.isEmpty()) {
+        if (tsunamis.isEmpty() && hurricanes.isEmpty()) {
             coasts.clear();
             return;
         }
@@ -252,6 +253,9 @@ public final class FloodManager {
             for (Tsunami t : tsunamis) {
                 coming |= dev.storms.sim.CoastWater.coming(t, p.getX(), p.getZ());
             }
+            for (StormState s : hurricanes) {
+                coming |= dev.storms.sim.CoastWater.surgeNear(s, p.getX(), p.getZ());
+            }
             if (coming) {
                 coasts.put(p.getUUID(), dev.storms.sim.CoastWater.around(p.getX(), p.getZ(), seaLevel,
                     (x, z) -> dev.storms.world.Seabed.floor(level, x, z)));
@@ -259,9 +263,80 @@ public final class FloodManager {
         }
         coasts.keySet().removeIf(id -> level.getPlayerByUUID(id) == null);
         for (dev.storms.sim.CoastWater cw : coasts.values()) {
-            cw.tick(tsunamis);
+            cw.tick(tsunamis, hurricanes);
         }
         coasts.values().removeIf(dev.storms.sim.CoastWater::done);
+        carryInDrawnWater();
+    }
+
+    /**
+     * What's in the drawn water of a coast worked out moving (no water blocks there) is carried
+     * along by the current, floats up, and held under runs out of air; knocked off its feet by a
+     * fast, deep rush of water, once in a while.
+     */
+    private void carryInDrawnWater() {
+        if (coasts.isEmpty()) {
+            return;
+        }
+        java.util.Set<net.minecraft.world.entity.Entity> done = new java.util.HashSet<>();
+        int reach = StormsConfig.SERVER.floodRadius.get();
+        for (ServerPlayer p : level.players()) {
+            net.minecraft.world.phys.AABB box = new net.minecraft.world.phys.AABB(p.getX() - reach, p.getY() - 32.0, p.getZ() - reach,
+                p.getX() + reach, p.getY() + 32.0, p.getZ() + reach);
+            for (net.minecraft.world.entity.Entity e : level.getEntities((net.minecraft.world.entity.Entity) null, box, e -> !e.isSpectator())) {
+                if (!done.add(e) || e.isInWater()) {
+                    continue;
+                }
+                dev.storms.sim.CoastWater cw = coastAt(e.getX(), e.getZ());
+                if (cw == null) {
+                    continue;
+                }
+                carry(e, cw);
+            }
+        }
+    }
+
+    private void carry(net.minecraft.world.entity.Entity e, dev.storms.sim.CoastWater coast) {
+        ShallowWater w = coast.water;
+        double surface = w.surfaceAt(e.getX(), e.getZ());
+        if (Double.isNaN(surface) || surface <= e.getY() + 0.2) {
+            return;
+        }
+        if (e instanceof ServerPlayer sp && (sp.isCreative() || !EntityWindPhysics.windCatches(sp))) {
+            return;
+        }
+        int i = w.column(e.getX());
+        int j = w.row(e.getZ());
+        double depth = w.depth(i, j);
+        double[] vel = new double[2];
+        w.velocity(i, j, vel);
+        double speed = Math.hypot(vel[0], vel[1]);
+        double carry = speed > 0.7 ? 0.7 / speed : 1.0;
+        net.minecraft.world.phys.Vec3 m = e.getDeltaMovement();
+        double under = surface - e.getY();
+        // It floats up toward the surface, and the water drags it along with the current.
+        double up = Math.min(0.12, m.y + (under > e.getBbHeight() * 0.6 ? 0.1 : 0.05));
+        double mx = m.x * 0.9 + (vel[0] * carry - m.x * 0.9) * 0.45;
+        double mz = m.z * 0.9 + (vel[1] * carry - m.z * 0.9) * 0.45;
+        if (e instanceof net.minecraft.world.entity.LivingEntity living) {
+            if (speed > 0.22 && depth >= 1.0 && (level.getGameTime() + e.getId()) % 200 == 0) {
+                up += 0.25 + 0.03 * depth;
+                living.hurtServer(level, level.damageSources().source(ModDamageTypes.TSUNAMI), (float) Math.min(10.0, 0.5 * depth));
+            }
+            if (surface > living.getEyeY() && !living.canBreatheUnderwater()) {
+                int air = living.getAirSupply() - 5;
+                if (air <= -20) {
+                    air = 0;
+                    living.hurtServer(level, level.damageSources().drown(), 2.0F);
+                }
+                living.setAirSupply(air);
+            }
+        }
+        e.setDeltaMovement(mx, up, mz);
+        e.fallDistance = 0.0F;
+        if (e instanceof ServerPlayer) {
+            e.hurtMarked = true;
+        }
     }
 
     /** The stretch of coast where the water is worked out as it really moves at a point, if any. */
@@ -394,7 +469,7 @@ public final class FloodManager {
         int simulated = cw == null ? NONE : simulatedTop(cw, x, z);
         // Where the tsunami is worked out as water really moves, only a storm surge comes from
         // the simple model: the water's own run up the land does the rest.
-        double height = (cw == null ? rise(x, z) : surgeRise(x, z)) - LOSS * inlandDist - fade;
+        double height = cw == null ? rise(x, z) - LOSS * inlandDist - fade : 0.0;
         int simple = height < 1.0 ? NONE : seaLevel - 1 + (int) Math.floor(height);
         return Math.max(simulated, simple);
     }

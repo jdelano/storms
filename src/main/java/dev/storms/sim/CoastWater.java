@@ -26,10 +26,33 @@ public final class CoastWater {
 
     public final ShallowWater water;
     private List<Tsunami> tsunamis = List.of();
+    private List<StormState> hurricanes = List.of();
     private final double[] dir = new double[2];
+    /** Which way the open sea lies across this stretch of coast (from its middle toward its open water), or zeros. */
+    private final double seaX;
+    private final double seaZ;
 
     private CoastWater(ShallowWater water) {
         this.water = water;
+        double sx = 0.0;
+        double sz = 0.0;
+        double half = SIZE * 0.5;
+        for (int j = 0; j < SIZE; j++) {
+            for (int i = 0; i < SIZE; i++) {
+                if (water.depth(i, j) >= 3.0) {
+                    sx += i + 0.5 - half;
+                    sz += j + 0.5 - half;
+                }
+            }
+        }
+        double l = Math.hypot(sx, sz);
+        this.seaX = l < SIZE ? 0.0 : sx / l;
+        this.seaZ = l < SIZE ? 0.0 : sz / l;
+    }
+
+    /** Whether a hurricane's storm surge may reach a coast grid round (px, pz). */
+    public static boolean surgeNear(StormState s, double px, double pz) {
+        return s.isHurricane() && Math.hypot(px - s.x, pz - s.z) < s.radius * 1.1 + SPAN * 0.6;
     }
 
     /** Where the corner goes for a player at {@code p} (x or z). */
@@ -64,8 +87,15 @@ public final class CoastWater {
         return since > -LEAD_SECONDS && since < t.trainSeconds() + 30.0;
     }
 
-    /** Whether the tsunamis have all been and gone over this stretch of coast. */
+    /** Whether the tsunamis have all been and gone over this stretch of coast, and no hurricane's surge is near. */
     public boolean done() {
+        double mx = water.originX + SPAN * 0.5;
+        double mz = water.originZ + SPAN * 0.5;
+        for (StormState s : hurricanes) {
+            if (surgeNear(s, mx, mz)) {
+                return false;
+            }
+        }
         double cx = water.originX + SPAN * 0.5;
         double cz = water.originZ + SPAN * 0.5;
         for (Tsunami t : tsunamis) {
@@ -79,7 +109,16 @@ public final class CoastWater {
 
     /** Runs the water on a tick, with the waves of these tsunamis arriving from far out. */
     public void tick(List<Tsunami> now) {
+        tick(now, List.of());
+    }
+
+    /**
+     * Runs the water on a tick, with the waves of these tsunamis arriving from far out and the sea
+     * piled up by these hurricanes' storm surge.
+     */
+    public void tick(List<Tsunami> now, List<StormState> storms) {
         tsunamis = now;
+        hurricanes = storms;
         water.tick(forcing);
     }
 
@@ -97,13 +136,18 @@ public final class CoastWater {
             for (Tsunami t : tsunamis) {
                 sum += t.farField(x, z);
             }
-            return sum;
+            double surge = 0.0;
+            for (StormState s : hurricanes) {
+                surge = Math.max(surge, StormSurge.at(s, x, z, seaX, seaZ));
+            }
+            return sum + surge;
         }
 
         @Override
         public void direction(double x, double z, double[] out) {
-            double best = -1.0;
-            out[0] = 1.0;
+            // A surge rises slowly: no current is pushed in with it, only with a tsunami's waves.
+            double best = 0.05;
+            out[0] = 0.0;
             out[1] = 0.0;
             for (Tsunami t : tsunamis) {
                 double h = Math.abs(t.farField(x, z));

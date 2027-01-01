@@ -2411,6 +2411,19 @@ public final class AutoTest {
                     dev.storms.server.FloodManager.get(level).floodedBlocks(),
                     String.format("%.1f", dev.storms.server.FloodManager.get(level).riseAt(coast.getX(), coast.getZ())),
                     waterAbove(level, coast, 64), waterBefore, tickMs(level));
+                coastReport(level, "surge");
+                dev.storms.sim.CoastWater cw = dev.storms.server.FloodManager.get(level).coastAt(coast.getX() + 0.5, coast.getZ() + 0.5);
+                if (cw != null) {
+                    double sx = Math.cos(coastSeaward);
+                    double sz = Math.sin(coastSeaward);
+                    StringBuilder b = new StringBuilder();
+                    for (int k = -24; k <= 40; k += 8) {
+                        double x = coast.getX() + 0.5 - sx * k;
+                        double z = coast.getZ() + 0.5 - sz * k;
+                        b.append(String.format(" inland %d: surface %.1f depth %.1f;", k, cw.water.surfaceAt(x, z), cw.water.depthAt(x, z)));
+                    }
+                    LOG.info("[autotest] surge simulated:{}", b);
+                }
             }
         }), m -> {
             BlockPos c = coast;

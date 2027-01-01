@@ -69,7 +69,8 @@ Transparency too.
   to 5, 1400 to 1900 blocks across, with a calm, clear eye, a towering eyewall with the worst wind
   and rain, and rain bands spiralling in. Their wind whips the sea into heaving waves, whitecaps
   and streaks of foam. Over land they weaken and break up. Their **storm surge** piles the sea up
-  over low-lying coasts.
+  over low-lying coasts, pouring in over the low ground as drawn muddy water that carries you
+  along, cracks walls and breaks through thin floors, then drains back out.
 - **A prevailing wind** that changes every day. Supercells, rain storms and blizzards drift with
   it, most often from the south-west or the west, now and then from anywhere. `/storms wind` tells
   you which way storms are moving today.

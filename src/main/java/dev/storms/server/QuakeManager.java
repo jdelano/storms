@@ -880,6 +880,16 @@ public final class QuakeManager {
      * moves: in with the surge, round the houses, back out with the backwash; knocked off its feet
      * by a fast, deep rush of water, once a wave.
      */
+    /** Whether something stands in the drawn water of a tsunami worked out moving (no blocks there). */
+    private static boolean inDrawnWater(FloodManager floods, Entity e) {
+        dev.storms.sim.CoastWater cw = floods.coastAt(e.getX(), e.getZ());
+        if (cw == null) {
+            return false;
+        }
+        double surface = cw.water.surfaceAt(e.getX(), e.getZ());
+        return !Double.isNaN(surface) && surface > e.getY() + 0.2;
+    }
+
     private void sweepWithCurrent(Entity e, dev.storms.sim.CoastWater coast, Tsunami t) {
         ShallowWater w = coast.water;
         int i = w.column(e.getX());
@@ -887,6 +897,23 @@ public final class QuakeManager {
         double depth = w.depth(i, j);
         if (depth < 0.4) {
             return;
+        }
+        double surface = w.surfaceAt(e.getX(), e.getZ());
+        if (!e.isInWater() && !Double.isNaN(surface) && surface > e.getY()) {
+            // In the drawn water: it floats up toward the surface, and held under it runs out of air.
+            Vec3 m = e.getDeltaMovement();
+            double under = surface - e.getY();
+            e.setDeltaMovement(m.x * 0.9, Math.min(0.12, m.y + (under > e.getBbHeight() * 0.6 ? 0.1 : 0.05)), m.z * 0.9);
+            e.fallDistance = 0.0F;
+            if (e instanceof LivingEntity living && surface > living.getEyeY() && !(e instanceof ServerPlayer sp && sp.isCreative())
+                && !living.canBreatheUnderwater()) {
+                int air = living.getAirSupply() - 5;
+                if (air <= -20) {
+                    air = 0;
+                    living.hurtServer(level, level.damageSources().drown(), 2.0F);
+                }
+                living.setAirSupply(air);
+            }
         }
         double[] vel = new double[2];
         w.velocity(i, j, vel);
@@ -923,7 +950,8 @@ public final class QuakeManager {
             }
             AABB box = new AABB(player.getX() - radius, player.getY() - 32.0, player.getZ() - radius,
                 player.getX() + radius, player.getY() + 32.0, player.getZ() + radius);
-            for (Entity e : level.getEntities((Entity) null, box, e -> !e.isSpectator() && e.isInWater())) {
+            FloodManager floods = FloodManager.get(level);
+            for (Entity e : level.getEntities((Entity) null, box, e -> !e.isSpectator() && (e.isInWater() || inDrawnWater(floods, e)))) {
                 if (!done.add(e) || e instanceof ServerPlayer sp && (sp.isCreative() || !EntityWindPhysics.windCatches(sp))) {
                     continue;
                 }

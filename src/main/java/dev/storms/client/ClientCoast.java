@@ -71,6 +71,16 @@ public final class ClientCoast {
         }
     }
 
+    /** How far under the drawn water of a tsunami a point is, blocks, or 0 if it's not. */
+    public static double underWater(double x, double y, double z) {
+        CoastWater c = coast;
+        if (c == null || !c.water.contains(x, z)) {
+            return 0.0;
+        }
+        double s = c.water.surfaceAt(x, z);
+        return Double.isNaN(s) || s <= y ? 0.0 : s - y;
+    }
+
     public static void clear() {
         coast = null;
     }

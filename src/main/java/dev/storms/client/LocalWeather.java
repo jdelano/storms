@@ -432,6 +432,14 @@ public final class LocalWeather {
         float skyEnd = fog.skyEnd;
         float cloudEnd = fog.cloudEnd;
         closeInFog(event);
+        if (underDrawnWater()) {
+            // Under a tsunami's muddy water: you can hardly see your hand.
+            event.setNearPlaneDistance(0.0F);
+            event.setFarPlaneDistance(6.0F);
+            fog.skyEnd = 6.0F;
+            fog.cloudEnd = 6.0F;
+            return;
+        }
         // Storm sight clears the view back toward what it was without the storm.
         float sight = (float) stormSight();
         if (sight > 0.0F) {
@@ -440,6 +448,12 @@ public final class LocalWeather {
             fog.skyEnd = Noise.lerpF(fog.skyEnd, skyEnd, sight);
             fog.cloudEnd = Noise.lerpF(fog.cloudEnd, cloudEnd, sight);
         }
+    }
+
+    /** Whether the camera is under a tsunami's drawn water. */
+    private static boolean underDrawnWater() {
+        net.minecraft.world.phys.Vec3 cam = Minecraft.getInstance().gameRenderer.getMainCamera().position();
+        return ClientCoast.underWater(cam.x, cam.y, cam.z) > 0.05;
     }
 
     /** The local player's storm sight, 0..1. */
@@ -537,6 +551,12 @@ public final class LocalWeather {
         float green = event.getGreen();
         float blue = event.getBlue();
         tintFog(event);
+        if (underDrawnWater()) {
+            event.setRed(0.2F);
+            event.setGreen(0.17F);
+            event.setBlue(0.11F);
+            return;
+        }
         float sight = (float) stormSight();
         if (sight > 0.0F) {
             event.setRed(Noise.lerpF(event.getRed(), red, sight));

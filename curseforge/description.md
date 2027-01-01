@@ -90,7 +90,9 @@ Transparency too.
   growing in the shallows, breaking into churning white water and running up the land, up to
   twenty blocks or more for a magnitude 9, pouring round houses and draining back out to sea. The
   water is drawn as real water: a rolling surface reflecting the sky, laced with foam streaming
-  along the current, a brown torrent of mud over the land.
+  along the current, a brown torrent of mud over the land. It's drawn, not built of blocks, so
+  it never looks blocky and hardly lags, yet it sweeps you along, drowns you if you're held
+  under, and pours real water into caves through floors it breaks.
 - **Flood water knocks things down** with its weight and the push of its current: a fast,
   breaking rush hits far harder than still water. Plants and glass go first, then planks, logs,
   fences and doors, brick, stone and iron only in deep, fast water, and single obsidian only

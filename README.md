@@ -105,7 +105,11 @@ swirling dust cloud.
     through doorways, under trees and round houses, fills the hollows, and drains back out to sea.
   - It's drawn as real water: a rolling surface that reflects the sky, deep blue-green over the
     sea, greener in the shallows and a brown torrent of mud over the land, laced with foam that
-    streams along with the current.
+    streams along with the current. Over the land and the shallows it's drawn only, not built of
+    water blocks, so it never looks blocky and costs little: it still sweeps you along, knocks
+    things down and breaks through floors, and you float up in it, run out of air if you're held
+    under, and can hardly see under its muddy water. The sea's drawback is real, and water that
+    pours through a broken floor into a cave is real water.
   - It hits everything in its way with the weight of the water over it and the push of its
     current: the faster the water runs, the harder it strikes (its speed counts as so much more
     depth, as the pressure of water brought up short against a wall), so a fast, breaking rush

@@ -543,6 +543,20 @@ public final class FloodManager {
             strike(x, z, top, floor, pos, head);
             struck.put(c, force);
         }
+        dev.storms.sim.CoastWater drawn = coastAt(x + 0.5, z + 0.5);
+        if (drawn != null) {
+            // Where the tsunami is worked out moving, its water over the land and the shallows is
+            // drawn, not built of blocks: no blocky water, and far less work. It still strikes
+            // what stands in it (above), and the flood still spreads on from here.
+            boolean wetHere = sea || drawn.water.depth(drawn.water.column(x + 0.5), drawn.water.row(z + 0.5)) > 0.35;
+            if (wetHere) {
+                enqueue(column(x + 1, z), d + 1);
+                enqueue(column(x - 1, z), d + 1);
+                enqueue(column(x, z + 1), d + 1);
+                enqueue(column(x, z - 1), d + 1);
+            }
+            return true;
+        }
         for (int y = top; y >= floor; y--) {
             pos.set(x, y, z);
             long key = pos.asLong();
@@ -620,6 +634,29 @@ public final class FloodManager {
      * The water pushes on what stands in the column, now that it is deeper there than when it last
      * did (see {@link FloodDamage}): a tsunami at full force, a storm surge less hard.
      */
+    /**
+     * Water pours through a floor that gave way into the space under it, as real water that runs on
+     * through the cave (remembered, and drained with the rest of the flood).
+     */
+    private void pour(long[] through) {
+        BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
+        for (long key : through) {
+            p.set(key);
+            for (int k = 0; k < 5; k++) {
+                BlockState state = level.getBlockState(p);
+                if (!state.isAir() && !state.is(Blocks.WATER)) {
+                    break;
+                }
+                if (state.isAir()) {
+                    level.setBlock(p, Blocks.WATER.defaultBlockState(), Block.UPDATE_ALL);
+                    data.placed.add(p.asLong());
+                    changed = true;
+                }
+                p.move(0, -1, 0);
+            }
+        }
+    }
+
     /** What's knocked down no longer holds the water back: the simulation's ground there is looked at again. */
     private void opened(int x, int z) {
         dev.storms.sim.CoastWater cw = coastAt(x + 0.5, z + 0.5);
@@ -780,6 +817,7 @@ public final class FloodManager {
         int broken = through.length > 0 ? damage.breakFloor(through) : 0;
         if (broken > 0) {
             opened(x, z);
+            pour(through);
             budget -= broken;
             changed = true;
         }

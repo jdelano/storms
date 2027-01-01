@@ -45,6 +45,10 @@ public final class StormMeshes {
     private static final LeakMesh LEAKS = new LeakMesh();
 
     /** How many jets of water through cracked walls were drawn in the last frame. */
+    public static int coastSprays() {
+        return COAST.sprays();
+    }
+
     public static int leakQuads() {
         return LEAKS.quads();
     }
@@ -206,6 +210,9 @@ public final class StormMeshes {
         HAZARD.build(FIRES, mc.level, cam.x, cam.y, cam.z, partial);
         if (!dev.storms.client.ClientLeaks.leaks().isEmpty()) {
             LEAKS.build(FIRES, mc.level, time, cam.x, cam.y, cam.z);
+        }
+        if (coast != null) {
+            COAST.spray(FIRES, time, cam.x, cam.y, cam.z);
         }
         lastHazardQuads = FIRES.quads() - before;
         lastFireQuads = FIRES.quads();

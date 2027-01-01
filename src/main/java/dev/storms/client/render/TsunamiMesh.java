@@ -117,6 +117,7 @@ final class TsunamiMesh {
         s.front = front;
         s.bearing = Math.atan2(camZ - t.z, camX - t.x);
         double toCamera = Math.hypot(camX - t.x, camZ - t.z);
+        double drawn = (net.minecraft.client.Minecraft.getInstance().options.getEffectiveRenderDistance() - 1) * 16.0;
         s.arc = Math.min(Math.PI, VIEW / front);
         int n = (int) Noise.clamp(2.0 * s.arc * front / SPACING, 2, MAX_SAMPLES);
         s.n = n;
@@ -130,7 +131,9 @@ final class TsunamiMesh {
             // Only the wave still on its way in, out over the open sea: what reaches the coast
             // round the player is the simulated water, and a band running on over the land would
             // run through hills and trees as if they weren't there.
-            if (!Double.isNaN(bottom) && bottom > sea - 3 || front > toCamera - 24.0) {
+            // And only where the world is drawn: beyond it, it would hang against the sky.
+            double far = Math.hypot(t.x + cos * front - camX, t.z + sin * front - camZ);
+            if (!Double.isNaN(bottom) && bottom > sea - 3 || front > toCamera - 24.0 || Double.isNaN(bottom) || far > drawn) {
                 s.height[k] = 0.0;
                 s.base[k] = sea;
                 continue;

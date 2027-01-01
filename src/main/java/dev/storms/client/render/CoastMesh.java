@@ -25,9 +25,162 @@ final class CoastMesh {
         return quads;
     }
 
+    /**
+     * Columns over the drawn-back shallows, in columns from the deep sea (whose water blocks stay
+     * at the sea's level): 0 for the deep sea itself, up to {@link #RAMP}.
+     */
+    private byte[] toDeep = new byte[0];
+    private float[] cornerNormal = new float[0];
+    private CoastWater toDeepOf;
+    private long toDeepAt;
+    private static final int RAMP = 3;
+
+    /** Works out {@link #toDeep} for this water, now and then (the ground under it seldom changes). */
+    private void measureToDeep(CoastWater coast, long now) {
+        ShallowWater w = coast.water;
+        int n = w.nx * w.nz;
+        if (toDeepOf == coast && toDeep.length == n && now - toDeepAt < 100 && now >= toDeepAt) {
+            return;
+        }
+        toDeepOf = coast;
+        toDeepAt = now;
+        if (toDeep.length != n) {
+            toDeep = new byte[n];
+        }
+        java.util.ArrayDeque<Integer> queue = new java.util.ArrayDeque<>();
+        for (int c = 0; c < n; c++) {
+            boolean deep = w.bed(c % w.nx, c / w.nx) <= w.sea - 7.0;
+            toDeep[c] = (byte) (deep ? 0 : RAMP);
+            if (deep) {
+                queue.add(c);
+            }
+        }
+        while (!queue.isEmpty()) {
+            int c = queue.poll();
+            int k = toDeep[c] + 1;
+            if (k >= RAMP) {
+                continue;
+            }
+            int i = c % w.nx;
+            int[] next = {i > 0 ? c - 1 : -1, i < w.nx - 1 ? c + 1 : -1, c - w.nx, c + w.nx};
+            for (int m : next) {
+                if (m >= 0 && m < n && toDeep[m] > k && w.bed(m % w.nx, m / w.nx) < w.sea) {
+                    toDeep[m] = (byte) k;
+                    queue.add(m);
+                }
+            }
+        }
+    }
+
+    /** The fewest columns to the deep sea of the columns meeting at a corner. */
+    private int toDeepAt(int ci, int cj, int nx, int nz) {
+        int best = RAMP;
+        for (int dj = -1; dj <= 0; dj++) {
+            for (int di = -1; di <= 0; di++) {
+                int i = ci + di;
+                int j = cj + dj;
+                if (i >= 0 && j >= 0 && i < nx && j < nz) {
+                    best = Math.min(best, toDeep[j * nx + i]);
+                }
+            }
+        }
+        return best;
+    }
+
+    /**
+     * Over the drawn-back shallows near the deep sea, the surface ramps back up to the sea's level
+     * at the deep water's edge: the deep sea's water blocks stay up at its level, and the ramp
+     * hides the cliff of water blocks along their edge, as the sea's real surface would slope.
+     */
+    private double ramp(double h, int ci, int cj, int nx, int nz, double sea) {
+        int k = toDeepAt(ci, cj, nx, nz);
+        if (k >= RAMP || h >= sea - 0.12) {
+            return h;
+        }
+        double top = sea - 0.12;
+        return top + (h - top) * (k / (double) RAMP);
+    }
+
+    /** The water last drawn, for the spray thrown off it. */
+    private CoastWater lastCoast;
+    private float lastPartial;
+    private int sprays;
+
+    int sprays() {
+        return sprays;
+    }
+
+    /**
+     * Spray torn off the water where it breaks: along a steep, fast front and where it slams
+     * into what stands in its way, a mist of white water boiling up off the surface and falling
+     * back, each puff worked out from the time so it drifts smoothly. Drawn with the fires'
+     * soft sprites (as the water spraying through a wall is).
+     */
+    void spray(MeshBuffer out, double seconds, double camX, double camY, double camZ) {
+        sprays = 0;
+        CoastWater coast = lastCoast;
+        if (coast == null || foamAt.length != coast.water.nx * coast.water.nz) {
+            return;
+        }
+        ShallowWater w = coast.water;
+        int nx = w.nx;
+        double[] vel = new double[2];
+        int reach = 48;
+        int ci = w.column(camX);
+        int cj = w.row(camZ);
+        for (int j = Math.max(1, cj - reach); j < Math.min(w.nz - 1, cj + reach); j++) {
+            for (int i = Math.max(1, ci - reach); i < Math.min(nx - 1, ci + reach); i++) {
+                float f = foamAt[j * nx + i];
+                float d = w.depth(i, j, lastPartial);
+                if (f < 0.55F || d < 0.5F) {
+                    continue;
+                }
+                w.velocity(i, j, vel);
+                double speed = Math.hypot(vel[0], vel[1]);
+                if (speed < 0.15) {
+                    continue;
+                }
+                double s = w.bed(i, j) + d;
+                long h = ((long) (w.originX + i * ShallowWater.CELL) * 73428767L) ^ ((long) (w.originZ + j * ShallowWater.CELL) * 912931L);
+                int puffs = f > 0.8F ? 2 : 1;
+                for (int k = 0; k < puffs; k++) {
+                    double life = 1.1 + 0.6 * unit(h, k, 1);
+                    double phase = seconds / life + unit(h, k, 2);
+                    double u = phase - Math.floor(phase);
+                    long cycle = (long) Math.floor(phase);
+                    double jx = unit(h ^ cycle, k, 3) * ShallowWater.CELL;
+                    double jz = unit(h ^ cycle, k, 4) * ShallowWater.CELL;
+                    // Thrown up and forward with the water, then falling back into it.
+                    double up = (0.6 + 1.6 * f) * Math.sin(Math.PI * Math.min(1.0, u * 1.2));
+                    double ahead = u * 20.0 * speed * life * 0.25;
+                    double x = w.originX + i * ShallowWater.CELL + jx + vel[0] / Math.max(speed, 1e-6) * ahead;
+                    double z = w.originZ + j * ShallowWater.CELL + jz + vel[1] / Math.max(speed, 1e-6) * ahead;
+                    double size = (1.0 + 2.2 * f) * (0.6 + 0.8 * u) * Math.min(1.5, 0.5 + d * 0.3);
+                    float a = (float) (f * (1.0 - u) * Math.min(1.0, u * 6.0) * 0.75);
+                    FireMesh.sprite(out, x, s + 0.2 + up, z, size, 1.0F, 0.0F, 1.0F, a, LeakMesh.SPRAY, (float) (unit(h, k, 5) * 9.0),
+                        camX, camY, camZ);
+                    sprays++;
+                    if (sprays >= 1200) {
+                        return;
+                    }
+                }
+            }
+        }
+    }
+
+    private static double unit(long h, int k, int salt) {
+        long x = h * 6364136223846793005L + k * 1442695040888963407L + salt * 0x9E3779B97F4A7C15L;
+        x ^= x >>> 31;
+        x *= 0xBF58476D1CE4E5B9L;
+        x ^= x >>> 29;
+        return ((x >>> 11) & 0xFFFFF) / (double) 0x100000;
+    }
+
     void build(MeshBuffer out, net.minecraft.client.multiplayer.ClientLevel level, CoastWater coast, float partial, double camX, double camY,
                double camZ) {
         ShallowWater w = coast.water;
+        lastCoast = coast;
+        lastPartial = partial;
         int nx = w.nx;
         int nz = w.nz;
         double sea = w.sea;
@@ -54,6 +207,32 @@ final class CoastMesh {
                     }
                 }
                 corner[j * (nx + 1) + i] = n == 0 ? Float.NaN : (float) (sum / n);
+            }
+        }
+        // A normal at each corner, from the slope of the surface round it, so the light runs
+        // smoothly over the water instead of lighting each column as a flat facet.
+        int cw0 = nx + 1;
+        if (cornerNormal.length != cw0 * (nz + 1) * 3) {
+            cornerNormal = new float[cw0 * (nz + 1) * 3];
+        }
+        for (int j = 0; j <= nz; j++) {
+            for (int i = 0; i <= nx; i++) {
+                float c = corner[j * cw0 + i];
+                double gx = 0.0;
+                double gz = 0.0;
+                if (!Float.isNaN(c)) {
+                    float l = corner[j * cw0 + Math.max(0, i - 1)];
+                    float r = corner[j * cw0 + Math.min(nx, i + 1)];
+                    float d = corner[Math.max(0, j - 1) * cw0 + i];
+                    float u = corner[Math.min(nz, j + 1) * cw0 + i];
+                    gx = ((Float.isNaN(r) ? c : r) - (Float.isNaN(l) ? c : l)) / (2.0 * ShallowWater.CELL);
+                    gz = ((Float.isNaN(u) ? c : u) - (Float.isNaN(d) ? c : d)) / (2.0 * ShallowWater.CELL);
+                }
+                double nl = Math.sqrt(gx * gx + 1.0 + gz * gz);
+                int k = (j * cw0 + i) * 3;
+                cornerNormal[k] = (float) (-gx / nl);
+                cornerNormal[k + 1] = (float) (1.0 / nl);
+                cornerNormal[k + 2] = (float) (-gz / nl);
             }
         }
         double[] vel = new double[2];
@@ -88,10 +267,18 @@ final class CoastMesh {
         int edge = ShallowWater.SPONGE / 2;
         double ox = Math.floor(w.originX / 512.0) * 512.0;
         double oz = Math.floor(w.originZ / 512.0) * 512.0;
+        measureToDeep(coast, level.getGameTime());
+        // Only where the world is drawn: beyond it, over no sea, the water would hang against the sky.
+        double drawn = (net.minecraft.client.Minecraft.getInstance().options.getEffectiveRenderDistance() - 1) * 16.0;
         for (int j = edge; j < nz - edge; j++) {
             for (int i = edge; i < nx - edge; i++) {
                 float d = w.depth(i, j, partial);
                 if (d <= ShallowWater.DRY) {
+                    continue;
+                }
+                double cx = w.originX + (i + 0.5) * ShallowWater.CELL - camX;
+                double cz = w.originZ + (j + 0.5) * ShallowWater.CELL - camZ;
+                if (Math.max(Math.abs(cx), Math.abs(cz)) > drawn) {
                     continue;
                 }
                 double bed = w.bed(i, j);
@@ -119,6 +306,13 @@ final class CoastMesh {
                 double h10 = height(i + 1, j, nx, s, sea);
                 double h11 = height(i + 1, j + 1, nx, s, sea);
                 double h01 = height(i, j + 1, nx, s, sea);
+                boolean drawnBack = !land && s < sea - 0.05;
+                if (drawnBack) {
+                    h00 = ramp(h00, i, j, nx, nz, sea);
+                    h10 = ramp(h10, i + 1, j, nx, nz, sea);
+                    h11 = ramp(h11, i + 1, j + 1, nx, nz, sea);
+                    h01 = ramp(h01, i, j + 1, nx, nz, sea);
+                }
                 // The normal from the surface's slope across the column.
                 double gx = ((h10 + h11) - (h00 + h01)) * 0.5 / ShallowWater.CELL;
                 double gz = ((h01 + h11) - (h00 + h10)) * 0.5 / ShallowWater.CELL;
@@ -133,6 +327,13 @@ final class CoastMesh {
                 float a01 = shown(h01, sea, land, seen);
                 float a11 = shown(h11, sea, land, seen);
                 float a10 = shown(h10, sea, land, seen);
+                if (drawnBack) {
+                    // Standing in for the sea taken away here: drawn solid, even up at its level.
+                    a00 = Math.max(a00, 0.9F);
+                    a01 = Math.max(a01, 0.9F);
+                    a11 = Math.max(a11, 0.9F);
+                    a10 = Math.max(a10, 0.9F);
+                }
                 int cw = nx + 1;
                 float f00 = foamCorner[j * cw + i];
                 float f01 = foamCorner[(j + 1) * cw + i];
@@ -148,7 +349,7 @@ final class CoastMesh {
                         double v0 = (double) sj / split;
                         double v1 = (double) (sj + 1) / split;
                         quad(out, x0, z0, ox, oz, camX, camY, camZ, u0, u1, v0, v1, h00, h10, h11, h01, f00, f10, f11, f01, a00, a10, a11, a01,
-                            mud, fast, nxv, nyv, nzv, angle);
+                            mud, fast, cornerNormal, (j * cw + i) * 3, cw * 3, angle);
                     }
                 }
                 quads++;
@@ -242,8 +443,8 @@ final class CoastMesh {
     /** One piece of a column's surface, from u0..u1 across and v0..v1 along it, everything bilinear between its corners. */
     private static void quad(MeshBuffer out, double x0, double z0, double ox, double oz, double camX, double camY, double camZ, double u0,
                              double u1, double v0, double v1, double h00, double h10, double h11, double h01, float f00, float f10, float f11,
-                             float f01, float a00, float a10, float a11, float a01, float mud, float fast, float nxv, float nyv, float nzv,
-                             float angle) {
+                             float f01, float a00, float a10, float a11, float a01, float mud, float fast, float[] normals, int n00,
+                             int row, float angle) {
         double[][] uv = {{u0, v0}, {u0, v1}, {u1, v1}, {u1, v0}};
         for (double[] c : uv) {
             double u = c[0];
@@ -253,7 +454,13 @@ final class CoastMesh {
             float a = (float) bl(a00, a10, a11, a01, u, v);
             double x = x0 + u * ShallowWater.CELL;
             double z = z0 + v * ShallowWater.CELL;
-            out.vertex(x - camX, h - camY, z - camZ, x - ox, z - oz, f, mud, fast, a, nxv, nyv, nzv, 0, angle);
+            // The normal, bilinear between the corners' and made unit again.
+            double nxv = bl(normals[n00], normals[n00 + 3], normals[n00 + row + 3], normals[n00 + row], u, v);
+            double nyv = bl(normals[n00 + 1], normals[n00 + 4], normals[n00 + row + 4], normals[n00 + row + 1], u, v);
+            double nzv = bl(normals[n00 + 2], normals[n00 + 5], normals[n00 + row + 5], normals[n00 + row + 2], u, v);
+            double nl = Math.max(1e-6, Math.sqrt(nxv * nxv + nyv * nyv + nzv * nzv));
+            out.vertex(x - camX, h - camY, z - camZ, x - ox, z - oz, f, mud, fast, a, (float) (nxv / nl), (float) (nyv / nl), (float) (nzv / nl), 0,
+                angle);
         }
     }
 

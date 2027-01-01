@@ -17,11 +17,12 @@ flat in int part;
 
 out vec4 fragColor;
 
-// A tsunami's water. Over the sea it's deep blue-green, greener and cloudier in the shallows where
-// it's stirred up the bottom; over the land it's a brown torrent thick with mud and debris. It
-// reflects the sky, more so at a glancing angle. Foam streams along with the current in streaks
-// and patches, and where the front is steep and breaking, or the water runs fast and shallow, it's
-// churning white water. The surface is roughened by small waves running with the flow.
+// A tsunami's water. It's sea churned up from the bottom: blue-green and cloudy with sand over the
+// sea, greener in the shallows, a brown torrent thick with mud over the land, about as bright as
+// the sea round it. Its slopes catch the light, so the swell of a wave and the face of its front
+// show. It reflects the sky, more so at a glancing angle. Where the front is steep and breaking,
+// or the water runs fast and shallow, it's thick churning white water, boiling and streaming
+// with the flow; behind it, patches of foam drift along with the current.
 void main() {
     float t = GameTime * 1200.0;
     float foam = vertexColor.r;
@@ -41,39 +42,47 @@ void main() {
     float h0 = storms_fbm(vec3(q.x * 0.45 - run * 0.5, q.y * 0.6, t * 0.4), 4);
     float hx = storms_fbm(vec3((q.x + e) * 0.45 - run * 0.5, q.y * 0.6, t * 0.4), 4);
     float hz = storms_fbm(vec3(q.x * 0.45 - run * 0.5, (q.y + e) * 0.6, t * 0.4), 4);
-    float rough = 0.6 + 1.4 * min(1.0, speed * 2.0 + foam);
+    float rough = 0.5 + 1.2 * min(1.0, speed * 2.0 + foam);
     vec3 n = normalize(normal + vec3((h0 - hx) * dir.x - (h0 - hz) * dir.y, 0.0, (h0 - hx) * dir.y + (h0 - hz) * dir.x) * rough);
     vec3 toEye = normalize(-viewPos);
     float facing = clamp(dot(n, toEye), 0.0, 1.0);
-    float fresnel = 0.03 + 0.97 * pow(1.0 - facing, 5.0);
+    float fresnel = 0.04 + 0.6 * pow(1.0 - facing, 5.0);
+    // The big slopes (the swell, the face of the front) lit by the sky above and a little to one side.
+    vec3 sun = normalize(vec3(0.35, 0.85, 0.4));
+    float lit = 0.78 + 0.35 * max(0.0, dot(normalize(normal), sun)) - 0.2 * (1.0 - normalize(normal).y);
 
-    vec3 deepCol = vec3(0.09, 0.2, 0.33);
-    vec3 shelfCol = vec3(0.13, 0.32, 0.36);
+    // Churned-up sea: the faster it runs, the more sand and bubbles cloud it.
+    float cloud = clamp(speed * 1.5, 0.0, 1.0);
+    // About as bright as the sea the blocks show round it, a little greener and cloudier.
+    vec3 deepCol = mix(vec3(0.19, 0.33, 0.58), vec3(0.27, 0.4, 0.5), cloud);
+    vec3 shelfCol = mix(vec3(0.22, 0.44, 0.55), vec3(0.34, 0.46, 0.46), cloud);
     // Muddy water swirls, darker and lighter as the silt boils up in it.
     float swirl = storms_fbm(vec3(p * 0.12 + dir * run * 0.08, t * 0.12), 4);
-    vec3 mudCol = vec3(0.27, 0.22, 0.15) * (0.7 + 0.35 * h0 + 0.35 * swirl);
+    vec3 mudCol = vec3(0.33, 0.27, 0.19) * (0.75 + 0.3 * h0 + 0.3 * swirl);
     vec3 body = mix(shelfCol, deepCol, smoothstep(0.0, 1.0, deep));
-    body = mix(body, mudCol, mud);
-    vec3 sky = mix(FogColor.rgb, vec3(0.55, 0.62, 0.7), 0.3);
+    body = mix(body, mudCol, mud) * lit;
+    vec3 sky = mix(FogColor.rgb, vec3(0.6, 0.68, 0.76), 0.35);
     vec3 col = mix(body, sky, fresnel * (1.0 - 0.5 * mud)) * light;
     // A glint off the waves where they face up into the light.
-    col += vec3(0.9, 0.9, 0.85) * pow(max(0.0, n.y), 40.0) * 0.08 * light;
+    col += vec3(0.9, 0.9, 0.85) * pow(max(0.0, dot(reflect(-toEye, n), sun)), 60.0) * 0.25 * light * (1.0 - mud);
 
-    // Foam: soft streaks and patches drawn out along the current, thickest where the water has
-    // broken; and where it breaks, dense churning white water.
-    float lines = smoothstep(0.52, 0.78, storms_fbm(vec3(q.x * 0.07 - run * 0.3, q.y * 0.55, 11.0), 4))
-        * smoothstep(0.35, 0.65, storms_fbm(vec3(q.x * 0.25 - run * 0.5, q.y * 0.35, 17.0), 3));
-    // White water is froth: fine bubbles in churning clumps, never a solid sheet.
-    float churn = storms_fbm(vec3(p * 0.5 + dir * run * 0.3, t * 1.1), 4);
-    float froth = storms_fbm(vec3(p * 2.2 + dir * run * 0.6, t * 2.3), 3);
-    float cover = clamp(foam, 0.0, 1.0) * 0.85;
-    float white = smoothstep(1.05 - cover, 1.25 - cover, 0.4 * churn + 0.35 * froth + 0.4 * lines + 0.15 * h0) * (0.75 + 0.25 * froth);
-    float lace = lines * smoothstep(0.03, 0.3, speed + 0.4 * cover) * (1.0 - white) * smoothstep(0.35, 0.6, churn) * (1.0 - 0.8 * mud);
-    vec3 foamCol = vec3(0.9, 0.92, 0.93) * (0.82 + 0.25 * churn) * light;
+    // White water: boiling froth in clumps that stream with the flow, solid where the water breaks,
+    // breaking up into patches and drifting foam behind.
+    float churn = storms_fbm(vec3(p * 0.35 + dir * run * 0.25, t * 0.9), 4);
+    float boil = storms_fbm(vec3(p * 1.3 + dir * run * 0.5, t * 2.0), 3);
+    float cover = clamp(foam, 0.0, 1.0);
+    // Never a solid sheet: even where it breaks hardest the churning water shows through.
+    float white = smoothstep(1.1 - 0.75 * cover, 1.3 - 0.75 * cover, 0.6 * churn + 0.4 * boil + 0.2 * cover) * (0.8 + 0.2 * boil);
+    // Drifting foam: broad, soft patches carried along the current, fading as it slows.
+    float drift = smoothstep(0.58, 0.8, storms_fbm(vec3(q.x * 0.05 - run * 0.2, q.y * 0.09, 11.0), 4))
+        * smoothstep(0.05, 0.35, speed) * (1.0 - 0.7 * mud);
+    // Over the land the froth is stained with the mud it's churning.
+    vec3 froth = mix(vec3(0.92, 0.94, 0.95), vec3(0.74, 0.68, 0.58), mud * 0.6);
+    vec3 foamCol = froth * (0.78 + 0.3 * churn) * (0.85 + 0.2 * lit) * light;
     col = mix(col, foamCol, white);
-    col = mix(col, foamCol * 0.85, lace * 0.35);
+    col = mix(col, foamCol * 0.9, drift * (1.0 - white) * (0.15 + 0.2 * boil));
 
-    float alpha = (mix(0.82, 0.97, max(1.0 - deep, mud)) + white * 0.2) * shown;
+    float alpha = (mix(0.85, 0.97, max(1.0 - deep, max(mud, cloud))) + white * 0.2) * shown;
     if (alpha < 0.01) {
         discard;
     }

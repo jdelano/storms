@@ -5303,7 +5303,7 @@ public final class AutoTest {
                 + "leaks {} ({} jets); {}",
             when, fm.coastCount(), fm.floodedBlocks(), fm.loweredBlocks(), cc != null, dev.storms.client.render.StormMeshes.coastQuads(),
             dev.storms.client.render.StormMeshes.coastUncovered(), dev.storms.client.ClientLeaks.leaks().size(),
-            dev.storms.client.render.StormMeshes.leakQuads(), water);
+            dev.storms.client.render.StormMeshes.leakQuads(), water + "; spray " + dev.storms.client.render.StormMeshes.coastSprays());
     }
 
     /** Flood water standing above the sea surface over deep sea, within 120 blocks of a point. */

@@ -315,7 +315,11 @@ final class CoastMesh {
                 w.velocity(i, j, vel);
                 double speed = Math.hypot(vel[0], vel[1]);
                 // 0 over deep sea, 0.6 over the shelf, 1 over the land: how stirred up and muddy.
-                float mud = (float) (land ? 1.0 : Noise.smoothstep(-8.0, -1.0, bed - sea) * 0.6);
+                // How stirred up: 0 over the deep sea, 0.6 over the shelf (and over the land, where
+                // sea water has only just come in), up to 1 as the mud it has picked up running over
+                // the ground browns it.
+                float base = (float) (land ? 0.6 : Noise.smoothstep(-8.0, -1.0, bed - sea) * 0.6);
+                float mud = Math.max(base, (float) (0.6 + 0.4 * Noise.smoothstep(0.05, 0.6, w.silt(i, j))) * Math.min(1.0F, w.silt(i, j) * 20.0F));
                 float fast = (float) Noise.clamp(speed / 0.7, 0.0, 1.0);
                 float angle = (float) Math.floorMod((long) Math.round(Math.atan2(vel[1], vel[0]) * 8.0), 51L) / 8.0F;
                 double x0 = w.originX + i * ShallowWater.CELL;

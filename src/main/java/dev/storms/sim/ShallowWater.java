@@ -64,6 +64,14 @@ public final class ShallowWater {
     private final float[] oqx;
     private final float[] oqz;
     private final float[] still;
+    /**
+     * How muddy the water in each column is, 0 (clear sea) to 1 (a brown torrent): picked up where
+     * it runs over the land, carried along with it, settling out slowly in deep water. A wave
+     * coming in from the sea is clear; it browns only once it has churned over the ground, and the
+     * backwash carries brown water back out to sea.
+     */
+    private final float[] silt;
+    private final float[] osilt;
     private final double[] dir = new double[2];
     private final double[] mid = new double[2];
     /** Along the edges, 1 where land lies between a column and where the waves come from (within the grid). */
@@ -96,6 +104,8 @@ public final class ShallowWater {
         this.depth = new float[nx * nz];
         this.prev = new float[nx * nz];
         this.still = new float[nx * nz];
+        this.silt = new float[nx * nz];
+        this.osilt = new float[nx * nz];
         this.qx = new float[nx * nz];
         this.qz = new float[nx * nz];
         this.oqx = new float[nx * nz];
@@ -154,6 +164,7 @@ public final class ShallowWater {
                 prev[c] = depth[c];
                 qx[c] = o.qx[c2];
                 qz[c] = o.qz[c2];
+                silt[c] = o.silt[c2];
             }
         }
         ticks = o.ticks;
@@ -167,6 +178,11 @@ public final class ShallowWater {
     /** Changes the ground under a column (a wall knocked down, a hole dug): the water stays as deep. */
     public void setBed(int i, int j, float height) {
         bed[j * nx + i] = height;
+    }
+
+    /** How muddy the water in a column is, 0 (clear) to 1. */
+    public float silt(int i, int j) {
+        return silt[j * nx + i];
     }
 
     /** Water depth in a column now. */
@@ -283,6 +299,7 @@ public final class ShallowWater {
                 depth[c] = Math.max(0.0F, depth[c] - SOAK);
             }
         }
+        stir();
         ticks++;
     }
 
@@ -374,17 +391,57 @@ public final class ShallowWater {
     }
 
     private void transport(double dt) {
+        System.arraycopy(silt, 0, osilt, 0, silt.length);
         for (int j = 0; j < nz; j++) {
             for (int i = 0; i < nx; i++) {
                 int c = j * nx + i;
                 double net = -qx[c] - qz[c];
+                // The mud goes with the water, each face carrying the mud of the column it comes from.
+                double mud = -qx[c] * (qx[c] > 0 ? osilt[c] : i + 1 < nx ? osilt[c + 1] : osilt[c])
+                    - qz[c] * (qz[c] > 0 ? osilt[c] : j + 1 < nz ? osilt[c + nx] : osilt[c]);
                 if (i > 0) {
                     net += qx[c - 1];
+                    mud += qx[c - 1] * (qx[c - 1] > 0 ? osilt[c - 1] : osilt[c]);
                 }
                 if (j > 0) {
                     net += qz[c - nx];
+                    mud += qz[c - nx] * (qz[c - nx] > 0 ? osilt[c - nx] : osilt[c]);
                 }
-                depth[c] = (float) Math.max(0.0, depth[c] + net * dt / CELL);
+                double before = depth[c];
+                double after = Math.max(0.0, before + net * dt / CELL);
+                depth[c] = (float) after;
+                if (after > DRY) {
+                    silt[c] = (float) Math.clamp((osilt[c] * before + mud * dt / CELL) / after, 0.0, 1.0);
+                }
+            }
+        }
+    }
+
+    /**
+     * The water picks up mud where it runs over the land (faster, the faster it runs), churns a
+     * little sand up where it breaks fast over the shallows, and lets it settle out in deep water.
+     */
+    private void stir() {
+        for (int j = 0; j < nz; j++) {
+            for (int i = 0; i < nx; i++) {
+                int c = j * nx + i;
+                double d = depth[c];
+                if (d <= DRY) {
+                    continue;
+                }
+                double ux = (qx[c] + (i > 0 ? qx[c - 1] : qx[c])) * 0.5 / d;
+                double uz = (qz[c] + (j > 0 ? qz[c - nx] : qz[c])) * 0.5 / d;
+                double speed = Math.hypot(ux, uz);
+                double rate;
+                if (bed[c] >= sea) {
+                    rate = 0.008 + 0.05 * Math.min(1.0, speed / 0.4);
+                } else if (bed[c] > sea - 3.0) {
+                    rate = 0.012 * Math.min(1.0, speed / 0.5);
+                } else {
+                    silt[c] *= 0.998F;
+                    continue;
+                }
+                silt[c] += (float) ((1.0 - silt[c]) * rate);
             }
         }
     }

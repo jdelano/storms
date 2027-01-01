@@ -117,7 +117,9 @@ swirling dust cloud.
     even when the server is busy. Flying off a long way moves the stretch worked out along with
     you, the water carrying on where the old and new stretches overlap.
   - It's drawn as real water: a rolling surface that reflects the sky, deep blue-green over the
-    sea, greener in the shallows and a brown torrent of mud over the land, laced with foam that
+    sea, greener in the shallows and a brown torrent of mud over the land (a wave coming in from
+    the sea is clear and white; it browns only once it has churned over the ground, picking up
+    the mud it carries along, and the backwash carries brown water back out), laced with foam that
     streams along with the current. Over the land and the shallows it's drawn only, not built of
     water blocks, so it never looks blocky and costs little: it still sweeps you along, knocks
     things down and breaks through floors, and you float up in it, run out of air if you're held

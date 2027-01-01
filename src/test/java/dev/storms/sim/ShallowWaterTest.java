@@ -217,4 +217,40 @@ class ShallowWaterTest {
         assertEquals(a.surface(39, 5), b.surface(23, 5), 1e-4);
         assertEquals(SEA, b.surface(30, 20), 1e-4);
     }
+
+    /** Sea water is clear as it comes in; it browns once it has run over the land, not before. */
+    @Test
+    void waterBrownsOnlyOnceItHasRunOverTheLand() {
+        ShallowWater w = beach(240, 2 * ShallowWater.SPONGE + 32);
+        int mid = w.nz / 2;
+        int shore = shore(w);
+        ShallowWater.Forcing f = new ShallowWater.Forcing() {
+            @Override
+            public double elevation(double x, double z) {
+                return w.ticks() > 20 ? 6.0 : 0.0;
+            }
+
+            @Override
+            public void direction(double x, double z, double[] out) {
+                out[0] = 1.0;
+                out[1] = 0.0;
+            }
+        };
+        float landMud = 0.0F;
+        float seaMud = 0.0F;
+        for (int t = 0; t < 900; t++) {
+            w.tick(f);
+            for (int i = shore + 1; i < w.nx; i++) {
+                if (w.depth(i, mid) > 0.3F) {
+                    landMud = Math.max(landMud, w.silt(i, mid));
+                }
+            }
+            seaMud = Math.max(seaMud, w.silt(ShallowWater.SPONGE + 4, mid));
+            for (int i = 0; i < w.nx; i++) {
+                assertTrue(w.silt(i, mid) >= 0.0F && w.silt(i, mid) <= 1.0F);
+            }
+        }
+        assertTrue(landMud > 0.5F, "water that ran over the land browned: " + landMud);
+        assertTrue(seaMud < 0.05F, "the sea far out stayed clear: " + seaMud);
+    }
 }

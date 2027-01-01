@@ -2502,20 +2502,20 @@ public final class AutoTest {
         STEPS.add(new Step("storms_19q_tsunami_wave", 480, null, atTick(100, coastShot("storms_19q_tsunami_wave_100"),
             atTick(200, coastShot("storms_19q_tsunami_wave_200"), atTick(300, coastShot("storms_19q_tsunami_wave_300"),
             atTick(420, coastShot("storms_19q_tsunami_wave_420"), m -> {
-                if (stepTick >= 310 && stepTick < 360 && !siteWalls.isEmpty()) {
+                if (stepTick >= 280 && stepTick < 360 && !siteWalls.isEmpty()) {
                     // From the dry side of the lone walls, watching the water force its way through.
                     List<BlockPos> bricks = siteWalls.get(Blocks.BRICKS);
                     BlockPos mid = bricks.get(bricks.size() / 2);
                     double sx = Math.cos(coastSeaward);
                     double sz = Math.sin(coastSeaward);
-                    if (stepTick == 320 || stepTick == 335 || stepTick == 350) {
+                    if (stepTick == 290 || stepTick == 315 || stepTick == 340) {
                         Screenshot.grab(m.gameDirectory, "storms_19q_tsunami_walls_" + stepTick + ".png", m.getMainRenderTarget(), 1,
                             msg -> LOG.info("[autotest] {}", msg.getString()));
                         LOG.info("[autotest] walls at {}: leaks {}, jets drawn {}", stepTick, dev.storms.client.ClientLeaks.leaks().size(),
                             dev.storms.client.render.StormMeshes.leakQuads());
                     }
-                    return new double[]{mid.getX() + 0.5 - sx * 9.0 + sz * 4.0, mid.getY() + 3.0, mid.getZ() + 0.5 - sz * 9.0 - sx * 4.0,
-                        mid.getX() + 0.5, mid.getY() + 1.5, mid.getZ() + 0.5};
+                    return new double[]{mid.getX() + 0.5 - sx * 11.0 + sz * 5.0, mid.getY() + 9.0, mid.getZ() + 0.5 - sz * 11.0 - sx * 5.0,
+                        mid.getX() + 0.5, mid.getY() + 1.0, mid.getZ() + 0.5};
                 }
                 BlockPos c = coast;
                 if (c == null) {

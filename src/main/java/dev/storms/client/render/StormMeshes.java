@@ -205,7 +205,7 @@ public final class StormMeshes {
         int before = FIRES.quads();
         HAZARD.build(FIRES, mc.level, cam.x, cam.y, cam.z, partial);
         if (!dev.storms.client.ClientLeaks.leaks().isEmpty()) {
-            LEAKS.build(FIRES, time, cam.x, cam.y, cam.z);
+            LEAKS.build(FIRES, mc.level, time, cam.x, cam.y, cam.z);
         }
         lastHazardQuads = FIRES.quads() - before;
         lastFireQuads = FIRES.quads();

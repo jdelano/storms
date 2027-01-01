@@ -20,9 +20,10 @@ final class LeakMesh {
         return quads;
     }
 
-    void build(MeshBuffer out, double seconds, double camX, double camY, double camZ) {
+    void build(MeshBuffer out, net.minecraft.client.multiplayer.ClientLevel level, double seconds, double camX, double camY, double camZ) {
         quads = 0;
         double ticks = seconds * 20.0;
+        BlockPos.MutableBlockPos open = new BlockPos.MutableBlockPos();
         for (LeakPayload.Leak l : ClientLeaks.leaks()) {
             int bx = BlockPos.getX(l.pos());
             int by = BlockPos.getY(l.pos());
@@ -30,64 +31,77 @@ final class LeakMesh {
             double dx = bx + 0.5 - camX;
             double dy = by + 0.5 - camY;
             double dz = bz + 0.5 - camZ;
-            if (dx * dx + dy * dy + dz * dz > 110.0 * 110.0) {
+            if (dx * dx + dy * dy + dz * dz > 80.0 * 80.0) {
                 continue;
+            }
+            // The water only sprays out where the dry side is open air.
+            open.set(bx + l.dirX(), by, bz + l.dirZ());
+            if (!level.getBlockState(open).isAir()) {
+                continue;
+            }
+            // How far down it can fall before it hits the ground on the dry side.
+            int drop = 0;
+            while (drop < 4) {
+                open.set(bx + l.dirX(), by - drop - 1, bz + l.dirZ());
+                if (!level.getBlockState(open).isAir()) {
+                    break;
+                }
+                drop++;
             }
             boolean burst = l.force() > 1.5F;
             double force = Math.min(1.0, l.force());
-            int jets = burst ? 28 : (int) (3 + 13 * force);
-            // The jets come out as fast as the water behind drives them.
+            int jets = burst ? 24 : (int) (3 + 11 * force);
+            // Forced through narrow cracks, the jets come out slower than the head behind would
+            // drive free water, and no faster than a fire hose.
             double head = Math.max(1.0, l.head());
-            double v0 = Math.min(0.9, Math.sqrt(2.0 * 9.81 * head) / 20.0) * (burst ? 1.25 : 0.6 + 0.5 * force);
+            double v0 = Math.min(burst ? 0.5 : 0.38, 0.45 * Math.sqrt(2.0 * 9.81 * head) / 20.0) * (burst ? 1.0 : 0.6 + 0.4 * force);
             double ox = l.dirX();
             double oz = l.dirZ();
             double tx = -oz;
             double tz = ox;
             float seed = (float) (Math.floorMod(l.pos() * 31L, 97L) / 10.0);
             for (int k = 0; k < jets; k++) {
-                double life = 14.0 + 10.0 * rnd(l.pos(), k, 1);
-                double cycle = ticks / life + rnd(l.pos(), k, 2);
-                long round = (long) Math.floor(cycle);
-                double t = (cycle - round) * life;
-                long key = l.pos() ^ round * 0x9E3779B97F4A7C15L;
                 // Out of a crack: a seam up the side of the block or along its top or bottom.
                 double along;
                 double up;
-                double r = rnd(key, k, 3);
+                long base = l.pos() * 131L + k;
+                double r = rnd(base, k, 3);
                 if (r < 0.5) {
-                    along = rnd(key, k, 4) < 0.5 ? -0.5 : 0.5;
-                    up = rnd(key, k, 5);
+                    along = rnd(base, k, 4) < 0.5 ? -0.5 : 0.5;
+                    up = rnd(base, k, 5);
                 } else {
-                    along = rnd(key, k, 4) - 0.5;
-                    up = rnd(key, k, 5) < 0.5 ? 0.0 : 1.0;
+                    along = rnd(base, k, 4) - 0.5;
+                    up = rnd(base, k, 5) < 0.5 ? 0.05 : 0.95;
                 }
-                double sx = bx + 0.5 + ox * 0.52 + tx * along;
-                double sy = by + up;
-                double sz = bz + 0.5 + oz * 0.52 + tz * along;
-                double speed = v0 * (0.65 + 0.5 * rnd(key, k, 6));
-                double spread = (rnd(key, k, 7) - 0.5) * (burst ? 0.9 : 0.35);
-                double lift = (rnd(key, k, 8) - 0.35) * (burst ? 0.5 : 0.2);
+                double speed = v0 * (0.6 + 0.5 * rnd(base, k, 6));
+                double spread = (rnd(base, k, 7) - 0.5) * (burst ? 0.8 : 0.3);
+                double vy = (rnd(base, k, 8) - 0.6) * (burst ? 0.3 : 0.12) * speed;
+                // Its flight: from the crack down to the ground on the dry side.
+                double fallTo = up + drop + 0.05;
+                double life = (vy + Math.sqrt(vy * vy + 2.0 * GRAVITY * fallTo)) / GRAVITY;
+                life = Math.max(3.0, life);
+                double cycle = ticks / life + rnd(base, k, 2);
+                double t = (cycle - Math.floor(cycle)) * life;
                 double vx = (ox + tx * spread) * speed;
                 double vz = (oz + tz * spread) * speed;
-                double vy = lift * speed;
-                double x = sx + vx * t;
-                double y = sy + vy * t - 0.5 * GRAVITY * t * t;
-                double z = sz + vz * t;
-                if (y < by - 6.0) {
-                    continue;
-                }
+                double x = bx + 0.5 + ox * 0.52 + tx * along + vx * t;
+                double y = by + up + vy * t - 0.5 * GRAVITY * t * t;
+                double z = bz + 0.5 + oz * 0.52 + tz * along + vz * t;
                 double fall = vy - GRAVITY * t;
-                double blur = 1.6;
-                double w = (burst ? 0.18 + 0.3 * rnd(key, k, 9) : 0.06 + 0.12 * rnd(key, k, 9)) * (1.0 + t / life);
-                FireMesh.streak(out, x, y, z, vx * blur, fall * blur, vz * blur, w, 1.0F, 0.0F, (float) (0.9 - 0.5 * t / life), SPRAY, seed,
+                double blur = 1.4;
+                double w = (burst ? 0.15 + 0.22 * rnd(base, k, 9) : 0.05 + 0.09 * rnd(base, k, 9)) * (1.0 + 0.6 * t / life);
+                FireMesh.streak(out, x, y, z, vx * blur, fall * blur, vz * blur, w, 1.0F, 0.0F, (float) (0.9 - 0.4 * t / life), SPRAY, seed,
                     camX, camY, camZ);
                 quads++;
             }
-            // Mist hanging off the face.
-            double mist = burst ? 3.5 : 1.2 + 1.2 * force;
-            FireMesh.sprite(out, bx + 0.5 + ox * (0.6 + mist * 0.4), by + 0.5, bz + 0.5 + oz * (0.6 + mist * 0.4), mist, 1.0F, 0.0F, 1.0F,
-                (float) (burst ? 0.9 : 0.35 + 0.4 * force), SPRAY, seed, camX, camY, camZ);
-            quads++;
+            // Mist hanging off the face, and where the jets land.
+            double mist = burst ? 2.4 : 0.9 + 0.8 * force;
+            double reach = v0 * Math.sqrt(2.0 * (drop + 0.5) / GRAVITY);
+            FireMesh.sprite(out, bx + 0.5 + ox * (0.55 + mist * 0.35), by + 0.5, bz + 0.5 + oz * (0.55 + mist * 0.35), mist, 1.0F, 0.0F, 1.0F,
+                (float) (burst ? 0.8 : 0.3 + 0.35 * force), SPRAY, seed, camX, camY, camZ);
+            FireMesh.sprite(out, bx + 0.5 + ox * (0.5 + reach), by - drop + 0.3, bz + 0.5 + oz * (0.5 + reach), mist * 0.9, 1.0F, 0.0F, 1.0F,
+                (float) (burst ? 0.6 : 0.2 + 0.25 * force), SPRAY, seed + 1.0F, camX, camY, camZ);
+            quads += 2;
         }
     }
 

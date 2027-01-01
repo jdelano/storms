@@ -77,10 +77,14 @@ final class FloodDamage {
                 double exposure = exposure(x, y, z, landX, landZ);
                 if (exposure > 0) {
                     double strength = strength(state, x, y, z, landX, landZ);
-                    double load = Tsunami.waterLoad((top - y + 0.5 + head) * depthScale * exposure);
-                    double p = Tsunami.failureChance((top - y + 0.5 + head) * depthScale * exposure, strength, false);
+                    // Water on the far side too pushes back as hard: only the current's push is left.
+                    side.set(x + landX, y, z + landZ);
+                    boolean balanced = level.getFluidState(side).is(net.minecraft.tags.FluidTags.WATER);
+                    double depth = balanced ? 0.5 * head : top - y + 0.5 + head;
+                    double load = Tsunami.waterLoad(depth * depthScale * exposure);
+                    double p = Tsunami.failureChance(depth * depthScale * exposure, strength, false);
                     fails = p > 0 && unit(seed, x, y, z) < p;
-                    if (!fails && load > STRAIN * strength) {
+                    if (!fails && !balanced && load > STRAIN * strength) {
                         // Holding, but only just: the water forces its way through the seams.
                         blow.straining.add(BlockPos.asLong(x, y, z));
                         blow.strain.add((float) Math.min(1.0, (load / strength - STRAIN) / (1.0 - STRAIN)));

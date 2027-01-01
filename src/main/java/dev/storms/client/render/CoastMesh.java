@@ -92,9 +92,15 @@ final class CoastMesh {
             scanned = now;
             for (int j = 0; j < nz; j++) {
                 for (int i = 0; i < nx; i++) {
-                    double bx = w.originX + (i + 0.5) * ShallowWater.CELL;
-                    double bz = w.originZ + (j + 0.5) * ShallowWater.CELL;
-                    double top = w.bed(i, j) >= sea - 7.0 ? realWaterTop(level, bx, bz, sea) : Double.NEGATIVE_INFINITY;
+                    // The highest real water in any of the cell's columns.
+                    double top = Double.NEGATIVE_INFINITY;
+                    if (w.bed(i, j) >= sea - 7.0) {
+                        double bx = w.originX + i * ShallowWater.CELL;
+                        double bz = w.originZ + j * ShallowWater.CELL;
+                        for (int c = 0; c < 4; c++) {
+                            top = Math.max(top, realWaterTop(level, bx + 0.5 + (c & 1), bz + 0.5 + (c >> 1), sea));
+                        }
+                    }
                     realTop[j * nx + i] = top == Double.NEGATIVE_INFINITY ? Float.NaN : (float) top;
                 }
             }
@@ -150,14 +156,15 @@ final class CoastMesh {
                 double h10 = height(i + 1, j, nx, s, sea);
                 double h11 = height(i + 1, j + 1, nx, s, sea);
                 double h01 = height(i, j + 1, nx, s, sea);
-                if (s > sea - 0.1 && !Float.isNaN(real)) {
+                if (s > sea - 0.1) {
                     // Over real flood water (the server's water may stand a little differently
-                    // from this one's, and spills), ride just above the water blocks' tops.
-                    double over = real;
-                    h00 = Math.max(h00, over);
-                    h10 = Math.max(h10, over);
-                    h11 = Math.max(h11, over);
-                    h01 = Math.max(h01, over);
+                    // from this one's, and spills), ride just above the water blocks' tops: each
+                    // corner over the highest of the cells that meet there, so no water shows
+                    // between them.
+                    h00 = Math.max(h00, realAround(i, j, nx, nz));
+                    h10 = Math.max(h10, realAround(i + 1, j, nx, nz));
+                    h11 = Math.max(h11, realAround(i + 1, j + 1, nx, nz));
+                    h01 = Math.max(h01, realAround(i, j + 1, nx, nz));
                 }
                 // The normal from the surface's slope across the column.
                 double gx = ((h10 + h11) - (h00 + h01)) * 0.5 / ShallowWater.CELL;
@@ -289,12 +296,35 @@ final class CoastMesh {
         double z1 = z0 + ShallowWater.CELL;
         double ox = Math.floor(w.originX / 512.0) * 512.0;
         double oz = Math.floor(w.originZ / 512.0) * 512.0;
-        double y = top - camY;
-        out.vertex(x0 - camX, y, z0 - camZ, x0 - ox, z0 - oz, foam, 1.0F, 0.1F, 1.0F, 0, 1, 0, 0, 0);
-        out.vertex(x0 - camX, y, z1 - camZ, x0 - ox, z1 - oz, foam, 1.0F, 0.1F, 1.0F, 0, 1, 0, 0, 0);
-        out.vertex(x1 - camX, y, z1 - camZ, x1 - ox, z1 - oz, foam, 1.0F, 0.1F, 1.0F, 0, 1, 0, 0, 0);
-        out.vertex(x1 - camX, y, z0 - camZ, x1 - ox, z0 - oz, foam, 1.0F, 0.1F, 1.0F, 0, 1, 0, 0, 0);
+        int nx = w.nx;
+        int nz = w.nz;
+        double y00 = Math.max(top, realAround(i, j, nx, nz)) - camY;
+        double y01 = Math.max(top, realAround(i, j + 1, nx, nz)) - camY;
+        double y11 = Math.max(top, realAround(i + 1, j + 1, nx, nz)) - camY;
+        double y10 = Math.max(top, realAround(i + 1, j, nx, nz)) - camY;
+        out.vertex(x0 - camX, y00, z0 - camZ, x0 - ox, z0 - oz, foam, 1.0F, 0.1F, 1.0F, 0, 1, 0, 0, 0);
+        out.vertex(x0 - camX, y01, z1 - camZ, x0 - ox, z1 - oz, foam, 1.0F, 0.1F, 1.0F, 0, 1, 0, 0, 0);
+        out.vertex(x1 - camX, y11, z1 - camZ, x1 - ox, z1 - oz, foam, 1.0F, 0.1F, 1.0F, 0, 1, 0, 0, 0);
+        out.vertex(x1 - camX, y10, z0 - camZ, x1 - ox, z0 - oz, foam, 1.0F, 0.1F, 1.0F, 0, 1, 0, 0, 0);
         quads++;
+    }
+
+    /** The highest real flood water in the cells meeting at a corner, or −∞. */
+    private double realAround(int ci, int cj, int nx, int nz) {
+        double best = Double.NEGATIVE_INFINITY;
+        for (int dj = -1; dj <= 0; dj++) {
+            for (int di = -1; di <= 0; di++) {
+                int i = ci + di;
+                int j = cj + dj;
+                if (i >= 0 && j >= 0 && i < nx && j < nz) {
+                    float r = realTop[j * nx + i];
+                    if (!Float.isNaN(r)) {
+                        best = Math.max(best, r);
+                    }
+                }
+            }
+        }
+        return best;
     }
 
     /** Just above the top of real water standing above the sea's level in a column, or −∞. */

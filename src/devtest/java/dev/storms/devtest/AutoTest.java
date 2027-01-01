@@ -2789,6 +2789,8 @@ public final class AutoTest {
         // beach and from above as it comes in, it must come as a straight wall, not a ring.
         STEPS.add(new Step("storms_19q_tsunami_big", 1200, m -> {
             command(m, "storms clear");
+            // Far enough to see the wave coming from well out to sea.
+            m.options.renderDistance().set(16);
             onServer(m, level -> {
                 if (coast == null) {
                     return;
@@ -2804,8 +2806,8 @@ public final class AutoTest {
             }
             double sx = Math.cos(coastSeaward);
             double sz = Math.sin(coastSeaward);
-            boolean above = stepTick >= 960 && stepTick < 1040;
-            int[] shots = {500, 650, 800, 900, 1000, 1080, 1150};
+            boolean above = stepTick >= 980 && stepTick < 1020;
+            int[] shots = {700, 850, 950, 1000, 1040, 1070, 1100, 1150};
             for (int shot : shots) {
                 if (stepTick == shot) {
                     Screenshot.grab(m.gameDirectory, "storms_19q_tsunami_big_" + shot + ".png", m.getMainRenderTarget(), 1,
@@ -2821,7 +2823,10 @@ public final class AutoTest {
             return new double[]{c.getX() + 0.5 - sx * 6.0, 63 + 14.0, c.getZ() + 0.5 - sz * 6.0,
                 c.getX() + sx * 120.0, 66.0, c.getZ() + sz * 120.0};
         }));
-        STEPS.add(new Step("storms_19q_tsunami_big_clear", 60, m -> command(m, "storms clear"), null));
+        STEPS.add(new Step("storms_19q_tsunami_big_clear", 60, m -> {
+            command(m, "storms clear");
+            m.options.renderDistance().set(10);
+        }, null));
 
         // Earthquakes: a 5 that is only felt, an 8 that splits the ground, and a 10 that opens an abyss.
         // A light earthquake a little way off, felt at about III to IV like most natural ones,

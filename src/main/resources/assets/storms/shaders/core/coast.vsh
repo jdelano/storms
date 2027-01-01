@@ -7,7 +7,7 @@
 
 // A tsunami's water as it really moves (see CoastMesh): the surface of the simulated water.
 // UV0: world x and z, less a whole number of 512 blocks, for the surface's detail. UV1: x = part
-// (0 the surface), y = the way the water runs, in eighths of a radian. Colour: r = white water,
+// (0 the surface), y = the water's velocity, packed (see CoastMesh.packFlow). Colour: r = white water,
 // g = how stirred up (0 deep sea, 0.6 the shelf, 1 over the land), b = how fast it runs, a = how
 // solidly it's drawn (it fades into the calm sea at its edges).
 // Position is relative to the camera.
@@ -28,7 +28,7 @@ out vec4 vertexColor;
 out vec3 light;
 out vec3 normal;
 out vec3 viewPos;
-out float flowAngle;
+out vec2 flowVel;
 flat out int part;
 
 void main() {
@@ -41,6 +41,8 @@ void main() {
     light = sample_lightmap(Sampler2, UV2).rgb;
     normal = Normal;
     viewPos = Position;
-    flowAngle = float(UV1.y) / 8.0;
+    // The water's velocity, packed by CoastMesh in sixtieths of a block a tick each way (0: still).
+    int pk = UV1.y;
+    flowVel = pk <= 0 ? vec2(0.0) : vec2(float(pk / 128) - 64.0, float(pk - (pk / 128) * 128) - 64.0) / 60.0;
     part = UV1.x;
 }

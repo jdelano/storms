@@ -31,6 +31,25 @@ final class CoastMesh {
      */
     private byte[] toDeep = new byte[0];
     private float[] cornerNormal = new float[0];
+    private float[] stirAt = new float[0];
+    private float[] fastAt = new float[0];
+    private float[] stirCorner = new float[0];
+    private float[] flowX = new float[0];
+    private float[] flowZ = new float[0];
+    private float[] flowXCorner = new float[0];
+    private float[] flowZCorner = new float[0];
+
+    /**
+     * The water's velocity at a vertex, packed for the shader into the one whole number it gets
+     * (in sixtieths of a block a tick, each way), which it carries smoothly across the surface for
+     * the foam to stream along.
+     */
+    private static float packFlow(double vx, double vz) {
+        long qx = Math.clamp(Math.round(vx * 60.0), -63L, 63L);
+        long qz = Math.clamp(Math.round(vz * 60.0), -63L, 63L);
+        return ((qx + 64) * 128 + (qz + 64)) / 8.0F;
+    }
+    private float[] fastCorner = new float[0];
     private CoastWater toDeepOf;
     private long toDeepAt;
     private static final int RAMP = 3;
@@ -103,7 +122,12 @@ final class CoastMesh {
     }
 
     /** Columns from the edge of the stretch over which the water is eased down to the sea's level. */
-    private static final int TAPER = 26;
+    private static final int TAPER = 14;
+
+    private static double edgeFade(int ci, int cj, int nx, int nz) {
+        int e = Math.min(Math.min(ci, nx - ci), Math.min(cj, nz - cj));
+        return Noise.smoothstep(ShallowWater.SPONGE / 2.0, TAPER, e);
+    }
 
     private static double taper(double h, int ci, int cj, int nx, int nz, double sea) {
         int e = Math.min(Math.min(ci, nx - ci), Math.min(cj, nz - cj));
@@ -249,10 +273,59 @@ final class CoastMesh {
         if (foamAt.length != nx * nz) {
             foamAt = new float[nx * nz];
             foamCorner = new float[(nx + 1) * (nz + 1)];
+            stirAt = new float[nx * nz];
+            fastAt = new float[nx * nz];
+            stirCorner = new float[(nx + 1) * (nz + 1)];
+            fastCorner = new float[(nx + 1) * (nz + 1)];
+            flowX = new float[nx * nz];
+            flowZ = new float[nx * nz];
+            flowXCorner = new float[(nx + 1) * (nz + 1)];
+            flowZCorner = new float[(nx + 1) * (nz + 1)];
         }
         for (int j = 0; j < nz; j++) {
             for (int i = 0; i < nx; i++) {
-                foamAt[j * nx + i] = foam(w, i, j, partial, sea, vel);
+                int c = j * nx + i;
+                foamAt[c] = foam(w, i, j, partial, sea, vel);
+                // How stirred up: 0 over the deep sea, 0.6 over the shelf (and over the land, where
+                // sea water has only just come in), up to 1 as the mud it has picked up running
+                // over the ground browns it.
+                double bed = w.bed(i, j);
+                float silt = w.silt(i, j);
+                float base = (float) (bed >= sea - 0.5 ? 0.6 : Noise.smoothstep(-8.0, -1.0, bed - sea) * 0.6);
+                stirAt[c] = Math.max(base, (float) (0.6 + 0.4 * Math.sqrt(Noise.smoothstep(0.02, 0.7, silt))) * Math.min(1.0F, silt * 20.0F));
+                w.velocity(i, j, vel);
+                fastAt[c] = (float) Noise.clamp(Math.hypot(vel[0], vel[1]) / 0.7, 0.0, 1.0);
+                flowX[c] = (float) vel[0];
+                flowZ[c] = (float) vel[1];
+            }
+        }
+        // And at the corners, over the wet columns round each, so the colour runs smoothly from
+        // column to column instead of changing in steps (a pattern of diamonds).
+        for (int j = 0; j <= nz; j++) {
+            for (int i = 0; i <= nx; i++) {
+                float ss = 0.0F;
+                float fs = 0.0F;
+                float vxs = 0.0F;
+                float vzs = 0.0F;
+                int n = 0;
+                for (int dj = -1; dj <= 0; dj++) {
+                    for (int di = -1; di <= 0; di++) {
+                        int ci = i + di;
+                        int cj = j + dj;
+                        if (ci >= 0 && cj >= 0 && ci < nx && cj < nz && w.depth(ci, cj) > ShallowWater.DRY) {
+                            ss += stirAt[cj * nx + ci];
+                            fs += fastAt[cj * nx + ci];
+                            vxs += flowX[cj * nx + ci];
+                            vzs += flowZ[cj * nx + ci];
+                            n++;
+                        }
+                    }
+                }
+                int k = j * (nx + 1) + i;
+                stirCorner[k] = n == 0 ? 0.6F : ss / n;
+                fastCorner[k] = n == 0 ? 0.0F : fs / n;
+                flowXCorner[k] = n == 0 ? 0.0F : vxs / n;
+                flowZCorner[k] = n == 0 ? 0.0F : vzs / n;
             }
         }
         for (int j = 0; j <= nz; j++) {
@@ -318,10 +391,7 @@ final class CoastMesh {
                 // How stirred up: 0 over the deep sea, 0.6 over the shelf (and over the land, where
                 // sea water has only just come in), up to 1 as the mud it has picked up running over
                 // the ground browns it.
-                float base = (float) (land ? 0.6 : Noise.smoothstep(-8.0, -1.0, bed - sea) * 0.6);
-                float mud = Math.max(base, (float) (0.6 + 0.4 * Noise.smoothstep(0.05, 0.6, w.silt(i, j))) * Math.min(1.0F, w.silt(i, j) * 20.0F));
-                float fast = (float) Noise.clamp(speed / 0.7, 0.0, 1.0);
-                float angle = (float) Math.floorMod((long) Math.round(Math.atan2(vel[1], vel[0]) * 8.0), 51L) / 8.0F;
+                float mud = stirAt[j * nx + i];
                 double x0 = w.originX + i * ShallowWater.CELL;
                 double z0 = w.originZ + j * ShallowWater.CELL;
                 double x1 = x0 + ShallowWater.CELL;
@@ -336,6 +406,15 @@ final class CoastMesh {
                 h10 = taper(h10, i + 1, j, nx, nz, sea);
                 h11 = taper(h11, i + 1, j + 1, nx, nz, sea);
                 h01 = taper(h01, i, j + 1, nx, nz, sea);
+                // And toward where the world stops being drawn, so it doesn't end in a straight edge.
+                double distant = Math.max(Math.abs(cx), Math.abs(cz));
+                double keep = 1.0 - Noise.smoothstep(drawn - 40.0, drawn - 4.0, distant);
+                if (keep < 1.0) {
+                    h00 = sea + (h00 - sea) * keep;
+                    h10 = sea + (h10 - sea) * keep;
+                    h11 = sea + (h11 - sea) * keep;
+                    h01 = sea + (h01 - sea) * keep;
+                }
                 boolean drawnBack = !land && s <= sea - 0.5;
                 if (drawnBack) {
                     h00 = ramp(h00, i, j, nx, nz, sea);
@@ -373,6 +452,12 @@ final class CoastMesh {
                     a11 = Math.max(a11, 0.9F);
                     a10 = Math.max(a10, 0.9F);
                 }
+                // Faded out toward the stretch's edges and where the world stops being drawn, so
+                // nothing of it ends in a straight line (the drawn-back sea and a wave's face too).
+                a00 *= (float) (keep * edgeFade(i, j, nx, nz));
+                a10 *= (float) (keep * edgeFade(i + 1, j, nx, nz));
+                a11 *= (float) (keep * edgeFade(i + 1, j + 1, nx, nz));
+                a01 *= (float) (keep * edgeFade(i, j + 1, nx, nz));
                 int cw = nx + 1;
                 float f00 = foamCorner[j * cw + i];
                 float f01 = foamCorner[(j + 1) * cw + i];
@@ -388,7 +473,7 @@ final class CoastMesh {
                         double v0 = (double) sj / split;
                         double v1 = (double) (sj + 1) / split;
                         quad(out, x0, z0, ox, oz, camX, camY, camZ, u0, u1, v0, v1, h00, h10, h11, h01, f00, f10, f11, f01, a00, a10, a11, a01,
-                            mud, fast, cornerNormal, (j * cw + i) * 3, cw * 3, angle);
+                            stirCorner, fastCorner, flowXCorner, flowZCorner, j * cw + i, cw, cornerNormal, (j * cw + i) * 3, cw * 3);
                     }
                 }
                 quads++;
@@ -482,8 +567,8 @@ final class CoastMesh {
     /** One piece of a column's surface, from u0..u1 across and v0..v1 along it, everything bilinear between its corners. */
     private static void quad(MeshBuffer out, double x0, double z0, double ox, double oz, double camX, double camY, double camZ, double u0,
                              double u1, double v0, double v1, double h00, double h10, double h11, double h01, float f00, float f10, float f11,
-                             float f01, float a00, float a10, float a11, float a01, float mud, float fast, float[] normals, int n00,
-                             int row, float angle) {
+                             float f01, float a00, float a10, float a11, float a01, float[] stirs, float[] fasts, float[] flowsX,
+                             float[] flowsZ, int c00, int cw, float[] normals, int n00, int row) {
         double[][] uv = {{u0, v0}, {u0, v1}, {u1, v1}, {u1, v0}};
         for (double[] c : uv) {
             double u = c[0];
@@ -498,8 +583,12 @@ final class CoastMesh {
             double nyv = bl(normals[n00 + 1], normals[n00 + 4], normals[n00 + row + 4], normals[n00 + row + 1], u, v);
             double nzv = bl(normals[n00 + 2], normals[n00 + 5], normals[n00 + row + 5], normals[n00 + row + 2], u, v);
             double nl = Math.max(1e-6, Math.sqrt(nxv * nxv + nyv * nyv + nzv * nzv));
+            float mud = (float) bl(stirs[c00], stirs[c00 + 1], stirs[c00 + cw + 1], stirs[c00 + cw], u, v);
+            float fast = (float) bl(fasts[c00], fasts[c00 + 1], fasts[c00 + cw + 1], fasts[c00 + cw], u, v);
+            double fx = bl(flowsX[c00], flowsX[c00 + 1], flowsX[c00 + cw + 1], flowsX[c00 + cw], u, v);
+            double fz = bl(flowsZ[c00], flowsZ[c00 + 1], flowsZ[c00 + cw + 1], flowsZ[c00 + cw], u, v);
             out.vertex(x - camX, h - camY, z - camZ, x - ox, z - oz, f, mud, fast, a, (float) (nxv / nl), (float) (nyv / nl), (float) (nzv / nl), 0,
-                angle);
+                packFlow(fx, fz));
         }
     }
 
@@ -513,7 +602,8 @@ final class CoastMesh {
             // A thin sheet left on the land as it drains fades away, not a film of mud.
             return (float) Noise.smoothstep(0.06, 0.35, depth);
         }
-        return (float) Noise.smoothstep(0.05, 0.9, Math.abs(h - sea));
+        // A sea only sloshing a little about its level is left to the blocks that show it.
+        return (float) Noise.smoothstep(0.15, 1.0, Math.abs(h - sea));
     }
 
     /** Height of a corner: the mean surface of the wet columns round it. */

@@ -68,7 +68,7 @@ final class TsunamiMesh {
     }
 
     void retain(java.util.Collection<Integer> ids) {
-        samples.keySet().retainAll(ids);
+        samples.keySet().removeIf(key -> !ids.contains(key / 8));
     }
 
     /**
@@ -79,15 +79,23 @@ final class TsunamiMesh {
      * @param flow seconds, for the foam streaming down the face
      */
     void build(MeshBuffer out, ClientLevel level, Tsunami t, double camX, double camY, double camZ, long tick, double lead, double flow) {
-        double front = t.frontDistance() + lead;
+        // A band for each wave of the train, where its front is: not the train's leading edge,
+        // where the sea is only drawing back, but each crest coming in behind it.
+        for (int k = 0; k < Tsunami.waves(); k++) {
+            buildWave(out, level, t, k, camX, camY, camZ, tick, t.crestDistance(k) + lead, flow);
+        }
+    }
+
+    private void buildWave(MeshBuffer out, ClientLevel level, Tsunami t, int wave, double camX, double camY, double camZ, long tick,
+                           double front, double flow) {
         double dCam = Math.hypot(camX - t.x, camZ - t.z);
         if (front < 8.0 || Math.abs(dCam - front) > VIEW + 60.0) {
             return;
         }
         int sea = level.getSeaLevel();
-        Samples s = samples.computeIfAbsent(t.id, id -> new Samples());
+        Samples s = samples.computeIfAbsent(t.id * 8 + wave, id -> new Samples());
         if (s.tick != tick) {
-            sample(s, level, t, camX, camZ, front, sea);
+            sample(s, level, t, camX, camZ, front, sea, Tsunami.waveShare(wave));
             s.tick = tick;
         }
         int n = s.n;
@@ -115,7 +123,7 @@ final class TsunamiMesh {
         return -VIEW + 2.0 * VIEW * k / s.n;
     }
 
-    private void sample(Samples s, ClientLevel level, Tsunami t, double camX, double camZ, double front, int sea) {
+    private void sample(Samples s, ClientLevel level, Tsunami t, double camX, double camZ, double front, int sea, double share) {
         s.front = front;
         double toCamera = Math.max(1.0, Math.hypot(camX - t.x, camZ - t.z));
         s.ux = (camX - t.x) / toCamera;
@@ -123,7 +131,7 @@ final class TsunamiMesh {
         double drawn = (net.minecraft.client.Minecraft.getInstance().options.getEffectiveRenderDistance() - 1) * 16.0;
         int n = (int) Noise.clamp(2.0 * VIEW / SPACING, 2, MAX_SAMPLES);
         s.n = n;
-        double h = t.heightAt(toCamera);
+        double h = t.heightAt(toCamera) * Tsunami.DEEP_SHARE * share;
         // As the front nears the stretch of coast worked out round the player, the whole of it
         // sinks away, evenly along its length, as the water worked out there rises to take over
         // (cut off only where it crossed in, it seemed to part and go round the player).
@@ -133,7 +141,9 @@ final class TsunamiMesh {
             double cx = coast.water.originX + dev.storms.sim.CoastWater.SPAN * 0.5;
             double cz = coast.water.originZ + dev.storms.sim.CoastWater.SPAN * 0.5;
             double edge = (cx - t.x) * s.ux + (cz - t.z) * s.uz - dev.storms.sim.CoastWater.SPAN * 0.5;
-            handover = 1.0 - Noise.smoothstep(edge - 70.0, edge - 10.0, front);
+            // It carries on a way in, while the water worked out there rises out of its eased-off
+            // edge to take over, the two fronts in the same place.
+            handover = 1.0 - Noise.smoothstep(edge + 10.0, edge + 40.0, front);
         }
         for (int k = 0; k <= n; k++) {
             double lat = lateral(s, k);
@@ -156,6 +166,27 @@ final class TsunamiMesh {
             double fade = Noise.smoothstep(0.0, 0.12, edge);
             double peaks = 1.0 + 0.2 * Noise.fractal(t.seed, lat / 45.0 + t.age * 0.004) + 0.07 * Noise.smooth(t.seed ^ 77L, lat / 9.0);
             s.height[k] = h * (0.4 + 0.6 * fade) * peaks * handover;
+        }
+        // Where it's broken (over shallows, or past where the world is drawn), it dies away over a
+        // stretch either side rather than stopping square.
+        double[] kept = new double[n + 1];
+        for (int k = 0; k <= n; k++) {
+            kept[k] = s.height[k] > 0.0 ? 1.0 : 0.0;
+        }
+        int reach = 8;
+        for (int k = 0; k <= n; k++) {
+            if (s.height[k] <= 0.0) {
+                continue;
+            }
+            int gap = reach + 1;
+            for (int d = 1; d <= reach && gap > reach; d++) {
+                if (k - d < 0 || kept[k - d] == 0.0 || k + d > n || kept[k + d] == 0.0) {
+                    gap = d;
+                }
+            }
+            if (gap <= reach) {
+                s.height[k] *= Noise.smoothstep(0.0, reach, gap - 1.0);
+            }
         }
     }
 

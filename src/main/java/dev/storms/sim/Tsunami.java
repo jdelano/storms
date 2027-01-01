@@ -66,12 +66,13 @@ public final class Tsunami {
         return Noise.clamp(2.0 * Math.pow(10.0, 0.5 * (magnitude - 7.0)), 0.5, MAX_HEIGHT);
     }
 
+    /** Seconds a wave takes to rise: quickly, so it comes in as a steep front, a wall of water. */
     public double riseSeconds() {
-        return 4.0;
+        return 2.0;
     }
 
     public double holdSeconds() {
-        return 10.0 + 0.4 * height;
+        return 6.0 + 0.3 * height;
     }
 
     public double recedeSeconds() {
@@ -200,6 +201,24 @@ public final class Tsunami {
     /** Seconds from one wave of the train to the next. */
     public double trainPeriod() {
         return riseSeconds() + holdSeconds() + recedeSeconds() + 4.0;
+    }
+
+    /** How many waves the train brings in. */
+    public static int waves() {
+        return TRAIN.length;
+    }
+
+    /** The height of wave {@code k} of the train, as a share of the first. */
+    public static double waveShare(int k) {
+        return k >= 0 && k < TRAIN.length ? TRAIN[k] : 0.0;
+    }
+
+    /**
+     * How far from the source the front of wave {@code k} of the train has come, blocks: behind the
+     * train's leading edge by the drawback and the waves before it.
+     */
+    public double crestDistance(int k) {
+        return frontDistance() - (drawbackSeconds() + k * trainPeriod()) * 20.0 * SPEED;
     }
 
     /** Seconds from the sea first drawing back at a place until the last wave has drained away there. */

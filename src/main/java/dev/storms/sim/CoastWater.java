@@ -222,8 +222,10 @@ public final class CoastWater {
         @Override
         public double elevation(double x, double z) {
             double sum = 0.0;
+            double cx = water.originX + SPAN * 0.5;
+            double cz = water.originZ + SPAN * 0.5;
             for (Tsunami t : tsunamis) {
-                sum += t.farField(x, z);
+                sum += t.farFieldFlat(x, z, cx, cz);
             }
             double surge = 0.0;
             for (StormState s : hurricanes) {
@@ -238,12 +240,15 @@ public final class CoastWater {
             double best = 0.05;
             out[0] = 0.0;
             out[1] = 0.0;
+            // Straight in, the one way across the whole stretch: from the source toward its middle.
+            double cx = water.originX + SPAN * 0.5;
+            double cz = water.originZ + SPAN * 0.5;
             for (Tsunami t : tsunamis) {
-                double h = Math.abs(t.farField(x, z));
+                double h = Math.abs(t.farFieldFlat(x, z, cx, cz));
                 if (h > best) {
                     best = h;
-                    double dx = x - t.x;
-                    double dz = z - t.z;
+                    double dx = cx - t.x;
+                    double dz = cz - t.z;
                     double l = Math.max(1e-6, Math.hypot(dx, dz));
                     out[0] = dx / l;
                     out[1] = dz / l;

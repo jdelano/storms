@@ -145,4 +145,34 @@ class TsunamiTest {
             assertTrue(Tsunami.failureChance(d + 0.5, planks, false) >= Tsunami.failureChance(d, planks, false));
         }
     }
+
+    /** Near the coast it comes in as a straight wall: the same all along a line square across its way. */
+    @Test
+    void itComesInAsAStraightFront() {
+        Tsunami t = new Tsunami(1, 7L, 0.0, 0.0, 20.0);
+        double cx = 400.0;
+        double cz = 0.0;
+        for (int age = 0; age < 2400; age += 20) {
+            t.age = age;
+            double mid = t.farFieldFlat(cx, cz, cx, cz);
+            for (double across = -140.0; across <= 140.0; across += 35.0) {
+                org.junit.jupiter.api.Assertions.assertEquals(mid, t.farFieldFlat(cx, cz + across, cx, cz), 1e-9,
+                    "at age " + age + ", " + across + " across");
+            }
+        }
+        // And it reaches the far side of the stretch later, the way it travels.
+        t.age = 0;
+        int nearFirst = -1;
+        int farFirst = -1;
+        for (int age = 0; age < 2400 && (nearFirst < 0 || farFirst < 0); age++) {
+            t.age = age;
+            if (nearFirst < 0 && Math.abs(t.farFieldFlat(cx - 100.0, cz, cx, cz)) > 0.01) {
+                nearFirst = age;
+            }
+            if (farFirst < 0 && Math.abs(t.farFieldFlat(cx + 100.0, cz, cx, cz)) > 0.01) {
+                farFirst = age;
+            }
+        }
+        org.junit.jupiter.api.Assertions.assertTrue(nearFirst >= 0 && farFirst > nearFirst, nearFirst + " then " + farFirst);
+    }
 }

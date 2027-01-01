@@ -243,6 +243,21 @@ public final class Tsunami {
     }
 
     /**
+     * The waves arriving near (cx, cz), as a straight front rather than a ring: this far from where
+     * the sea floor moved (in earnest, hundreds of kilometres), the ring is so wide that its front
+     * is straight across any stretch of coast, a wall of water coming in square. The height is the
+     * one at (cx, cz), the time is when the front passes (px, pz) travelling from the source
+     * toward (cx, cz).
+     */
+    public double farFieldFlat(double px, double pz, double cx, double cz) {
+        double dc = Math.max(1.0, Math.hypot(cx - x, cz - z));
+        double ux = (cx - x) / dc;
+        double uz = (cz - z) / dc;
+        double d = dc + (px - cx) * ux + (pz - cz) * uz;
+        return heightAt(dc) * DEEP_SHARE * train(secondsSinceArrival(Math.max(0.0, d), age));
+    }
+
+    /**
      * The sea's height above its level out at sea, at a point now, as a shallow-water simulation
      * takes the waves in at its edges (see {@link ShallowWater}), blocks.
      */

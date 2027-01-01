@@ -94,11 +94,21 @@ final class CoastMesh {
      */
     private double ramp(double h, int ci, int cj, int nx, int nz, double sea) {
         int k = toDeepAt(ci, cj, nx, nz);
-        if (k >= RAMP || h >= sea - 0.12) {
+        // Its top a little under the top of the deep sea's water blocks, so the two don't fight.
+        if (k >= RAMP || h >= sea - 0.3) {
             return h;
         }
-        double top = sea - 0.12;
+        double top = sea - 0.3;
         return top + (h - top) * (k / (double) RAMP);
+    }
+
+    /** Columns from the edge of the stretch over which the water is eased down to the sea's level. */
+    private static final int TAPER = 26;
+
+    private static double taper(double h, int ci, int cj, int nx, int nz, double sea) {
+        int e = Math.min(Math.min(ci, nx - ci), Math.min(cj, nz - cj));
+        double k = Noise.smoothstep(ShallowWater.SPONGE / 2.0, TAPER, e);
+        return k >= 1.0 ? h : sea + (h - sea) * k;
     }
 
     /** The water last drawn, for the spray thrown off it. */
@@ -285,11 +295,21 @@ final class CoastMesh {
                 double s = bed + d;
                 boolean land = bed >= sea - 0.5;
                 // Over the sea, only where it differs from the calm sea the blocks already show;
-                // a drawn-back sea only over the shallows, where the server bares the bottom.
-                if (!land && Math.abs(s - sea) < 0.04) {
+                // a drawn-back sea only over the shallows, where the server bares the bottom. But
+                // wherever a corner stands up above the sea (the foot of a wave's face), the column
+                // is drawn, or the face would end in mid-air in a row of teeth.
+                double top = Math.max(Math.max(height(i, j, nx, s, sea), height(i + 1, j, nx, s, sea)),
+                    Math.max(height(i + 1, j + 1, nx, s, sea), height(i, j + 1, nx, s, sea)));
+                boolean under = top < sea + 0.04;
+                if (!land && Math.abs(s - sea) < 0.04 && under) {
                     continue;
                 }
-                if (!land && s < sea && bed < sea - 7.0) {
+                if (!land && s < sea && bed < sea - 7.0 && under) {
+                    continue;
+                }
+                // A sea drawn back less than half a block: the server leaves its water blocks (it
+                // takes them away only half a block down and more), and they show it.
+                if (!land && s < sea && s > sea - 0.5 && under) {
                     continue;
                 }
                 w.velocity(i, j, vel);
@@ -306,7 +326,13 @@ final class CoastMesh {
                 double h10 = height(i + 1, j, nx, s, sea);
                 double h11 = height(i + 1, j + 1, nx, s, sea);
                 double h01 = height(i, j + 1, nx, s, sea);
-                boolean drawnBack = !land && s < sea - 0.05;
+                // Toward the edges of the stretch worked out, the water settles to the sea's level,
+                // so it meets the sea the blocks show round it without a cliff at its edge.
+                h00 = taper(h00, i, j, nx, nz, sea);
+                h10 = taper(h10, i + 1, j, nx, nz, sea);
+                h11 = taper(h11, i + 1, j + 1, nx, nz, sea);
+                h01 = taper(h01, i, j + 1, nx, nz, sea);
+                boolean drawnBack = !land && s <= sea - 0.5;
                 if (drawnBack) {
                     h00 = ramp(h00, i, j, nx, nz, sea);
                     h10 = ramp(h10, i + 1, j, nx, nz, sea);
@@ -327,6 +353,15 @@ final class CoastMesh {
                 float a01 = shown(h01, sea, land, seen);
                 float a11 = shown(h11, sea, land, seen);
                 float a10 = shown(h10, sea, land, seen);
+                // The face of a steep front drawn solid down to its foot, or its foot is a sawtooth.
+                double steep = Math.max(Math.max(h00, h01), Math.max(h10, h11)) - Math.min(Math.min(h00, h01), Math.min(h10, h11));
+                if (steep > 1.0) {
+                    float solid = (float) (0.95 * Noise.smoothstep(1.0, 3.0, steep));
+                    a00 = Math.max(a00, solid);
+                    a01 = Math.max(a01, solid);
+                    a11 = Math.max(a11, solid);
+                    a10 = Math.max(a10, solid);
+                }
                 if (drawnBack) {
                     // Standing in for the sea taken away here: drawn solid, even up at its level.
                     a00 = Math.max(a00, 0.9F);
@@ -477,16 +512,9 @@ final class CoastMesh {
         return (float) Noise.smoothstep(0.05, 0.9, Math.abs(h - sea));
     }
 
-    /**
-     * Height of a corner: where real water blocks stand under the surface (above the sea's level,
-     * where the server floods) it rides just above their tops, so it isn't hidden inside them.
-     */
+    /** Height of a corner: the mean surface of the wet columns round it. */
     private double height(int i, int j, int nx, double fallback, double sea) {
         float c = corner[j * (nx + 1) + i];
-        double h = Float.isNaN(c) ? fallback : c;
-        if (h > sea - 0.1) {
-            h = Math.max(h, Math.floor(h - 0.5) + 0.92);
-        }
-        return h;
+        return Float.isNaN(c) ? fallback : c;
     }
 }

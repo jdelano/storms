@@ -1,6 +1,5 @@
 package dev.storms.client.render;
 
-import dev.storms.client.ClientQuakes;
 import dev.storms.physics.Noise;
 import dev.storms.sim.Tsunami;
 import java.util.HashMap;
@@ -8,13 +7,13 @@ import java.util.Map;
 import net.minecraft.client.multiplayer.ClientLevel;
 
 /**
- * A tsunami's front as a wave: a long band of water around its source, as wide as can be seen
- * from the camera. In cross-section it rises from the swollen sea behind it to a crest that
- * curls over and pitches forward, its face falling steeply to a churning foot of white water,
- * with a sheet of foam racing out ahead of it and spray torn off the crest. It runs on up over
- * low land, lower the further it goes, and stops where something higher stands in its way,
- * where it throws a curtain of spray up the obstacle. The water and foam are drawn by the shader
- * (core/wave.fsh); the real flood water near the shore is the server's.
+ * A tsunami's front as a wave, far out at sea on its way in: a long, straight band of water square
+ * across the way it travels, as a tsunami from a far-off earthquake comes in (a wall, not a ring),
+ * as wide as can be seen from the camera. In cross-section it rises from the swollen sea behind it
+ * to a crest that curls over and pitches forward, its face falling steeply to a churning foot of
+ * white water, with a sheet of foam racing out ahead of it and spray torn off the crest. It's drawn
+ * only over the open sea, where the world is drawn, until it reaches the coast round the player,
+ * where the simulated water takes over. The water and foam are drawn by the shader (core/wave.fsh).
  */
 final class TsunamiMesh {
     /** Parts, as the shader reads them. */
@@ -45,12 +44,17 @@ final class TsunamiMesh {
         {0.7, 0.0, 1.0},
     };
 
-    /** Heights along the front, worked out once a tick (they march over the land). */
+    /**
+     * Heights along the front, worked out once a tick. The front is a straight line square across
+     * the way the wave travels (from its source toward the camera), as a tsunami from a far-off
+     * earthquake comes in: a wall, not a ring.
+     */
     private static final class Samples {
         long tick = Long.MIN_VALUE;
         double front;
-        double bearing;
-        double arc;
+        /** The way the wave travels, and square across it. */
+        double ux;
+        double uz;
         int n;
         final double[] height = new double[MAX_SAMPLES + 1];
         final double[] base = new double[MAX_SAMPLES + 1];
@@ -58,7 +62,6 @@ final class TsunamiMesh {
     }
 
     private final Map<Integer, Samples> samples = new HashMap<>();
-    private final double[] stop = new double[2];
 
     void forget() {
         samples.clear();
@@ -105,77 +108,69 @@ final class TsunamiMesh {
             }
             sprayAndFoam(out, t, s, k, front, sea, camX, camY, camZ, flowCoord);
         }
-        // Spray thrown up whatever stopped the wave.
-        for (int k = 0; k <= n; k++) {
-            if (s.stopAt[k] > 0.0) {
-                splash(out, t, s, k, sea, camX, camY, camZ, flowCoord);
-            }
-        }
+    }
+
+    /** Across the front, blocks from its middle (in line with the camera), for sample k. */
+    private static double lateral(Samples s, int k) {
+        return -VIEW + 2.0 * VIEW * k / s.n;
     }
 
     private void sample(Samples s, ClientLevel level, Tsunami t, double camX, double camZ, double front, int sea) {
         s.front = front;
-        s.bearing = Math.atan2(camZ - t.z, camX - t.x);
-        double toCamera = Math.hypot(camX - t.x, camZ - t.z);
+        double toCamera = Math.max(1.0, Math.hypot(camX - t.x, camZ - t.z));
+        s.ux = (camX - t.x) / toCamera;
+        s.uz = (camZ - t.z) / toCamera;
         double drawn = (net.minecraft.client.Minecraft.getInstance().options.getEffectiveRenderDistance() - 1) * 16.0;
-        s.arc = Math.min(Math.PI, VIEW / front);
-        int n = (int) Noise.clamp(2.0 * s.arc * front / SPACING, 2, MAX_SAMPLES);
+        int n = (int) Noise.clamp(2.0 * VIEW / SPACING, 2, MAX_SAMPLES);
         s.n = n;
+        double h = t.heightAt(toCamera);
+        // As the front nears the stretch of coast worked out round the player, the whole of it
+        // sinks away, evenly along its length, as the water worked out there rises to take over
+        // (cut off only where it crossed in, it seemed to part and go round the player).
+        double handover = 1.0;
+        dev.storms.sim.CoastWater coast = dev.storms.client.ClientCoast.coast();
+        if (coast != null) {
+            double cx = coast.water.originX + dev.storms.sim.CoastWater.SPAN * 0.5;
+            double cz = coast.water.originZ + dev.storms.sim.CoastWater.SPAN * 0.5;
+            double edge = (cx - t.x) * s.ux + (cz - t.z) * s.uz - dev.storms.sim.CoastWater.SPAN * 0.5;
+            handover = 1.0 - Noise.smoothstep(edge - 70.0, edge - 10.0, front);
+        }
         for (int k = 0; k <= n; k++) {
-            double ang = s.bearing - s.arc + 2.0 * s.arc * k / n;
-            double cos = Math.cos(ang);
-            double sin = Math.sin(ang);
+            double lat = lateral(s, k);
+            double px = t.x + s.ux * front - s.uz * lat;
+            double pz = t.z + s.uz * front + s.ux * lat;
             s.stopAt[k] = 0.0;
-            int surface = ClientQuakes.surfaceAt(level, t.x + cos * front, t.z + sin * front);
-            double bottom = dev.storms.world.Seabed.floor(level, (int) Math.floor(t.x + cos * front), (int) Math.floor(t.z + sin * front));
-            // Only the wave still on its way in, out over the open sea: what reaches the coast
-            // round the player is the simulated water, and a band running on over the land would
-            // run through hills and trees as if they weren't there.
-            // And only where the world is drawn: beyond it, it would hang against the sky.
-            double far = Math.hypot(t.x + cos * front - camX, t.z + sin * front - camZ);
-            if (!Double.isNaN(bottom) && bottom > sea - 3 || front > toCamera - 24.0 || Double.isNaN(bottom) || far > drawn) {
+            s.base[k] = sea;
+            double bottom = dev.storms.world.Seabed.floor(level, (int) Math.floor(px), (int) Math.floor(pz));
+            double far = Math.hypot(px - camX, pz - camZ);
+            // Only the wave still on its way in, out over the open sea and where the world is
+            // drawn: what reaches the coast round the player is the simulated water, and beyond
+            // the drawn world it would hang against the sky.
+            if (Double.isNaN(bottom) || bottom > sea - 3 || front > toCamera - 24.0 || far > drawn) {
                 s.height[k] = 0.0;
-                s.base[k] = sea;
                 continue;
             }
-            double h = ClientQuakes.reach(level, t, cos, sin, front, sea, stop);
-            if (Double.isNaN(h)) {
-                s.height[k] = 0.0;
-                s.base[k] = sea;
-                continue;
-            }
-            double base = surface > sea ? surface : sea;
-            s.base[k] = base;
             // The ends of the band fade away, rather than stopping square, and the crest rises
             // and falls along the front: sets of higher peaks drifting along it.
             double edge = Math.min(k, n - k) / (double) n;
             double fade = Noise.smoothstep(0.0, 0.12, edge);
-            double along = ang * front;
-            double peaks = 1.0 + 0.2 * Noise.fractal(t.seed, along / 45.0 + t.age * 0.004) + 0.07 * Noise.smooth(t.seed ^ 77L, along / 9.0);
-            s.height[k] = sea + h - base < 0.8 ? 0.0 : h * (0.4 + 0.6 * fade) * peaks;
-            // Where the coast's water is worked out as it really moves, that's drawn instead.
-            dev.storms.sim.CoastWater coast = dev.storms.client.ClientCoast.coast();
-            if (coast != null && coast.water.contains(t.x + cos * front, t.z + sin * front)) {
-                s.height[k] = 0.0;
-                s.stopAt[k] = 0.0;
-            }
+            double peaks = 1.0 + 0.2 * Noise.fractal(t.seed, lat / 45.0 + t.age * 0.004) + 0.07 * Noise.smooth(t.seed ^ 77L, lat / 9.0);
+            s.height[k] = h * (0.4 + 0.6 * fade) * peaks * handover;
         }
     }
 
     private void corner(MeshBuffer out, Tsunami t, Samples s, int k, int j, double front, int sea,
                         double camX, double camY, double camZ, double flowCoord) {
-        double ang = s.bearing - s.arc + 2.0 * s.arc * k / s.n;
-        double cos = Math.cos(ang);
-        double sin = Math.sin(ang);
+        double lat = lateral(s, k);
         double h = s.height[k];
         double base = s.base[k];
-        // From its foot (on the sea, or on the ground over land) to its crest.
+        // From its foot on the sea to its crest.
         double wave = Math.max(0.5, sea + h - base);
         double[] p = PROFILE[j];
         double up = base + p[1] * wave;
         double along = front + p[0] * wave;
-        double x = t.x + cos * along;
-        double z = t.z + sin * along;
+        double x = t.x + s.ux * along - s.uz * lat;
+        double z = t.z + s.uz * along + s.ux * lat;
         // The surface's outward normal in the cross-section, from the neighbouring points.
         double[] a = PROFILE[Math.max(0, j - 1)];
         double[] b = PROFILE[Math.min(PROFILE.length - 1, j + 1)];
@@ -184,12 +179,10 @@ final class TsunamiMesh {
         double tl = Math.sqrt(ts * ts + ty * ty);
         double ns = -ty / tl;
         double ny = ts / tl;
-        double nx = cos * ns;
-        double nz = sin * ns;
         double alpha = h <= 0.0 ? 0.0 : (j == 0 ? 0.0 : 0.95);
         float light = (float) (0.72 + 0.28 * Math.max(0.0, ny));
-        out.vertex(x - camX, up - camY, z - camZ, (ang * front) % 4096.0, p[2], light, light, light, (float) alpha,
-            nx, ny, nz, BODY, flowCoord);
+        out.vertex(x - camX, up - camY, z - camZ, lat % 4096.0, p[2], light, light, light, (float) alpha,
+            s.ux * ns, ny, s.uz * ns, BODY, flowCoord);
     }
 
     /** Spray torn back off the crest, and a sheet of foam racing out ahead of the foot. */
@@ -202,9 +195,7 @@ final class TsunamiMesh {
                 double h = s.height[kk];
                 double base = s.base[kk];
                 double scale = Math.max(0.5, sea + h - base);
-                double ang = s.bearing - s.arc + 2.0 * s.arc * kk / s.n;
-                double cos = Math.cos(ang);
-                double sin = Math.sin(ang);
+                double lat = lateral(s, kk);
                 double along;
                 double up;
                 float alpha;
@@ -218,34 +209,17 @@ final class TsunamiMesh {
                     part = SPRAY;
                     v = outer ? 1.0 : 0.0;
                 } else {
-                    // From the foot, out over the water or the ground ahead.
+                    // From the foot, out over the water ahead.
                     along = front + (outer ? 0.7 + 2.2 : 0.7) * scale;
                     up = base + 0.12;
                     alpha = h <= 0.0 ? 0.0F : (outer ? 0.0F : 0.85F);
                     part = FOAM;
                     v = outer ? 1.0 : 0.0;
                 }
-                out.vertex(t.x + cos * along - camX, up - camY, t.z + sin * along - camZ, (ang * front) % 4096.0, v,
-                    0.95F, 0.95F, 0.95F, alpha, 0.0, 1.0, 0.0, part, flowCoord);
+                double x = t.x + s.ux * along - s.uz * lat;
+                double z = t.z + s.uz * along + s.ux * lat;
+                out.vertex(x - camX, up - camY, z - camZ, lat % 4096.0, v, 0.95F, 0.95F, 0.95F, alpha, 0.0, 1.0, 0.0, part, flowCoord);
             }
-        }
-    }
-
-    /** A curtain of spray where the wave slams into what stopped it, rising and falling back. */
-    private void splash(MeshBuffer out, Tsunami t, Samples s, int k, int sea, double camX, double camY, double camZ, double flowCoord) {
-        int k2 = Math.min(s.n, k + 1);
-        if (s.stopAt[k2] <= 0.0) {
-            return;
-        }
-        for (int c = 0; c < 4; c++) {
-            int kk = c == 1 || c == 2 ? k2 : k;
-            boolean topEdge = c >= 2;
-            double ang = s.bearing - s.arc + 2.0 * s.arc * kk / s.n;
-            double h = Math.max(1.5, s.base[kk]);
-            double along = s.stopAt[kk] - 1.5;
-            double up = sea + (topEdge ? 1.6 * h + 2.0 : 0.0);
-            out.vertex(t.x + Math.cos(ang) * along - camX, up - camY, t.z + Math.sin(ang) * along - camZ, (ang * s.front) % 4096.0,
-                topEdge ? 1.0 : 0.0, 0.95F, 0.95F, 0.95F, topEdge ? 0.0F : 0.8F, -Math.cos(ang), 0.0, -Math.sin(ang), SPRAY, flowCoord);
         }
     }
 }

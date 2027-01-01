@@ -96,14 +96,17 @@ swirling dust cloud.
   - Natural earthquakes are rare and mostly small, as in the real world.
 - **Tsunamis.** An earthquake of 6.5 or more in or near the sea sends a tsunami ashore, with a
   warning of when it will arrive and how high it will be.
-  - Its front races in across the sea as a line of white water, with a roar.
+  - Its front races in across the sea as a straight line of white water, with a roar: a wall
+    coming in square, as a tsunami from a far-off earthquake does, not a ring spreading round
+    you.
   - Near the coast it's worked out as water really moves, with 2D shallow-water physics over the
     real sea bed and land. First the sea draws back off the shore, baring the sea bed (the water
     really goes). Then three waves come in, each smaller than the last. Each slows and grows as
     the sea shallows, breaks into a churning front of white water, and runs up the land as far as
     its momentum carries it: a couple of blocks for a 7 and twenty or more for a 9. It pours inland
     through doorways, between the trees (and knocks them down) and round houses, fills the hollows,
-    and drains back out to sea; what's left on the land soaks away.
+    and drains back out to sea; what's left on the land soaks away. It tears out grass, flowers,
+    crops, saplings, sugar cane and the like as it goes, leaving nothing of them behind.
   - The waves come in only across open sea, from the side the tsunami comes from: they go round
     headlands, islands and hills, never through them, and a bay or lake behind the land isn't
     flooded from behind. A bay turned away from the wave still gets it, coming in round the land

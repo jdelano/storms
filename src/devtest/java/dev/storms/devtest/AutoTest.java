@@ -986,6 +986,8 @@ public final class AutoTest {
     }
 
     private static final java.util.Map<Block, List<BlockPos>> siteWalls = new java.util.LinkedHashMap<>();
+    /** Sugar cane and flowers just in from the shore, for the flood to tear out. */
+    private static final List<BlockPos> sitePlants = new ArrayList<>();
     private static BlockPos siteCellar;
 
     private static void buildTsunamiSite(ServerLevel level) {
@@ -1031,6 +1033,40 @@ public final class AutoTest {
                 }
             }
             siteWalls.put(walls[w], blocks);
+        }
+        // Sugar cane and poppies, just in from the shore, on dry land.
+        sitePlants.clear();
+        int sea0 = level.getSeaLevel();
+        int canes = 0;
+        int poppies = 0;
+        for (int along = -7; along <= 16 && (canes < 3 || poppies < 3); along++) {
+            if (along >= 4 && along <= 10) {
+                continue;
+            }
+            BlockPos base = sitePos(level, along, 2);
+            if (base.getY() - 1 < sea0) {
+                continue;
+            }
+            if (canes <= poppies && canes < 3) {
+                // Cane grows beside water: a little pit in the beach, sand at the sea's level with
+                // water beside it, and the cane standing two high from it.
+                for (int y = sea0 - 1; y <= base.getY() + 3; y++) {
+                    BlockPos at = new BlockPos(base.getX(), y, base.getZ());
+                    BlockState here = y == sea0 - 1 ? Blocks.SAND.defaultBlockState()
+                        : y <= sea0 + 1 ? Blocks.SUGAR_CANE.defaultBlockState() : Blocks.AIR.defaultBlockState();
+                    level.setBlock(at, here, Block.UPDATE_CLIENTS);
+                    level.setBlock(at.east(), y == sea0 - 1 ? Blocks.WATER.defaultBlockState() : Blocks.AIR.defaultBlockState(),
+                        Block.UPDATE_CLIENTS);
+                }
+                sitePlants.add(new BlockPos(base.getX(), sea0, base.getZ()));
+                canes++;
+            } else if (poppies < 3) {
+                level.setBlock(base.below(), Blocks.GRASS_BLOCK.defaultBlockState(), Block.UPDATE_CLIENTS);
+                level.setBlock(base, Blocks.POPPY.defaultBlockState(), Block.UPDATE_CLIENTS);
+                sitePlants.add(base);
+                poppies++;
+            }
+            along++;
         }
         // A cellar under a floor of dirt a block thick, near the shore: the water's weight should
         // break through it and pour in.
@@ -1119,6 +1155,24 @@ public final class AutoTest {
             return;
         }
         var flood = dev.storms.server.FloodManager.get(level);
+        int cane = 0;
+        int flowers = 0;
+        for (BlockPos p : sitePlants) {
+            for (int y = 0; y < 3; y++) {
+                if (level.getBlockState(p.above(y)).is(Blocks.SUGAR_CANE)) {
+                    cane++;
+                }
+            }
+            if (level.getBlockState(p).is(Blocks.POPPY)) {
+                flowers++;
+            }
+        }
+        LOG.info("[autotest] tsunami site {}: plants left: sugar cane {}/6, poppies {}/3", when, cane, flowers);
+        if (!sitePlants.isEmpty()) {
+            BlockPos p = sitePlants.get(0);
+            LOG.info("[autotest] tsunami site {}: first cane column at {}: below {}, at {}, above {}, beside below {}", when, p,
+                level.getBlockState(p.below()), level.getBlockState(p), level.getBlockState(p.above()), level.getBlockState(p.below().east()));
+        }
         int g = siteHouse.getY();
         int planks = countIn(level, siteHouse, 2, g, g + 4, st -> st.is(Blocks.OAK_PLANKS), false, 2);
         int gy = siteYard.getY();
@@ -2731,6 +2785,43 @@ public final class AutoTest {
         // What the tsunami left: the house knocked down, the yard dry behind its walls, the trees gone.
         STEPS.add(new Step("storms_19q_tsunami_aftermath", 40, null,
             atTick(35, m -> onServer(m, level -> logTsunamiSite(level, "after the drain")), AutoTest::tsunamiSiteView)));
+        // A great tsunami, thirty blocks, sent in from 400 blocks out as the command does: seen from the
+        // beach and from above as it comes in, it must come as a straight wall, not a ring.
+        STEPS.add(new Step("storms_19q_tsunami_big", 1200, m -> {
+            command(m, "storms clear");
+            onServer(m, level -> {
+                if (coast == null) {
+                    return;
+                }
+                moveTo(level, coast);
+                dev.storms.server.QuakeManager.get(level).startTsunami(coast.getX() + Math.cos(coastSeaward) * 400.0,
+                    coast.getZ() + Math.sin(coastSeaward) * 400.0, 30.0);
+            });
+        }, m -> {
+            BlockPos c = coast;
+            if (c == null) {
+                return null;
+            }
+            double sx = Math.cos(coastSeaward);
+            double sz = Math.sin(coastSeaward);
+            boolean above = stepTick >= 960 && stepTick < 1040;
+            int[] shots = {500, 650, 800, 900, 1000, 1080, 1150};
+            for (int shot : shots) {
+                if (stepTick == shot) {
+                    Screenshot.grab(m.gameDirectory, "storms_19q_tsunami_big_" + shot + ".png", m.getMainRenderTarget(), 1,
+                        msg -> LOG.info("[autotest] {}", msg.getString()));
+                }
+            }
+            if (above) {
+                // High above the shore, looking out along the way the wave comes.
+                return new double[]{c.getX() + 0.5 - sx * 70.0, 63 + 75.0, c.getZ() + 0.5 - sz * 70.0,
+                    c.getX() + sx * 90.0, 63.0, c.getZ() + sz * 90.0};
+            }
+            // On the beach, looking out to sea.
+            return new double[]{c.getX() + 0.5 - sx * 6.0, 63 + 14.0, c.getZ() + 0.5 - sz * 6.0,
+                c.getX() + sx * 120.0, 66.0, c.getZ() + sz * 120.0};
+        }));
+        STEPS.add(new Step("storms_19q_tsunami_big_clear", 60, m -> command(m, "storms clear"), null));
 
         // Earthquakes: a 5 that is only felt, an 8 that splits the ground, and a 10 that opens an abyss.
         // A light earthquake a little way off, felt at about III to IV like most natural ones,

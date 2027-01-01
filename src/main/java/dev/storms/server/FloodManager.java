@@ -678,6 +678,9 @@ public final class FloodManager {
             if (wetHere && !sea && head >= 1.0) {
                 erode(x, z, head, pos);
             }
+            if (wetHere && !sea) {
+                wash(drawn, x, z, head, pos);
+            }
             if (wetHere) {
                 enqueue(column(x + 1, z), d + 1);
                 enqueue(column(x - 1, z), d + 1);
@@ -763,6 +766,40 @@ public final class FloodManager {
      * The water pushes on what stands in the column, now that it is deeper there than when it last
      * did (see {@link FloodDamage}): a tsunami at full force, a storm surge less hard.
      */
+    /**
+     * The flood tears out what ordinary water would wash away, and more: grass, flowers, crops,
+     * saplings, sugar cane, torches and the like, gone with the water (no items left strewn about),
+     * where it stands a block deep or runs fast over them.
+     */
+    private void wash(dev.storms.sim.CoastWater cw, int x, int z, double head, BlockPos.MutableBlockPos pos) {
+        int i = cw.water.column(x + 0.5);
+        int j = cw.water.row(z + 0.5);
+        double d = cw.water.depth(i, j);
+        if (d < 1.0 && head < 0.3) {
+            return;
+        }
+        double s = cw.water.surface(i, j);
+        // Down through what the water covers to the ground.
+        int y = (int) Math.floor(s);
+        int bottom = y - (int) Math.ceil(d) - 2;
+        while (y > bottom) {
+            pos.set(x, y, z);
+            if (level.getBlockState(pos).blocksMotion()) {
+                break;
+            }
+            y--;
+        }
+        // From the top of what grows there (a stalk of cane stands above the water) down to it.
+        for (int yy = Math.min(y + 4, (int) Math.floor(s) + 3); yy > y; yy--) {
+            pos.set(x, yy, z);
+            BlockState state = level.getBlockState(pos);
+            if (!state.isAir() && (floodable(state) || state.is(Blocks.SUGAR_CANE)) && !state.is(Blocks.WATER)) {
+                level.setBlock(pos, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
+                changed = true;
+            }
+        }
+    }
+
     /**
      * Fast water scours the ground it runs over, a little: now and then it strips away the top
      * block of soft ground (sand, gravel, soil), more often the faster it runs, once a flood.

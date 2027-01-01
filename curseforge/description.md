@@ -87,7 +87,8 @@ Transparency too.
   sand: the top block here and there in light shaking, more of it and deeper the harder it shakes.
 - **Tsunamis** follow big earthquakes at sea, with a warning of when the wave will arrive and how
   high it will be. Near the coast it runs on 2D shallow-water physics over the real sea bed: the
-  sea draws back off the shore first, baring the bottom, then three waves come in, slowing and
+  sea draws back off the shore first, baring the bottom, then three waves come in as straight
+  walls of water, slowing and
   growing in the shallows, breaking into churning white water and running up the land, up to
   twenty blocks or more for a magnitude 9, pouring round houses, between the trees and round
   headlands and hills (never through them), scouring the shore a little and draining back out to

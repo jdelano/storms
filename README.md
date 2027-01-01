@@ -106,10 +106,15 @@ swirling dust cloud.
   - It's drawn as real water: a rolling surface that reflects the sky, deep blue-green over the
     sea, greener in the shallows and a brown torrent of mud over the land, laced with foam that
     streams along with the current.
-  - It hits everything in its way harder the deeper the water over it: plants, leaves and glass
-    go first, then fences, doors and wooden walls in two or three blocks of water, tree trunks in
-    four (the whole tree goes), and a lone stone wall only in seven or eight. Whatever stood on a
-    block that gives way comes down with it.
+  - It hits everything in its way with the weight of the water over it and the push of its
+    current: the faster the water runs, the harder it strikes (its speed counts as so much more
+    depth, as the pressure of water brought up short against a wall), so a fast, breaking rush
+    hits far harder than still water as deep. Plants, leaves and glass go first, then fences,
+    doors, planks and logs in a couple of blocks of fast water, brick, stone and iron only in deep,
+    fast water, and obsidian stands against anything. Whatever stood on a block that gives way
+    comes down with it, and what's knocked down no longer holds the water back.
+  - A tree hit hard enough snaps and goes over: its crown is stripped away and its trunk falls
+    downstream, left lying on the ground as driftwood.
   - It stops at anything higher than itself: a hill, a cliff, or a wall too strong for it. A stone
     wall two blocks thick holds back water about twelve blocks deep, and stays dry behind.
   - People and animals caught in it are knocked off their feet by the front, carried inland while

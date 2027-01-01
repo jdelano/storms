@@ -388,7 +388,9 @@ public final class Volcano {
                 zs[count] = pz;
                 ys[count] = here;
                 double along = (double) i / max;
-                widths[count] = (float) ((3.5 + 6.0 * Math.min(1.0, i / 50.0)) * (0.8 + 0.35 * Noise.smooth(seed + 2, i / 9.0)) * (1.0 + 0.4 * along));
+                // Narrow near the vent, spreading wide as it runs out onto gentler ground.
+                widths[count] = (float) Math.min(30.0,
+                    (6.0 + 9.0 * Math.min(1.0, i / 40.0)) * (0.8 + 0.35 * Noise.smooth(seed + 2, i / 9.0)) * (1.0 + 0.5 * along));
                 count++;
                 if (terrain.water(bx, bz)) {
                     reachedWater = true;

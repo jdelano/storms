@@ -15,6 +15,8 @@ import org.jspecify.annotations.Nullable;
  */
 public final class ClientCoast {
     private static @Nullable CoastWater coast;
+    /** The next row of the grid whose ground is looked at again (walls knocked down let water through). */
+    private static int refreshRow;
 
     private ClientCoast() {
     }
@@ -44,6 +46,24 @@ public final class ClientCoast {
             coast = coming ? CoastWater.around(px, pz, level.getSeaLevel(), (x, z) -> Seabed.floor(level, x, z)) : null;
         }
         if (coast != null) {
+            // Look over the ground again, a couple of rows a tick: what the water knocks down on
+            // the server no longer holds it back here either.
+            for (int r = 0; r < 2; r++) {
+                int j = refreshRow++ % CoastWater.SIZE;
+                for (int i = 0; i < CoastWater.SIZE; i++) {
+                    int x = (int) Math.floor(coast.water.originX + (i + 0.5) * dev.storms.sim.ShallowWater.CELL);
+                    int z = (int) Math.floor(coast.water.originZ + (j + 0.5) * dev.storms.sim.ShallowWater.CELL);
+                    if (level.hasChunk(x >> 4, z >> 4)) {
+                        // Only ever lower: a wall knocked down, a tree gone. A higher reading is
+                        // debris or a misread, not ground the water should stand on.
+                        float now = (float) Seabed.floor(level, x, z);
+                        float was = coast.water.bed(i, j);
+                        if (now < was - 0.5F && was - now < 16.0F) {
+                            coast.water.setBed(i, j, now);
+                        }
+                    }
+                }
+            }
             coast.tick(tsunamis);
             if (coast.done()) {
                 coast = null;

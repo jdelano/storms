@@ -48,9 +48,7 @@ void main() {
     float capNoise = storms_fbm(vec3(along.x * 0.25 - seconds * 0.4, along.y * 0.12, seconds * 0.2), 4);
     float crest = smoothstep(0.68, 0.9, waveHeight + (capNoise - 0.5) * 0.35);
     float caps = crest * smoothstep(0.35, 0.9, rough) * smoothstep(0.42, 0.6, capNoise);
-    vec2 lp = vec2(along.x * 0.18 - seconds * 0.25, along.y * 0.4);
-    vec2 cells = storms_cells(lp + vec2(storms_noise(vec3(lp * 0.6, 2.0)), storms_noise(vec3(lp * 0.6, 7.0))) * 0.7);
-    float lines = 1.0 - smoothstep(0.0, 0.07, cells.y - cells.x);
+    float lines = smoothstep(0.55, 0.8, storms_fbm(vec3(along.x * 0.06 - seconds * 0.25, along.y * 0.5, 2.0), 4));
     float patchy = smoothstep(0.45, 0.7, storms_fbm(vec3(along.x * 0.05 - seconds * 0.15, along.y * 0.09, 9.0), 3));
     float lace = lines * patchy * smoothstep(0.4, 1.0, rough) * 0.5;
     // Long streaks of foam blown along the wind in a full gale.

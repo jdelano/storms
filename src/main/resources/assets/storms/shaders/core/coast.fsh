@@ -59,11 +59,10 @@ void main() {
     // A glint off the waves where they face up into the light.
     col += vec3(0.9, 0.9, 0.85) * pow(max(0.0, n.y), 40.0) * 0.08 * light;
 
-    // Foam: a lace of thin lines, as the bubbles gather along the edges of the cells the water
-    // churns in, drawn out along the current; and where it breaks, dense churning white water.
-    vec2 lp = vec2(q.x * 0.22 - run * 0.35, q.y * 0.5);
-    vec2 cells = storms_cells(lp + vec2(storms_noise(vec3(lp * 0.7, 1.0)), storms_noise(vec3(lp * 0.7, 5.0))) * 0.8);
-    float lines = 1.0 - smoothstep(0.0, 0.06 + 0.12 * foam, cells.y - cells.x);
+    // Foam: soft streaks and patches drawn out along the current, thickest where the water has
+    // broken; and where it breaks, dense churning white water.
+    float lines = smoothstep(0.52, 0.78, storms_fbm(vec3(q.x * 0.07 - run * 0.3, q.y * 0.55, 11.0), 4))
+        * smoothstep(0.35, 0.65, storms_fbm(vec3(q.x * 0.25 - run * 0.5, q.y * 0.35, 17.0), 3));
     float churn = storms_fbm(vec3(p * 0.5 + dir * run * 0.3, t * 1.1), 4);
     float cover = clamp(foam, 0.0, 1.0);
     float white = smoothstep(1.05 - cover, 1.2 - cover, 0.5 * churn + 0.55 * lines + 0.2 * h0);

@@ -34,6 +34,8 @@ final class FloodDamage {
     private static final int MAX_COLLAPSE = 24;
     private static final int MAX_TREE_LOGS = 200;
     private static final int MAX_TREE_LEAVES = 600;
+    /** The longest trunk laid down as driftwood. */
+    private static final int MAX_FALLEN = 14;
 
     private final ServerLevel level;
     private final BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
@@ -49,9 +51,12 @@ final class FloodDamage {
      * number of blocks knocked down.
      *
      * @param depthScale how hard the water hits: 1 for a tsunami, less for slower water
+     * @param head       the current's push, as the extra depth of still water that would push as
+     *                   hard (its velocity head, u²/2g, at the face it strikes): a fast, breaking
+     *                   rush of water hits far harder than still water as deep
      * @param seed       which flood and wave this is, so each block is decided once
      */
-    int strike(int x, int z, int ground, int top, double fx, double fz, double depthScale, long seed) {
+    int strike(int x, int z, int ground, int top, double fx, double fz, double depthScale, double head, long seed) {
         int landX = Math.abs(fx) >= Math.abs(fz) ? (int) Math.signum(fx) : 0;
         int landZ = landX == 0 ? (int) Math.signum(fz) : 0;
         RandomSource random = level.getRandom();
@@ -78,7 +83,7 @@ final class FloodDamage {
                     if (state.instrument() == NoteBlockInstrument.BASEDRUM) {
                         threshold *= Tsunami.MASONRY;
                     }
-                    double p = Tsunami.failureChance((top - y + 0.5) * depthScale * exposure, threshold, backed);
+                    double p = Tsunami.failureChance((top - y + 0.5 + head) * depthScale * exposure, threshold, backed);
                     fails = p > 0 && unit(seed, x, y, z) < p;
                 }
             }
@@ -90,7 +95,7 @@ final class FloodDamage {
             broken++;
             unsupported = true;
             if (state.is(BlockTags.LOGS)) {
-                broken += fellTree(x, y, z, random);
+                broken += fellTree(x, y, z, state, landX, landZ, random);
             }
         }
         return broken;
@@ -123,11 +128,11 @@ final class FloodDamage {
     }
 
     /**
-     * A log just snapped at (x, y, z). If it was a tree's trunk, the water carries off the rest of
-     * the tree: the logs above, and the leaves that grew from them. Logs that aren't a tree (a log
-     * cabin's walls) are left to fall a column at a time.
+     * A log just snapped at (x, y, z). If it was a tree's trunk, the tree goes over: its crown is
+     * stripped away by the water, and its trunk falls downstream, left lying on the ground as
+     * driftwood. Logs that aren't a tree (a log cabin's walls) are left to fall a column at a time.
      */
-    private int fellTree(int x, int y, int z, RandomSource random) {
+    private int fellTree(int x, int y, int z, BlockState trunk, int dirX, int dirZ, RandomSource random) {
         LongArrayList logs = new LongArrayList();
         LongOpenHashSet seen = new LongOpenHashSet();
         LongArrayFIFOQueue queue = new LongArrayFIFOQueue();
@@ -216,7 +221,47 @@ final class FloodDamage {
                 }
             }
         }
+        lay(x, y, z, trunk, dirX, dirZ, Math.min(MAX_FALLEN, upright));
         return broken + count;
+    }
+
+    /**
+     * A tree's trunk fallen over downstream from where it snapped: logs lying along the way the
+     * water runs, resting on the ground, as far as there's room for them.
+     */
+    private void lay(int x, int y, int z, BlockState trunk, int dirX, int dirZ, int length) {
+        if (dirX == 0 && dirZ == 0 || length < 2) {
+            return;
+        }
+        BlockState lying = trunk.hasProperty(BlockStateProperties.AXIS)
+            ? trunk.setValue(BlockStateProperties.AXIS, dirX != 0 ? Direction.Axis.X : Direction.Axis.Z) : trunk;
+        int bx = x;
+        int by = y;
+        int bz = z;
+        for (int k = 0; k < length; k++) {
+            if (k > 0) {
+                bx += dirX;
+                bz += dirZ;
+            }
+            if (!LoadedChunks.around(level, bx, bz)) {
+                return;
+            }
+            // It comes to rest on the ground, a block or two down a slope.
+            for (int drop = 0; drop < 3; drop++) {
+                pos.set(bx, by - 1, bz);
+                BlockState under = level.getBlockState(pos);
+                if (under.blocksMotion()) {
+                    break;
+                }
+                by--;
+            }
+            pos.set(bx, by, bz);
+            BlockState here = level.getBlockState(pos);
+            if (!here.isAir() && !here.is(net.minecraft.world.level.block.Blocks.WATER) && !here.canBeReplaced()) {
+                return;
+            }
+            level.setBlock(pos, lying, Block.UPDATE_ALL);
+        }
     }
 
     private static boolean naturalLeaves(BlockState state) {

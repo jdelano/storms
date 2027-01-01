@@ -59,7 +59,7 @@ public record VolcanoSyncPayload(List<Volcano> volcanoes, List<Double> windX, Li
                     buf.writeFloat((float) f.xs[k]);
                     buf.writeFloat((float) f.zs[k]);
                     buf.writeShort((int) Math.round(f.ys[k]));
-                    buf.writeByte(Math.min(255, Math.round(f.widths[k] * 16.0F)));
+                    buf.writeByte(Math.min(255, Math.round(f.widths[k] * 8.0F)));
                 }
             }
             buf.writeVarInt(v.pyroclastic.size());
@@ -108,7 +108,7 @@ public record VolcanoSyncPayload(List<Volcano> volcanoes, List<Double> windX, Li
                     f.xs[j] = buf.readFloat();
                     f.zs[j] = buf.readFloat();
                     f.ys[j] = buf.readShort();
-                    f.widths[j] = buf.readUnsignedByte() / 16.0F;
+                    f.widths[j] = buf.readUnsignedByte() / 8.0F;
                 }
                 v.flows.add(f);
             }

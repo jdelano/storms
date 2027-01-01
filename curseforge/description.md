@@ -91,9 +91,11 @@ Transparency too.
   twenty blocks or more for a magnitude 9, pouring round houses and draining back out to sea. The
   water is drawn as real water: a rolling surface reflecting the sky, laced with foam streaming
   along the current, a brown torrent of mud over the land.
-- **Flood water knocks things down** harder the deeper it is: plants and glass first, then fences,
-  doors and wooden walls, then whole trees, and stone only in deep water. It stops at higher
-  ground and at walls too strong for it. People and animals caught in it are swept inland.
+- **Flood water knocks things down** with its weight and the push of its current: a fast,
+  breaking rush hits far harder than still water. Plants and glass go first, then planks, logs,
+  fences and doors, brick, stone and iron only in deep, fast water, and obsidian stands against
+  anything. Trees snap and go over, their trunks left lying downstream as driftwood. It stops at
+  higher ground and at walls too strong for it. People and animals caught in it are swept along.
 - **Flood water drains away** afterwards, so it never leaves new lakes behind.
 
 ## Firestorms and volcanoes

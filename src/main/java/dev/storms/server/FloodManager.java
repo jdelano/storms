@@ -517,12 +517,15 @@ public final class FloodManager {
             // Open sea: the flood passes on toward the shore without raising water here.
             top = Integer.MIN_VALUE;
         }
-        if (!sea && top > struck.get(c)) {
+        // The water's push: its depth, and the current's head where it's worked out moving.
+        double head = sea ? 0.0 : currentHead(x, z);
+        int force = top + (int) Math.floor(head);
+        if (!sea && force > struck.get(c)) {
             if (budget <= 0) {
                 return false;
             }
-            strike(x, z, top, floor, pos);
-            struck.put(c, top);
+            strike(x, z, top, floor, pos, head);
+            struck.put(c, force);
         }
         for (int y = top; y >= floor; y--) {
             pos.set(x, y, z);
@@ -601,7 +604,28 @@ public final class FloodManager {
      * The water pushes on what stands in the column, now that it is deeper there than when it last
      * did (see {@link FloodDamage}): a tsunami at full force, a storm surge less hard.
      */
-    private void strike(int x, int z, int top, int floor, BlockPos.MutableBlockPos pos) {
+    /**
+     * The push of the current where the tsunami is worked out moving, as the depth of still water
+     * that would push as hard: its velocity head u²/2g where it meets what stands in its way
+     * (blocks and ticks are taken as metres and 1/20 s), capped.
+     */
+    private double currentHead(int x, int z) {
+        dev.storms.sim.CoastWater cw = coastAt(x + 0.5, z + 0.5);
+        if (cw == null) {
+            return 0.0;
+        }
+        double[] v = new double[2];
+        cw.water.velocity(cw.water.column(x + 0.5), cw.water.row(z + 0.5), v);
+        double metresPerSecond = Math.hypot(v[0], v[1]) * 20.0;
+        return Math.min(MAX_HEAD, IMPACT * metresPerSecond * metresPerSecond / (2.0 * 9.81));
+    }
+
+    /** The share of the current's full stagnation pressure a block in its way takes. */
+    private static final double IMPACT = 0.8;
+    /** The most the current's push adds to the water's depth, blocks. */
+    private static final double MAX_HEAD = 10.0;
+
+    private void strike(int x, int z, int top, int floor, BlockPos.MutableBlockPos pos, double head) {
         StormsConfig.Server cfg = StormsConfig.SERVER;
         Tsunami pushing = null;
         double highest = 0.0;
@@ -612,6 +636,11 @@ public final class FloodManager {
                 pushing = t;
             }
         }
+        if ((pushing == null || highest < 1.0) && !tsunamis.isEmpty() && coastAt(x + 0.5, z + 0.5) != null) {
+            // Where the tsunami is worked out moving, whichever of its waves this is.
+            pushing = tsunamis.get(0);
+            highest = 1.0;
+        }
         double fx;
         double fz;
         double scale;
@@ -619,10 +648,20 @@ public final class FloodManager {
             if (!cfg.tsunamiDamage.get()) {
                 return;
             }
-            // Away from where the tsunami came from.
+            // The way the water runs: the simulated current, or away from where the tsunami came from.
             double d = Math.max(1.0, Math.hypot(x + 0.5 - pushing.x, z + 0.5 - pushing.z));
             fx = (x + 0.5 - pushing.x) / d;
             fz = (z + 0.5 - pushing.z) / d;
+            dev.storms.sim.CoastWater cw = coastAt(x + 0.5, z + 0.5);
+            if (cw != null) {
+                double[] v = new double[2];
+                cw.water.velocity(cw.water.column(x + 0.5), cw.water.row(z + 0.5), v);
+                double sp = Math.hypot(v[0], v[1]);
+                if (sp > 0.02) {
+                    fx = v[0] / sp;
+                    fz = v[1] / sp;
+                }
+            }
             scale = 1.0;
         } else {
             Anchor a = hurricanes.isEmpty() || !cfg.surgeDamage.get() ? null : nearest(x + 0.5, z + 0.5);
@@ -647,7 +686,18 @@ public final class FloodManager {
         if (top - ground < 1) {
             return;
         }
-        int broken = damage.strike(x, z, ground, top, fx, fz, scale, level.getSeed());
+        int broken = damage.strike(x, z, ground, top, fx, fz, scale, head, level.getSeed());
+        if (broken > 0) {
+            // What's knocked down no longer holds the water back.
+            dev.storms.sim.CoastWater cw = coastAt(x + 0.5, z + 0.5);
+            if (cw != null) {
+                int i = cw.water.column(x + 0.5);
+                int j = cw.water.row(z + 0.5);
+                int cx = (int) Math.floor(cw.water.originX + (i + 0.5) * ShallowWater.CELL);
+                int cz = (int) Math.floor(cw.water.originZ + (j + 0.5) * ShallowWater.CELL);
+                cw.water.setBed(i, j, (float) dev.storms.world.Seabed.floor(level, cx, cz));
+            }
+        }
         if (broken > 0) {
             budget -= broken;
             changed = true;

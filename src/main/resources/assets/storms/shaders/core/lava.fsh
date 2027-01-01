@@ -188,7 +188,10 @@ void main() {
         float streaks = storms_fbm(vec3(uv.x * 8.0 + sw.x * 1.5, uv.y * 0.1 - run * 0.5, seed + 4.0), 4);
         float folds = storms_fbm(vec3(uv.x * 7.0 + sw.x * 2.0, uv.y * 0.13 - run * 0.5, seed + 9.0), 4);
         float skin = smoothstep(0.56, 0.72, folds + (streaks - 0.5) * 0.3) * (0.5 + 0.5 * (1.0 - heat));
-        float meltTemp = 0.4 + 0.3 * streaks + 0.08 * heat * centre - 0.2 * skin;
+        // Hottest, yellow-orange, down the middle of the channel; deep red toward its margins
+        // where it cools against the levees; streaked brighter and darker along the flow.
+        float inChannel = 1.0 - clamp(edge / max(channelHalf, 0.05), 0.0, 1.0);
+        float meltTemp = 0.3 + 0.32 * streaks + 0.28 * heat * inChannel * inChannel - 0.22 * skin;
         vec3 melt = incandescence(meltTemp);
         melt = mix(melt, crust(p, n) * light * 0.9 + incandescence(0.3) * 0.5, skin * 0.6);
         // Rafts of torn crust riding down the channel, glowing round their edges.

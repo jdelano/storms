@@ -918,6 +918,8 @@ public final class AutoTest {
         return first;
     }
 
+    private static final java.util.Map<Block, List<BlockPos>> siteWalls = new java.util.LinkedHashMap<>();
+
     private static void buildTsunamiSite(ServerLevel level) {
         BlockState air = Blocks.AIR.defaultBlockState();
         // A one-room house of oak planks, roofed, on an earth footing.
@@ -945,6 +947,22 @@ public final class AutoTest {
                     level.setBlock(new BlockPos(siteYard.getX() + dx, y, siteYard.getZ() + dz), st, Block.UPDATE_CLIENTS);
                 }
             }
+        }
+        // Lone walls facing the sea, a block thick, five long and four high: obsidian, brick and
+        // oak planks, side by side, to see how much more the strong ones stand.
+        siteWalls.clear();
+        Block[] walls = {Blocks.OBSIDIAN, Blocks.BRICKS, Blocks.OAK_PLANKS};
+        for (int w = 0; w < walls.length; w++) {
+            List<BlockPos> blocks = new ArrayList<>();
+            for (int a = -2; a <= 2; a++) {
+                BlockPos base = sitePos(level, 20 + 7 * w + a, 4);
+                for (int y = 0; y < 4; y++) {
+                    BlockPos b = base.above(y);
+                    level.setBlock(b, walls[w].defaultBlockState(), Block.UPDATE_CLIENTS);
+                    blocks.add(b);
+                }
+            }
+            siteWalls.put(walls[w], blocks);
         }
         // Two oak trees, grown the way saplings grow them.
         siteTrees.clear();
@@ -1018,7 +1036,32 @@ public final class AutoTest {
                 + "water inside the yard {}, round it {}", when,
             String.format("%.1f", flood.riseAt(siteHouse.getX(), siteHouse.getZ())),
             String.format("%.1f", flood.riseAt(siteYard.getX(), siteYard.getZ())), planks, 16 * 4 + 25, bricks, bricksBuilt, wetInside, wetOutside);
+        StringBuilder wallReport = new StringBuilder();
+        for (var e : siteWalls.entrySet()) {
+            int standing = 0;
+            for (BlockPos b : e.getValue()) {
+                if (level.getBlockState(b).is(e.getKey())) {
+                    standing++;
+                }
+            }
+            BlockPos b0 = e.getValue().get(0);
+            int wet = 0;
+            for (int y = b0.getY(); y < b0.getY() + 12; y++) {
+                for (Direction dir : Direction.Plane.HORIZONTAL) {
+                    if (!level.getFluidState(new BlockPos(b0.getX(), y, b0.getZ()).relative(dir, 2)).isEmpty()) {
+                        wet = Math.max(wet, y - b0.getY() + 1);
+                    }
+                }
+            }
+            wallReport.append(' ').append(shortName(e.getKey().defaultBlockState())).append(' ').append(standing).append('/').append(e.getValue().size())
+                .append(" (base y ").append(b0.getY()).append(", water ").append(wet).append(" deep by it)");
+        }
+        LOG.info("[autotest] tsunami site {}: lone walls standing:{}", when, wallReport);
         for (BlockPos t : siteTrees) {
+            int lying = countIn(level, t, 16, t.getY() - 3, t.getY() + 3, st -> st.is(net.minecraft.tags.BlockTags.LOGS)
+                && st.hasProperty(net.minecraft.world.level.block.state.properties.BlockStateProperties.AXIS)
+                && st.getValue(net.minecraft.world.level.block.state.properties.BlockStateProperties.AXIS) != Direction.Axis.Y, false, 16);
+            LOG.info("[autotest] tsunami site {}: logs lying within 16 of the tree at {}: {}", when, t, lying);
             int logs = countIn(level, t, 2, t.getY(), t.getY() + 8, st -> st.is(net.minecraft.tags.BlockTags.LOGS), false, 2);
             int leaves = countIn(level, t, 3, t.getY(), t.getY() + 9, st -> st.is(net.minecraft.tags.BlockTags.LEAVES), false, 3);
             LOG.info("[autotest] tsunami site {}: tree at {} logs {} leaves {}; trunk column {}", when, t, logs, leaves,
